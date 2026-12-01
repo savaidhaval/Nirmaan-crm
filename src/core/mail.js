@@ -2,6 +2,7 @@
 
 import { sendSmtp } from './smtp.js';
 import { getSetting } from './settings.js';
+import { buildWorkQueue } from './workqueue.js';
 
 const nowStr = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
 export const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -63,15 +64,15 @@ export async function retryFailedEmails(env) {
   }
 }
 
-export async function sendDigest(env, recipientEmail) {
+// Build the morning report once for every recipient: the per-project summary plus the oldest ten open items.
+export async function buildDigest(env, projects, queue) {
   const ist = new Date(Date.now() + 19800000);
   const dateStr = `${String(ist.getUTCDate()).padStart(2, '0')}/${String(ist.getUTCMonth() + 1).padStart(2, '0')}/${ist.getUTCFullYear()}`;
   const yStr = new Date(ist.getTime() - 86400000).toISOString().substring(0, 10);
-  const projects = await env.DB.prepare('SELECT * FROM projects WHERE deleted_at IS NULL AND status != \'completed\' ORDER BY name').all();
   let html = `<h1 style="font-size:20px">NirmaanCRM — Morning report, ${dateStr}</h1>`;
-  if (!projects.results.length) html += '<p>No active projects yet.</p>';
+  if (!projects.length) html += '<p>No active projects yet.</p>';
   // One grouped statement per kind of fact (not five per project), so the morning run stays far inside the 50-statement cap however many projects there are.
-  const [dprR, msR, aprR, snagR, poR] = projects.results.length ? await env.DB.batch([
+  const [dprR, msR, aprR, snagR, poR] = projects.length ? await env.DB.batch([
     env.DB.prepare('SELECT project_id, work_summary, labour_count FROM site_dprs WHERE report_date = ? AND deleted_at IS NULL ORDER BY id').bind(yStr),
     env.DB.prepare("SELECT project_id, name FROM site_milestones WHERE status = 'done' AND date(actual_date) >= date('now', '-7 days') AND deleted_at IS NULL ORDER BY id"),
     env.DB.prepare("SELECT project_id, COUNT(*) AS n FROM apr_items WHERE deleted_at IS NULL AND valid_till IS NOT NULL AND date(valid_till) <= date('now', '+30 days') GROUP BY project_id"),
@@ -81,7 +82,16 @@ export async function sendDigest(env, recipientEmail) {
   const firstBy = (rows) => { const m = new Map(); for (const r of rows) if (!m.has(r.project_id)) m.set(r.project_id, r); return m; };
   const dprBy = firstBy(dprR.results), aprBy = firstBy(aprR.results), snagBy = firstBy(snagR.results), poBy = firstBy(poR.results);
   const msBy = new Map(); for (const r of msR.results) { if (!msBy.has(r.project_id)) msBy.set(r.project_id, []); msBy.get(r.project_id).push(r); }
-  for (const p of projects.results) {
+  const oldest = (queue || []).slice(0, 10);
+  if (oldest.length) {
+    const nameBy = new Map(projects.map((p) => [p.id, p.name]));
+    html += `<h2 style="font-size:17px;margin-top:18px">Oldest open work</h2><ol>`;
+    for (const t of oldest) {
+      html += `<li>${esc(nameBy.get(t.project_id) || '')} — ${esc(t.group)}: ${esc(t.title)}${t.age_days != null ? ` (${t.age_days} day${t.age_days === 1 ? '' : 's'})` : ''}${t.due ? ` · due ${esc(t.due)}` : ''}</li>`;
+    }
+    html += '</ol>';
+  }
+  for (const p of projects) {
     html += `<h2 style="font-size:17px;margin-top:18px">${esc(p.name)}</h2><ul>`;
     const dpr = dprBy.get(p.id);
     html += dpr ? `<li>Yesterday: ${esc(dpr.work_summary)} (labour: ${esc(dpr.labour_count ?? '—')})</li>` : '<li style="color:#b91c1c"><b>No site report was filed yesterday.</b></li>';
@@ -96,7 +106,14 @@ export async function sendDigest(env, recipientEmail) {
   if (Number(od.n)) html += `<p><b>Overdue customer payments:</b> ${od.n} demand(s), ₹${(Number(od.t) / 100).toLocaleString('en-IN')}</p>`;
   const base = env.EXTERNAL_URL || '';
   if (base) html += `<p><a href="${esc(base)}">Open NirmaanCRM</a></p>`;
-  return sendMail(env, recipientEmail, `NirmaanCRM — Morning report, ${dateStr}`, html, { template: 'digest' });
+  return { subject: `NirmaanCRM — Morning report, ${dateStr}`, html };
+}
+
+export async function sendDigest(env, recipientEmail) {
+  const projects = (await env.DB.prepare('SELECT * FROM projects WHERE deleted_at IS NULL AND status != \'completed\' ORDER BY name').all()).results;
+  const queue = await buildWorkQueue(env, { role: 'owner', user_id: 0 }, projects.map((p) => p.id), 0, 0);
+  const { subject, html } = await buildDigest(env, projects, queue);
+  return sendMail(env, recipientEmail, subject, html, { template: 'digest' });
 }
 
 // 19:00 IST: tell PMs/Owners which active projects have no report today.
