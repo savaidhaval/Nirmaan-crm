@@ -222,7 +222,7 @@ G (party master), I (process KPIs), J (delegation), K (buyer links), L (mobile a
 - The work queue includes procurement, contractor, collection, compliance, possession, and site items, not only the current six.
 - Age buckets and oldest-first sorting work on every group.
 - The project home shows the next actions for that project, not only module cards.
-- The Monday digest lists the oldest ten items to the Owner and PM.
+- The morning digest lists the oldest ten items to the Owner and PM.
 - No new cron trigger; each request stays under 50 D1 statements.
 - Tests cover each role, empty states, project scoping, and the 50-statement budget.
 - No change to money calculations or existing approval rules.
