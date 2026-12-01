@@ -271,7 +271,7 @@ export function registerProjectPlus(router, h) {
   }));
 
   // ----- tasks: one list of open work with the person in charge and the expected date -----
-  // Every kind lives in core/workqueue.js; the whole queue is one indexed SQL statement.
+  // Every kind lives in core/workqueue.js; the kinds are batched five to a statement (D1's compound-SELECT limit).
   const openTasks = (env, user, ids, onlyPid, mine) => buildWorkQueue(env, user, ids, onlyPid, mine, userCan);
 
   router.get('/api/tasks', async (req, env) => withAuth(req, env, 'projects', 'V', async (req, env) => {

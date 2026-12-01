@@ -79,10 +79,10 @@ export function buildMime({ fromName, fromEmail, to, subject, html, attachments 
   const nl = '\r\n';
   const rand = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
   const bAlt = 'alt_' + rand(); const bMix = 'mix_' + rand();
-  const to = Array.isArray(message.to) ? message.to : [message.to];
+  const tos = Array.isArray(to) ? to : [to];
   const from = fromName ? `${mimeWord(clean(fromName))} <${addrOnly(fromEmail)}>` : addrOnly(fromEmail);
   const head = [
-    `From: ${from}`, `To: ${to.map((a) => `<${addrOnly(a)}>`).join(', ')}`, `Subject: ${mimeWord(clean(subject))}`, `Date: ${date.toUTCString().replace('GMT', '+0000')}`,
+    `From: ${from}`, `To: ${tos.map((a) => `<${addrOnly(a)}>`).join(', ')}`, `Subject: ${mimeWord(clean(subject))}`, `Date: ${date.toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <${messageId || rand()}@${(addrOnly(fromEmail).split('@')[1]) || 'nirmaancrm'}>`, 'MIME-Version: 1.0',
   ];
   const alt = [`--${bAlt}`, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap76(b64(stripTags(html))),

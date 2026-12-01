@@ -22,7 +22,7 @@ export async function getEmailConfig(env) {
 // `to` may be one address or a list: a list goes out as one message with several recipients, so a daily
 // report to the whole management team stays at two database statements however many people receive it.
 export async function sendMail(env, to, subject, html, opts = {}) {
-  const tos = (Array.isArray(to) ? to : [to]).map((a) => String(a || '').trim()).filter(Boolean);
+  const tos = (Array.isArray(to) ? to : String(to || '').split(',')).map((a) => String(a || '').trim()).filter(Boolean);
   if (!tos.length) return { sent: false, error: 'No recipient.', logId: null };
   const toEmail = tos.join(', ');
   const cfg = opts.cfg || await getEmailConfig(env); // callers sending many mails read the settings once and pass them in
