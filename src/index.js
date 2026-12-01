@@ -3602,9 +3602,8 @@ async function runCron(cron, env) {
     if (recipients.results.length) {
       const queue = await buildWorkQueue(env, { role: 'owner', user_id: 0 }, projects.results.map((p) => p.id), 0, 0);
       const digest = await buildDigest(env, projects.results, queue);
-      for (const r of recipients.results) {
-        try { await sendMail(env, r.email, digest.subject, digest.html, { template: 'digest' }); } catch (e) { console.error('digest failed', e.message); }
-      }
+      // One message to the whole management team: two database statements however many Owners and PMs there are.
+      try { await sendMail(env, recipients.results.map((r) => r.email), digest.subject, digest.html, { template: 'digest' }); } catch (e) { console.error('digest failed', e.message); }
     }
     await approvalReminders(env);
   } else if (cron === '30 13 * * *') {

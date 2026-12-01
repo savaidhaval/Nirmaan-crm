@@ -79,9 +79,10 @@ export function buildMime({ fromName, fromEmail, to, subject, html, attachments 
   const nl = '\r\n';
   const rand = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
   const bAlt = 'alt_' + rand(); const bMix = 'mix_' + rand();
+  const to = Array.isArray(message.to) ? message.to : [message.to];
   const from = fromName ? `${mimeWord(clean(fromName))} <${addrOnly(fromEmail)}>` : addrOnly(fromEmail);
   const head = [
-    `From: ${from}`, `To: <${addrOnly(to)}>`, `Subject: ${mimeWord(clean(subject))}`, `Date: ${date.toUTCString().replace('GMT', '+0000')}`,
+    `From: ${from}`, `To: ${to.map((a) => `<${addrOnly(a)}>`).join(', ')}`, `Subject: ${mimeWord(clean(subject))}`, `Date: ${date.toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <${messageId || rand()}@${(addrOnly(fromEmail).split('@')[1]) || 'nirmaancrm'}>`, 'MIME-Version: 1.0',
   ];
   const alt = [`--${bAlt}`, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap76(b64(stripTags(html))),
@@ -129,7 +130,7 @@ export async function runSession({ link, upgrade, cfg, message }) {
     await link.cmd(b64(cfg.password), [235], 'Login');
   }
   await link.cmd(`MAIL FROM:<${addrOnly(message.fromEmail)}>`, [250], 'Sender');
-  await link.cmd(`RCPT TO:<${addrOnly(message.to)}>`, [250, 251], 'Recipient');
+  for (const to of (Array.isArray(message.to) ? message.to : [message.to])) await link.cmd(`RCPT TO:<${addrOnly(to)}>`, [250, 251], 'Recipient');
   await link.cmd('DATA', [354], 'DATA');
   await link.sendRaw(dataPayload(buildMime(message)));
   const done = await link.readReply();
