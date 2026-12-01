@@ -1,7 +1,8 @@
 // core/workqueue.js — one derived list of open work across every module.
-// Read-only. The whole queue is one SQL statement (a UNION ALL of small indexed queries), so a request
-// stays far below the free plan's 50-statement cap however many kinds the role may see.
-// The project list travels as one JSON parameter, so a person on many projects does not hit the bound-parameter cap.
+// Read-only. Each kind is a small indexed query; D1 allows at most five terms in a compound SELECT, so the
+// kinds are batched five to a statement. Even the Owner sees 21 kinds, i.e. five statements per request,
+// far below the free plan's 50-statement cap. The project list travels as one JSON parameter, so a person
+// on many projects does not hit the bound-parameter cap.
 import { userCan as defaultUserCan } from './permissions.js';
 import { todayIST } from './gates.js';
 
@@ -221,9 +222,20 @@ export async function buildWorkQueue(env, user, ids, onlyPid = 0, mine = 0, can 
   }
 
   if (!specs.length) return [];
-  const sql = specs.map((s) => `SELECT * FROM (${s.sql})`).join(' UNION ALL ');
-  const binds = mine && sql.includes('?2') ? [JSON.stringify(P), mine] : [JSON.stringify(P)];
-  const rows = (await env.DB.prepare(sql).bind(...binds).all()).results || [];
+  // Five kinds per statement: that is D1's ceiling for a compound SELECT (SQLite itself allows 500).
+  const chunks = [];
+  for (let i = 0; i < specs.length; i += 5) chunks.push(specs.slice(i, i + 5));
+  const stmts = chunks.map((chunk) => {
+    const sql = chunk.map((s) => `SELECT * FROM (${s.sql})`).join(' UNION ALL ');
+    const binds = sql.includes('?2') ? [JSON.stringify(P), mine] : [JSON.stringify(P)];
+    return env.DB.prepare(sql).bind(...binds);
+  });
+  const rows = [];
+  if (typeof env.DB.batch === 'function') {
+    for (const r of await env.DB.batch(stmts)) rows.push(...(r.results || []));
+  } else {
+    for (const st of stmts) rows.push(...((await st.all()).results || []));
+  }
   const today = todayIST();
   for (const t of rows) {
     const meta = KIND[t.kind] || ['site', t.kind, 'site', false];

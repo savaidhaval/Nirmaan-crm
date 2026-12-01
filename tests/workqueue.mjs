@@ -9,16 +9,22 @@ const kindsIn = (sql) => [...sql.matchAll(/'([a-z_]+)' AS kind/g)].map((m) => m[
 const oneEach = (sql) => kindsIn(sql).map((kind) => ({ kind, id: 1, project_id: 7, title: kind, status: 'open', due: null, user_id: null, in_charge: null, detail: null, since: '2026-11-01', kind_total: 1 }));
 
 function fakeDb(rowsFor = oneEach) {
-  const state = { calls: 0, sql: '', args: [] };
+  const state = { calls: 0, sql: '', args: [], bound: [] };
   const db = {
     prepare(sql) {
       state.calls++; state.sql = sql;
       return {
         bind(...args) {
-          state.args = args;
-          return { all: async () => ({ results: rowsFor(sql, args) }) };
+          state.args = args; state.bound.push({ sql, args });
+          const run = async () => ({ results: rowsFor(sql, args).filter((r) => kindsIn(sql).includes(r.kind)) });
+          return { all: run, run };
         },
       };
+    },
+    async batch(stmts) {
+      const out = [];
+      for (const st of stmts) out.push(await st.all());
+      return out;
     },
   };
   return { db, state };
@@ -42,7 +48,7 @@ const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 for (const [role, expected] of [['owner', ALL], ['pm', ALL], ['accounts', ALL], ['viewer', ALL], ['site', SITE], ['sales', SALES], ['purchase', PURCHASE], ['hr', []]]) {
   const r = await run(role);
   ok(`${role} sees the right groups`, same(r.kinds, expected), `got ${r.kinds.join(',')}`);
-  ok(`${role} uses one database statement`, r.state.calls <= 50, `used ${r.state.calls}`);
+  ok(`${role} uses at most five database statements`, r.state.calls <= 5, `used ${r.state.calls}`);
 }
 
 // ---------- empty state: no projects means no query at all ----------
@@ -64,9 +70,9 @@ for (const [role, expected] of [['owner', ALL], ['pm', ALL], ['accounts', ALL], 
 {
   const r = await run('owner', { mine: 42 });
   ok('"only mine" filters the person kinds', !r.kinds.includes('cube') && !r.kinds.includes('tds') && r.kinds.length === ALL.length - 2, r.kinds.join(','));
-  ok('"only mine" binds the person once', r.state.args.length === 2 && r.state.args[1] === 42, JSON.stringify(r.state.args));
+  ok('"only mine" binds the person once per statement that filters', r.state.bound.some((b) => b.args.length === 2 && b.args[1] === 42) && r.state.bound.every((b) => b.args.length === (b.sql.includes('?2') ? 2 : 1)), JSON.stringify(r.state.bound.map((b) => b.args.length)));
   const everyone = await run('owner');
-  ok('everyone binds only the project list', everyone.state.args.length === 1, JSON.stringify(everyone.state.args));
+  ok('everyone binds only the project list', everyone.state.bound.every((b) => b.args.length === 1), JSON.stringify(everyone.state.bound.map((b) => b.args.length)));
 }
 
 // ---------- oldest first and age buckets ----------
