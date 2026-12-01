@@ -125,9 +125,13 @@ Add filters for project, type, mine, and age. Add "claim" and "snooze" only afte
 
 Recommendation: keep the queue derived at first. A `wf_tasks` table is justified only when manual tasks, delegation, or reminders are needed; a derived queue avoids a second source of truth.
 
+**Implemented (Phase 1):** `src/core/workqueue.js` derives the queue from the existing tables and `/api/tasks` serves it. The Tasks page groups the rows, shows an age chip and an Open link for every kind, and filters by age; the Welcome page shows My Work and the project home shows that project's next actions. Cloudflare D1 allows at most five terms in a compound SELECT, so the kinds are batched five to a statement (the Owner's 21 kinds use five statements per request, well under 50). Age buckets are 0–2, 3–7, 8–30 and 30+ days.
+
 ### C. Aging and escalation (P1)
 
 For every queue item, compute `days_waiting` from the earliest submitted/created date and bucket it: 0–2, 3–7, 8–15, 16+ days. Show the oldest first. Extend the existing 08:00 digest (today it goes to Owners only) with the oldest ten items, and add PMs as recipients. Add an escalation owner per type in Settings. No new cron trigger; all five free-plan slots are already used (`wrangler.toml`).
+
+**Implemented (Phase 1):** the 08:00 digest now lists the oldest ten open items and goes to every active Owner and PM as one message with several recipients, so the run stays at about 27 statements however many people receive it. The queue's age buckets are 0–2, 3–7, 8–30 and 30+ days. Escalation owners are not implemented yet.
 
 ### D. Handoff checklists (P1/P2)
 
