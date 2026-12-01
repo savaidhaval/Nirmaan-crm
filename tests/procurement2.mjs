@@ -93,4 +93,11 @@ ok('legacy one-tap pay settles the balance as a payment row', pay.status === 200
 const fin = (await o.call('GET', `/api/reports/project-financials?project_id=${pid}`)).data;
 ok('project financials count payments', JSON.stringify(fin).includes('1000000'), JSON.stringify(fin).slice(0, 300));
 ok('requests without the header are refused', (await fetch(BASE + '/api/procurement/indents', { method: 'POST', headers: { cookie: o.cookie, 'Content-Type': 'application/json' }, body: '{}' })).status === 403);
+
+// ---------- Phase 1: the unified work queue picks up waiting procurement work ----------
+const qi = await site.call('POST', '/api/procurement/indents', { project_id: pid, items: [{ description: 'Queue check', qty: 1 }] });
+const qo = (await o.call('GET', `/api/tasks?project_id=${pid}`)).data;
+ok('the work queue lists a waiting indent under Procurement', qo.tasks.some((t) => t.kind === 'indent' && t.id === qi.data.id) && qo.groups.some((g) => g.key === 'procurement' && g.count >= 1), JSON.stringify(qo.groups));
+ok('the queue carries the person in charge and the age', qo.tasks.filter((t) => t.kind === 'indent' && t.id === qi.data.id).every((t) => 'in_charge' in t && t.age_days != null && t.age_bucket));
+ok('"only mine" shows the indent to the site engineer who raised it', (await site.call('GET', '/api/tasks?mine=1')).data.tasks.some((t) => t.kind === 'indent' && t.id === qi.data.id));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
