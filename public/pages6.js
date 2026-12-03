@@ -144,10 +144,18 @@ async function rfqDetail(id) {
     ${d.quotes.map((q) => `<div class="card"><div class="row"><div><b>${esc(q.vendor)}</b> ${q.selected ? chip('Chosen', 'good') : ''}<p class="muted">${moneyP(q.amount_paise)}${q.delivery_days != null ? ' · ' + esc(q.delivery_days) + ' days' : ''}</p>
       ${q.rates.length ? q.rates.map((r) => { const it = d.items.find((x) => x.id === r.rfq_item_id); return it ? `<p class="muted">${esc(it.description)}: ${moneyP(r.rate_paise)}</p>` : ''; }).join('') : ''}</div>
       <div>${q.lowest ? chip('Lowest total', 'good') : ''} ${q.delivery_days != null && q.delivery_days === fastest ? chip('Fastest', 'info') : ''}</div></div>
-      ${userCanClient('procurement', 'E') && !q.selected ? `<button class="btn small" data-sel="${q.id}">Choose this quote</button>` : ''}</div>`).join('')}
+      ${userCanClient('procurement', 'E') && !q.selected ? `<button class="btn small" data-sel="${q.id}">Choose this quote</button>` : ''}${canC && q.selected && d.rfq.project_id ? `<button class="btn small btn-primary" data-mkpo="${q.id}">Create PO</button>` : ''}</div>`).join('')}
     <div class="modal-actions">${canC && !d.quotes.length ? '<button class="btn" id="rq-items">Edit items</button>' : ''}${canC ? '<button class="btn" id="rq-add">Add quote</button>' : ''}<button class="btn btn-primary" id="rq-close">Close</button></div></div>`;
   document.body.appendChild(ov); $('rq-close').onclick = () => ov.remove();
   ov.querySelectorAll('[data-sel]').forEach((b) => { b.onclick = async () => { if (await act(api(`/api/procurement/quotes/${b.dataset.sel}/select`, { method: 'POST' }), 'Quote chosen')) { ov.remove(); rfqDetail(id); loadProcurement(); } }; });
+  ov.querySelectorAll('[data-mkpo]').forEach((b) => { b.onclick = async () => {
+    const q = d.quotes.find((x) => x.id === Number(b.dataset.mkpo)); if (!q) return;
+    const items = d.items.map((it) => { const r = (q.rates || []).find((x) => x.rfq_item_id === it.id); return r ? { description: it.description, qty: it.qty, unit: it.unit, rate_paise: r.rate_paise } : null; }).filter(Boolean);
+    if (!items.length) return toast('This quote has no line rates. Add a quote with rates first.');
+    if (!confirm(`Create a purchase order to ${q.vendor} for ${moneyP(q.amount_paise)}?`)) return;
+    const r = await act(api('/api/procurement/pos', { method: 'POST', body: { project_id: d.rfq.project_id, vendor_id: q.vendor_id, rfq_id: d.rfq.id, items } }), 'PO created from the chosen quote. Add charges and terms, then send it for approval.');
+    if (r) { ov.remove(); loadProcurement(); }
+  }; });
   if ($('rq-items')) $('rq-items').onclick = async () => {
     const v = await itemsEditor({ title: 'RFQ items', first: Math.max(3, d.items.length) });
     if (v && await act(api(`/api/procurement/rfqs/${id}/items`, { method: 'POST', body: { items: v.items } }), 'Items saved')) { ov.remove(); rfqDetail(id); }
