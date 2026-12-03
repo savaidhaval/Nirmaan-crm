@@ -94,10 +94,15 @@ export async function runWorkQueue() {
 
   // ---------- summary: full counts from each kind, oldest age, top five ----------
   {
-    const rowsFor = () => [
-      ...Array.from({ length: 6 }, (_, i) => ({ kind: 'approval', id: i + 1, project_id: 7, title: `a${i}`, status: 'applied', due: null, user_id: null, in_charge: null, detail: null, since: '2026-11-01', kind_total: 6, group_key: 'approvals', group: 'Approvals & compliance', label: 'Approval', route: 'approvals', assignable: true, age_days: 30, age_bucket: '8-30', late: false })),
-      ...Array.from({ length: 3 }, (_, i) => ({ kind: 'snag', id: i + 1, project_id: 7, title: `s${i}`, status: 'open', due: null, user_id: null, in_charge: null, detail: null, since: '2026-10-01', kind_total: 3, group_key: 'site', group: 'Site & quality', label: 'Snag', route: 'site', assignable: true, age_days: 61, age_bucket: '30+', late: false })),
-    ];
+    // Dates are relative to today so the check does not drift as the calendar moves.
+    const rowsFor = () => {
+      const today = new Date(Date.now() + 19800000);
+      const ago = (d) => new Date(today.getTime() - d * 86400000).toISOString().slice(0, 10);
+      return [
+        ...Array.from({ length: 6 }, (_, i) => ({ kind: 'approval', id: i + 1, project_id: 7, title: `a${i}`, status: 'applied', due: null, user_id: null, in_charge: null, detail: null, since: ago(30), kind_total: 6, group_key: 'approvals', group: 'Approvals & compliance', label: 'Approval', route: 'approvals', assignable: true })),
+        ...Array.from({ length: 3 }, (_, i) => ({ kind: 'snag', id: i + 1, project_id: 7, title: `s${i}`, status: 'open', due: null, user_id: null, in_charge: null, detail: null, since: ago(61), kind_total: 3, group_key: 'site', group: 'Site & quality', label: 'Snag', route: 'site', assignable: true })),
+      ];
+    };
     const r = await run('owner', { rowsFor });
     const s = summarizeQueue(r.rows);
     ok('summary totals every open item, not just the shown five', s.total === 9, String(s.total));
