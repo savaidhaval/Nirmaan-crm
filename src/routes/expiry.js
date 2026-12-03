@@ -70,7 +70,8 @@ export async function collectExpiry(env, { ids = [], horizon = 30, projectId = 0
   if (useTypes.length) {
     let sql = `SELECT 'party_doc' AS type, d.party_type AS subtype, d.id AS id, NULL AS project_id, NULL AS project,
       d.doc_type || ' · ' || COALESCE(NULLIF(d.party_label, ''), 'Party') AS title,
-      COALESCE(d.party_label, '') AS party, d.valid_till AS due, d.party_type AS detail
+      COALESCE(d.party_label, '') AS party, d.valid_till AS due,
+      CASE d.party_type WHEN 'vendor' THEN 'Vendor document' WHEN 'contractor' THEN 'Contractor document' WHEN 'professional' THEN 'Professional document' ELSE 'Document' END AS detail
       FROM pro_party_docs d
       WHERE d.deleted_at IS NULL AND d.superseded_by IS NULL
         AND d.valid_till IS NOT NULL AND d.valid_till != ''
