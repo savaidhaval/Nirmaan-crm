@@ -2712,7 +2712,7 @@ router.post('/api/email/retry', async (req, env) => {
 router.get('/api/email/log', async (req, env) => {
   return withAuth(req, env, 'users_settings', 'V', async (req, env) => {
     try {
-      const rows = await env.DB.prepare('SELECT * FROM email_log ORDER BY created_at DESC LIMIT 50').all();
+      const rows = await env.DB.prepare('SELECT * FROM email_log ORDER BY created_at DESC, id DESC LIMIT 50').all();
       return json({ ok: true, data: { emails: rows.results } });
     } catch (e) {
       return serverError(e, 'email-log');

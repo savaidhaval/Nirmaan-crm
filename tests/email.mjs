@@ -125,7 +125,8 @@ ok('a sent demand is logged once with a sent time', good && good.status === 'sen
 // Phase 1: the morning report carries the oldest open work as well as the per-project summary.
 await o.call('POST', '/api/site/snags', { project_id: pid, title: 'Old crack ' + run, severity: 'high' });
 await o.call('POST', '/api/email/digest-now');
-const dg = (await o.call('GET', '/api/email/log')).data.emails.find((x) => x.template === 'digest');
+// Two digests can land in the same second; take the newest by id, not whichever row the log happens to list first.
+const dg = (await o.call('GET', '/api/email/log')).data.emails.filter((x) => x.template === 'digest').sort((a, b) => b.id - a.id)[0];
 ok('the morning report lists the oldest open work and the project summary', dg && /Oldest open work/.test(dg.body_html) && dg.body_html.includes('zz-email ' + run), dg ? dg.body_html.slice(0, 200) : 'no digest');
 
 await o.call('POST', '/api/settings/site.dual_signoff', { value: 'on' });
