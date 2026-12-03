@@ -639,7 +639,7 @@ router.get('/api/settings', async (req, env) => {
   });
 });
 
-const EDITABLE_SETTINGS = ['sales.possession_notice_days', 'hv.link_days', 'hv.touchup_days', 'dlp.sla_days', 'sales.nodues_strict', 'sales.nodues_funds_required', 'partners.rera_check_days', 'sales.agreement_defect_years', 'po.pm_approval_limit_paise', 'access.allow_second_owner', 'access.limit_roles_to_assigned_projects', 'sales.share_all_leads',
+const EDITABLE_SETTINGS = ['sales.possession_notice_days', 'hv.link_days', 'hv.touchup_days', 'dlp.sla_days', 'sales.nodues_strict', 'sales.nodues_funds_required', 'partners.rera_check_days', 'sales.agreement_defect_years', 'po.pm_approval_limit_paise', 'pro.quote_min_paise', 'pro.min_quotes', 'access.allow_second_owner', 'access.limit_roles_to_assigned_projects', 'sales.share_all_leads',
   'demand.due_days_after_milestone', 'share.default_expiry_days', 'share.default_max_views', 'files.brochure_max_mb', 'branding.apply_colours_to_app',
   'brochure.price_list_default_audience', 'storage.warn_percent', 'sales.max_holds_per_user', 'sales.max_discount_bp', 'sales.pm_max_discount_bp',
   'interest.rate_bp', 'interest.grace_days', 'interest.enabled', 'security.require_mfa_roles', 'tax.stamp_duty_bp', 'tax.metro_cess_bp', 'tax.women_concession_bp', 'tax.registration_bp', 'tax.registration_cap_paise', 'tax.gst_bp',
@@ -1261,15 +1261,18 @@ router.get('/api/procurement/rfqs', async (req, env) => {
     try {
       const user = req.user;
       const ids = await visibleProjectIds(env, user);
-      let sql = 'SELECT * FROM pro_rfqs WHERE deleted_at IS NULL';
+      let sql = `SELECT r.*,
+        (SELECT COUNT(DISTINCT q.vendor_id) FROM pro_quotes q WHERE q.rfq_id = r.id AND q.deleted_at IS NULL) AS quote_count,
+        (SELECT v.name FROM pro_quotes q JOIN pro_vendors v ON v.id = q.vendor_id WHERE q.rfq_id = r.id AND q.selected = 1 AND q.deleted_at IS NULL LIMIT 1) AS selected_vendor
+        FROM pro_rfqs r WHERE r.deleted_at IS NULL`;
       const params = [];
       if (ids.length > 0) {
-        sql += ' AND project_id IN (' + ids.map(() => '?').join(',') + ')';
+        sql += ' AND r.project_id IN (' + ids.map(() => '?').join(',') + ')';
         params.push(...ids);
       } else {
         return json({ ok: true, data: { rfqs: [] } });
       }
-      sql += ' ORDER BY created_at DESC';
+      sql += ' ORDER BY r.created_at DESC';
       const rows = await query(env.DB, sql, params);
       return json({ ok: true, data: { rfqs: rows.results } });
     } catch (e) {
@@ -1300,9 +1303,14 @@ router.get('/api/procurement/pos', async (req, env) => {
       const user = req.user;
       const ids = await visibleProjectIds(env, user);
       if (ids.length === 0) return json({ ok: true, data: { pos: [] } });
-      const sql = `SELECT * FROM pro_pos WHERE deleted_at IS NULL AND project_id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at DESC`;
+      const sql = `SELECT p.*, v.name AS vendor_name,
+        (SELECT COUNT(DISTINCT q.vendor_id) FROM pro_quotes q WHERE q.rfq_id = p.rfq_id AND q.deleted_at IS NULL) AS quote_count,
+        (SELECT q.vendor_id FROM pro_quotes q WHERE q.rfq_id = p.rfq_id AND q.selected = 1 AND q.deleted_at IS NULL LIMIT 1) AS selected_quote_vendor_id,
+        (SELECT qv.name FROM pro_quotes q JOIN pro_vendors qv ON qv.id = q.vendor_id WHERE q.rfq_id = p.rfq_id AND q.selected = 1 AND q.deleted_at IS NULL LIMIT 1) AS selected_quote_vendor
+        FROM pro_pos p JOIN pro_vendors v ON v.id = p.vendor_id
+        WHERE p.deleted_at IS NULL AND p.project_id IN (${ids.map(() => '?').join(',')}) ORDER BY p.created_at DESC`;
       const rows = await query(env.DB, sql, ids);
-      return json({ ok: true, data: { pos: rows.results } });
+      return json({ ok: true, data: { pos: rows.results, quote_control: await quoteRules(env) } });
     } catch (e) {
       return serverError(e, 'po-list');
     }
@@ -1574,19 +1582,77 @@ router.post('/api/site/milestones', async (req, env) => {
 });
 
 // ---------- Procurement: maker-checker PO approval ----------
+// Quote control (Phase 2B): a PO at or above the threshold needs quotes from at least
+// pro.min_quotes different suppliers and a chosen quote, or a written single-source reason
+// from the PM/Owner. Both settings are editable on the Settings screen.
+async function quoteRules(env) {
+  const tv = await getSetting(env, 'pro.quote_min_paise');
+  const mv = await getSetting(env, 'pro.min_quotes');
+  const threshold = tv === null || tv === undefined || tv === '' ? 10000000 : Math.max(0, Math.round(Number(tv) || 0));
+  const minQuotes = mv === null || mv === undefined || mv === '' ? 3 : Math.max(0, Math.round(Number(mv) || 0));
+  return { threshold_paise: threshold, min_quotes: minQuotes };
+}
+
+async function quoteGate(env, po) {
+  const rules = await quoteRules(env);
+  const required = Number(po.total_paise) >= rules.threshold_paise;
+  if (!required) return { ...rules, required: false, ok: true, quote_count: 0, selected: false, selected_vendor_id: null };
+  let quote_count = 0, selected_vendor_id = null;
+  if (po.rfq_id) {
+    const q = await env.DB.prepare(`SELECT COUNT(DISTINCT vendor_id) AS n,
+      MAX(CASE WHEN selected = 1 THEN vendor_id END) AS selected_vendor_id
+      FROM pro_quotes WHERE rfq_id = ? AND deleted_at IS NULL`).bind(po.rfq_id).first();
+    quote_count = q ? Number(q.n) || 0 : 0;
+    selected_vendor_id = q && q.selected_vendor_id != null ? Number(q.selected_vendor_id) : null;
+  }
+  const exception = String(po.quote_exception_reason || '').trim();
+  const selected = selected_vendor_id === Number(po.vendor_id);
+  return { ...rules, required: true, quote_count, selected, selected_vendor_id, exception, ok: (quote_count >= rules.min_quotes && selected) || exception.length >= 10 };
+}
+
 router.post('/api/procurement/pos/:id/submit', async (req, env) => {
   return withAuth(req, env, 'procurement', 'E', async (req, env) => {
     const po = await env.DB.prepare('SELECT * FROM pro_pos WHERE id = ? AND deleted_at IS NULL').bind(Number(req.params.id)).first();
     if (!po) return json({ ok: false, error: 'PO not found.' }, 404);
     if (!(await visibleProjectIds(env, req.user)).includes(po.project_id)) return json({ ok: false, error: 'Not allowed.' }, 403);
     if (po.status !== 'draft') return json({ ok: false, error: 'Only a draft PO can be sent for approval.' }, 400);
-    await env.DB.prepare("UPDATE pro_pos SET status = 'pending_approval' WHERE id = ?").bind(po.id).run();
+    const gate = await quoteGate(env, po);
+    if (!gate.ok) {
+      const amount = (Number(po.total_paise) / 100).toLocaleString('en-IN');
+      const floor = (gate.threshold_paise / 100).toLocaleString('en-IN');
+      return json({ ok: false, code: 'quote_control', quote_count: gate.quote_count, min_quotes: gate.min_quotes, threshold_paise: gate.threshold_paise, selected: gate.selected,
+        error: `This PO is ₹${amount}. At or above ₹${floor} it needs at least ${gate.min_quotes} quotes from different suppliers and a chosen quote. Add the quotes, or ask the PM or Owner to record why only one supplier was used.` }, 409);
+    }
+    await env.DB.prepare("UPDATE pro_pos SET status = 'pending_approval', quote_count_at_submit = ? WHERE id = ?").bind(gate.quote_count, po.id).run();
     const limit = Number(await getSetting(env, 'po.pm_approval_limit_paise')) || 500000;
     const roles = po.total_paise > limit ? "('owner')" : "('owner', 'pm')";
     // One statement however many approvers there are (the free plan allows about 50 statements per request).
     await env.DB.prepare(`INSERT INTO notifications (user_id, title, body, link, created_at) SELECT id, ?, ?, 'procurement', ? FROM users WHERE active = 1 AND deleted_at IS NULL AND role IN ${roles} AND id != ? LIMIT 50`)
       .bind(`PO ${po.po_no} needs approval`, `Total ₹${(po.total_paise / 100).toLocaleString('en-IN')}`, nowStr(), req.user.user_id).run();
     return json({ ok: true });
+  });
+});
+
+// The PM or Owner records why only one supplier could be used. The reason stays on the PO
+// and is written to the audit log before the PO can be sent for approval.
+router.post('/api/procurement/pos/:id/single-source', async (req, env) => {
+  return withAuth(req, env, 'procurement', 'E', async (req, env) => {
+    const po = await env.DB.prepare('SELECT * FROM pro_pos WHERE id = ? AND deleted_at IS NULL').bind(Number(req.params.id)).first();
+    if (!po) return json({ ok: false, error: 'PO not found.' }, 404);
+    if (!(await visibleProjectIds(env, req.user)).includes(po.project_id)) return json({ ok: false, error: 'Not allowed.' }, 403);
+    if (po.status !== 'draft') return json({ ok: false, error: 'Only a draft PO can carry a single-source reason.' }, 400);
+    if (!userCan(req.user, 'procurement', 'A')) return json({ ok: false, error: 'Only the PM or Owner can allow a single-source purchase.' }, 403);
+    const rules = await quoteRules(env);
+    if (Number(po.total_paise) < rules.threshold_paise) return json({ ok: false, error: `This PO is below ₹${(rules.threshold_paise / 100).toLocaleString('en-IN')}, so no single-source reason is needed.` }, 400);
+    const b = await req.json();
+    const reason = String(b.reason || '').trim().slice(0, 500);
+    if (reason.length < 10) return json({ ok: false, error: 'Write why only one supplier could be used (at least 10 characters).' }, 400);
+    const now = nowStr();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE pro_pos SET quote_exception_reason = ?, quote_exception_by = ?, quote_exception_at = ? WHERE id = ?').bind(reason, req.user.user_id, now, po.id),
+      env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, 'single_source', 'pro_pos', ?, ?, ?)`).bind(req.user.user_id, po.id, `${req.user.name} allowed a single-source purchase on ${po.po_no}: ${reason}`, now),
+    ]);
+    return json({ ok: true, data: { reason } });
   });
 });
 

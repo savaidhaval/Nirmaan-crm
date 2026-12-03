@@ -654,6 +654,8 @@ function renderShareLinks(main) {
 
 const SETTING_LABELS = {
   'po.pm_approval_limit_paise': ['PM approval limit for purchase orders (₹)', 'money'],
+  'pro.quote_min_paise': ['Purchase orders at or above this amount need quotes (₹, default 1,00,000)', 'money'],
+  'pro.min_quotes': ['Quotes needed from different suppliers for a purchase order at or above that amount (default 3)', 'number'],
   'ai.enabled': ['AI assistant (ask the CRM, draft messages, summaries)', 'onoff'],
   'ai.daily_limit': ['AI: most requests per day for the whole team', 'number'],
   'ai.model': ['AI model name (leave as it is unless told otherwise)', 'text'],
