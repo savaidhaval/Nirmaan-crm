@@ -220,4 +220,8 @@ ok('requests without the header are refused', (await fetch(BASE + `/api/sales/bo
 cleanSettings();
 await o.call('POST', '/api/settings/sales.afs_gate', { value: 'on' });
 await o.call('POST', '/api/settings/sales.nodues_strict', { value: 'on' });
+
+// ---------- Phase 1: the unified work queue picks up possession work ----------
+const qs = (await o.call('GET', `/api/tasks?project_id=${pid}`)).data;
+ok('the work queue lists the open handover under Possession', qs.tasks.some((t) => t.kind === 'handover' && t.id === hd3.handover.id) && qs.groups.some((g) => g.key === 'possession' && g.count >= 1), JSON.stringify(qs.groups));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

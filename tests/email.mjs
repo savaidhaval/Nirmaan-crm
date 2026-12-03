@@ -34,6 +34,8 @@ const message = { fromName: 'Nirmaan ₹ Homes', fromEmail: 'crm@x.in', to: 'buy
 
 let s = fakeServer(); let r = await runSession({ link: s.link, upgrade: null, cfg, message });
 ok('a normal send runs EHLO, AUTH, MAIL, RCPT, DATA, QUIT in order', r.ok && ['EHLO', 'AUTH PLAIN', 'MAIL FROM:<crm@x.in>', 'RCPT TO:<buyer@example.com>', 'DATA', '<DATA>', 'QUIT'].every((k, i) => (s.seen[i] || '').startsWith(k)), JSON.stringify(s.seen));
+s = fakeServer(); r = await runSession({ link: s.link, upgrade: null, cfg, message: { ...message, to: ['a@x.com', 'b@x.com'] } });
+ok('a report to several people is one message with two recipients', r.ok && s.seen.filter((l) => /^RCPT TO/.test(l)).length === 2 && s.seen.filter((l) => /^RCPT TO/.test(l)).map((l) => l.slice(9, -1)).join(',') === 'a@x.com,b@x.com' && buildMime({ ...message, to: ['a@x.com', 'b@x.com'] }).includes('To: <a@x.com>, <b@x.com>'), JSON.stringify(s.seen));
 s = fakeServer({ ehlo: ['250-mail.test', '250 AUTH LOGIN'] }); r = await runSession({ link: s.link, upgrade: null, cfg, message });
 ok('a server that only offers AUTH LOGIN is handled', r.ok && s.seen.some((l) => l === 'AUTH LOGIN'), JSON.stringify(s.seen));
 s = fakeServer({ authOk: false }); let e = await runSession({ link: s.link, upgrade: null, cfg, message }).catch((x) => x);
@@ -119,6 +121,13 @@ const failed = (await o.call('GET', '/api/email/log')).data.emails.find((x) => x
 ok('a failed mail is retried and given up on after 3 attempts', failed && failed.status === 'failed' && failed.attempts === 3, JSON.stringify(failed));
 const good = (await o.call('GET', '/api/email/log')).data.emails.find((x) => x.to_email === 'buyer@example.com' && x.template === 'demand');
 ok('a sent demand is logged once with a sent time', good && good.status === 'sent' && good.attempts === 1 && !!good.sent_at, JSON.stringify(good));
+
+// Phase 1: the morning report carries the oldest open work as well as the per-project summary.
+await o.call('POST', '/api/site/snags', { project_id: pid, title: 'Old crack ' + run, severity: 'high' });
+await o.call('POST', '/api/email/digest-now');
+// Two digests can land in the same second; take the newest by id, not whichever row the log happens to list first.
+const dg = (await o.call('GET', '/api/email/log')).data.emails.filter((x) => x.template === 'digest').sort((a, b) => b.id - a.id)[0];
+ok('the morning report lists the oldest open work and the project summary', dg && /Oldest open work/.test(dg.body_html) && dg.body_html.includes('zz-email ' + run), dg ? dg.body_html.slice(0, 200) : 'no digest');
 
 await o.call('POST', '/api/settings/site.dual_signoff', { value: 'on' });
 await o.call('POST', '/api/settings/sales.afs_gate', { value: 'on' });

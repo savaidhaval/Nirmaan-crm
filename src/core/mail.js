@@ -2,6 +2,7 @@
 
 import { sendSmtp } from './smtp.js';
 import { getSetting } from './settings.js';
+import { buildWorkQueue } from './workqueue.js';
 
 const nowStr = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
 export const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,19 +19,24 @@ export async function getEmailConfig(env) {
 }
 
 // Queue + send. Pass { logId } to retry an existing log row instead of creating a new one.
+// `to` may be one address or a list: a list goes out as one message with several recipients, so a daily
+// report to the whole management team stays at two database statements however many people receive it.
 export async function sendMail(env, to, subject, html, opts = {}) {
+  const tos = (Array.isArray(to) ? to : String(to || '').split(',')).map((a) => String(a || '').trim()).filter(Boolean);
+  if (!tos.length) return { sent: false, error: 'No recipient.', logId: null };
+  const toEmail = tos.join(', ');
   const cfg = opts.cfg || await getEmailConfig(env); // callers sending many mails read the settings once and pass them in
   let logId = opts.logId;
   if (!logId) {
     const r = await env.DB.prepare(`INSERT INTO email_log (to_email, subject, body_html, status, provider, template, created_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)`)
-      .bind(to, subject, opts.template === 'otp' ? '(login code not stored)' : html, cfg.provider, opts.template || null, nowStr()).run();
+      .bind(toEmail, subject, opts.template === 'otp' ? '(login code not stored)' : html, cfg.provider, opts.template || null, nowStr()).run();
     logId = r.meta.last_row_id;
   }
   try {
     // Test mode (MAIL_MOCK is set only in .dev.vars / CI, never in production): nothing is sent; an address containing "fail" is refused.
-    if (env.MAIL_MOCK) { if (/fail/i.test(to)) throw new Error('Mock mail server refused this address.'); }
-    else if (cfg.provider === 'brevo_api') await sendViaBrevo(cfg, to, subject, html);
-    else await sendViaSmtp(cfg, to, subject, html, opts.attachments || []);
+    if (env.MAIL_MOCK) { if (tos.some((a) => /fail/i.test(a))) throw new Error('Mock mail server refused this address.'); }
+    else if (cfg.provider === 'brevo_api') await sendViaBrevo(cfg, tos, subject, html);
+    else await sendViaSmtp(cfg, tos, subject, html, opts.attachments || []);
     await env.DB.prepare(`UPDATE email_log SET status = 'sent', error = NULL, sent_at = ?, attempts = attempts + 1 WHERE id = ?`).bind(nowStr(), logId).run();
     return { sent: true, error: null, logId };
   } catch (e) {
@@ -50,7 +56,7 @@ async function sendViaBrevo(cfg, to, subject, html) {
   const res = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'api-key': cfg.brevoKey },
-    body: JSON.stringify({ sender: { name: cfg.fromName || 'NirmaanCRM', email: cfg.fromEmail }, to: [{ email: to }], subject, htmlContent: html }),
+    body: JSON.stringify({ sender: { name: cfg.fromName || 'NirmaanCRM', email: cfg.fromEmail }, to: to.map((email) => ({ email })), subject, htmlContent: html }),
   });
   if (!res.ok) throw new Error(`Brevo rejected the message (${res.status}).`);
 }
@@ -63,15 +69,15 @@ export async function retryFailedEmails(env) {
   }
 }
 
-export async function sendDigest(env, recipientEmail) {
+// Build the morning report once for every recipient: the per-project summary plus the oldest ten open items.
+export async function buildDigest(env, projects, queue) {
   const ist = new Date(Date.now() + 19800000);
   const dateStr = `${String(ist.getUTCDate()).padStart(2, '0')}/${String(ist.getUTCMonth() + 1).padStart(2, '0')}/${ist.getUTCFullYear()}`;
   const yStr = new Date(ist.getTime() - 86400000).toISOString().substring(0, 10);
-  const projects = await env.DB.prepare('SELECT * FROM projects WHERE deleted_at IS NULL AND status != \'completed\' ORDER BY name').all();
   let html = `<h1 style="font-size:20px">NirmaanCRM — Morning report, ${dateStr}</h1>`;
-  if (!projects.results.length) html += '<p>No active projects yet.</p>';
+  if (!projects.length) html += '<p>No active projects yet.</p>';
   // One grouped statement per kind of fact (not five per project), so the morning run stays far inside the 50-statement cap however many projects there are.
-  const [dprR, msR, aprR, snagR, poR] = projects.results.length ? await env.DB.batch([
+  const [dprR, msR, aprR, snagR, poR] = projects.length ? await env.DB.batch([
     env.DB.prepare('SELECT project_id, work_summary, labour_count FROM site_dprs WHERE report_date = ? AND deleted_at IS NULL ORDER BY id').bind(yStr),
     env.DB.prepare("SELECT project_id, name FROM site_milestones WHERE status = 'done' AND date(actual_date) >= date('now', '-7 days') AND deleted_at IS NULL ORDER BY id"),
     env.DB.prepare("SELECT project_id, COUNT(*) AS n FROM apr_items WHERE deleted_at IS NULL AND valid_till IS NOT NULL AND date(valid_till) <= date('now', '+30 days') GROUP BY project_id"),
@@ -81,7 +87,16 @@ export async function sendDigest(env, recipientEmail) {
   const firstBy = (rows) => { const m = new Map(); for (const r of rows) if (!m.has(r.project_id)) m.set(r.project_id, r); return m; };
   const dprBy = firstBy(dprR.results), aprBy = firstBy(aprR.results), snagBy = firstBy(snagR.results), poBy = firstBy(poR.results);
   const msBy = new Map(); for (const r of msR.results) { if (!msBy.has(r.project_id)) msBy.set(r.project_id, []); msBy.get(r.project_id).push(r); }
-  for (const p of projects.results) {
+  const oldest = (queue || []).slice(0, 10);
+  if (oldest.length) {
+    const nameBy = new Map(projects.map((p) => [p.id, p.name]));
+    html += `<h2 style="font-size:17px;margin-top:18px">Oldest open work</h2><ol>`;
+    for (const t of oldest) {
+      html += `<li>${esc(nameBy.get(t.project_id) || '')} — ${esc(t.group)}: ${esc(t.title)}${t.age_days != null ? ` (${t.age_days} day${t.age_days === 1 ? '' : 's'})` : ''}${t.due ? ` · due ${esc(t.due)}` : ''}</li>`;
+    }
+    html += '</ol>';
+  }
+  for (const p of projects) {
     html += `<h2 style="font-size:17px;margin-top:18px">${esc(p.name)}</h2><ul>`;
     const dpr = dprBy.get(p.id);
     html += dpr ? `<li>Yesterday: ${esc(dpr.work_summary)} (labour: ${esc(dpr.labour_count ?? '—')})</li>` : '<li style="color:#b91c1c"><b>No site report was filed yesterday.</b></li>';
@@ -96,7 +111,14 @@ export async function sendDigest(env, recipientEmail) {
   if (Number(od.n)) html += `<p><b>Overdue customer payments:</b> ${od.n} demand(s), ₹${(Number(od.t) / 100).toLocaleString('en-IN')}</p>`;
   const base = env.EXTERNAL_URL || '';
   if (base) html += `<p><a href="${esc(base)}">Open NirmaanCRM</a></p>`;
-  return sendMail(env, recipientEmail, `NirmaanCRM — Morning report, ${dateStr}`, html, { template: 'digest' });
+  return { subject: `NirmaanCRM — Morning report, ${dateStr}`, html };
+}
+
+export async function sendDigest(env, recipientEmail) {
+  const projects = (await env.DB.prepare('SELECT * FROM projects WHERE deleted_at IS NULL AND status != \'completed\' ORDER BY name').all()).results;
+  const queue = await buildWorkQueue(env, { role: 'owner', user_id: 0 }, projects.map((p) => p.id), 0, 0);
+  const { subject, html } = await buildDigest(env, projects, queue);
+  return sendMail(env, recipientEmail, subject, html, { template: 'digest' });
 }
 
 // 19:00 IST: tell PMs/Owners which active projects have no report today.

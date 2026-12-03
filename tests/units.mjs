@@ -1,6 +1,7 @@
 // tests/units.mjs — pure-function checks that need no server: financial-year rollover for numbering (1 April, IST).
 import { fyOf } from '../src/routes/sales3.js';
 import { foldInLists, withLongInLists } from '../src/core/db.js';
+import { runWorkQueue } from './workqueue.mjs';
 let pass = 0, fail = 0; const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? 'PASS' : 'FAIL'}  ${n}${c ? '' : '  ' + x}`); };
 const ist = (iso) => new Date(Date.parse(iso) + 19800000);   // the app passes "now + 5.5 hours" so that UTC fields read as IST
 ok('31 March 23:59 IST is still the old financial year', fyOf(ist('2026-03-31T18:29:00Z')) === '2025-26', fyOf(ist('2026-03-31T18:29:00Z')));
@@ -34,4 +35,6 @@ wdb.prepare(`SELECT * FROM t WHERE id IN (${ph})`).bind(...ids);
 ok('100 or fewer values are sent exactly as written', seen[0].sql === 'SELECT * FROM t WHERE id IN (?, ?)' && seen[0].n === 2);
 ok('more than 100 values are sent as one folded value', seen[1].n === 1 && seen[1].sql.includes('json_each(?1)'), JSON.stringify(seen[1]));
 ok('other database calls pass straight through', wdb.batch([1, 2, 3]) === 3 && withLongInLists(wdb) === wdb);
+const wq = await runWorkQueue();   // the derived work queue: every role, empty states, scoping, aging, the statement budget
+pass += wq.pass; fail += wq.fail;
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

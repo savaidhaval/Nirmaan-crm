@@ -77,7 +77,10 @@ async function ppChoices() { if (!PP_CH) PP_CH = (await api('/api/projects-meta/
 const peopleOpts = (ch, blank = 'Pick a person') => [['', blank], ...ch.people.map((p) => [p.id, `${p.name}${p.position ? ' · ' + p.position : ''}`])];
 const desigOpts = (ch, blank = 'Pick') => [['', blank], ...ch.designations.map((d) => [d, d])];
 const isMgr23 = () => ['owner', 'pm'].includes(currentUser.role);
-const KIND_LABEL = { approval: 'Approval', step: 'Approval step', milestone: 'Milestone', snag: 'Snag', meeting: 'Meeting action', ncr: 'NCR (quality)' };
+const KIND_LABEL = { approval: 'Approval', step: 'Approval step', milestone: 'Milestone', snag: 'Snag', meeting: 'Meeting action', ncr: 'NCR (quality)',
+  cube: 'Cube test', dlp: 'DLP ticket', indent: 'Indent', po: 'Purchase order', grn: 'Receipt without photo', bill: 'Vendor bill',
+  wo: 'Work order', variation: 'Variation', measurement: 'Measurement', ra: 'RA bill', debit_note: 'Debit note',
+  receipt_request: 'Receipt waiting', hold_token: 'Token to clear', tds: 'TDS to verify', handover: 'Handover' };
 
 // Set the person in charge and the expected date on any task.
 async function assignTask(kind, id, uid, due) {
@@ -94,27 +97,55 @@ document.addEventListener('click', async (e) => {
   if (await assignTask(kind, id, b.dataset.uid, b.dataset.due)) { const r = PAGES[currentPage]; if (r) r($('app-main')); }
 });
 
-function taskRows(tasks, mgr) {
+const AGE_TONE23 = { '0-2': 'info', '3-7': 'warn', '8-30': 'warn', '30+': 'bad' };
+function ageChip23(days) {
+  if (days == null) return '';
+  const b = days <= 2 ? '0-2' : days <= 7 ? '3-7' : days <= 30 ? '8-30' : '30+';
+  return chip(days === 0 ? 'Today' : `${days} day${days === 1 ? '' : 's'}`, AGE_TONE23[b]);
+}
+function taskRows(tasks, mgr, names, summary) {
   if (!tasks.length) return '<div class="empty-state"><p>Nothing open right now.</p></div>';
-  return tasks.map((t) => `<div class="card task-row${t.late ? ' late' : ''}"><div class="row"><div><span class="muted">${esc(KIND_LABEL[t.kind] || t.kind)}</span><br><b class="${t.kind === 'approval' || t.kind === 'step' ? 'caps' : ''}">${esc(t.title || '')}</b>
-    <p class="muted">In charge: <b>${esc(t.in_charge || 'not set')}</b> · Expected: ${esc(t.due || 'not set')}${t.detail && (t.kind === 'step' || t.kind === 'approval') ? ' · with ' + esc(t.detail) : ''}</p></div>${t.late ? chip('Late', 'bad') : (t.in_charge && t.due ? '' : chip('Needs a person and date', 'warn'))}</div>
-    <div class="row-btns">${mgr || (t.kind === 'snag' && currentUser.role !== 'viewer') ? `<button class="btn small" data-assign="${t.kind}:${t.id}" data-uid="${t.user_id || ''}" data-due="${esc(t.due || '')}">Set in charge</button>` : ''}${typeof waBtn === 'function' ? waBtn(`${KIND_LABEL[t.kind] || t.kind}: ${t.title || ''}. In charge: ${t.in_charge || 'not set'}. Expected: ${t.due || 'not set'}${t.late ? ' (LATE)' : ''}.`, 'tasks') : ''}</div></div>`).join('');
+  const groups = []; const by = new Map();
+  for (const t of tasks) {
+    let g = by.get(t.group_key);
+    if (!g) { g = { key: t.group_key, label: t.group || t.group_key, tasks: [] }; by.set(t.group_key, g); groups.push(g); }
+    g.tasks.push(t);
+  }
+  return groups.map((g) => {
+    const s = summary && summary.get(g.key);
+    const count = s ? s.count : g.tasks.length;
+    const oldest = s ? s.oldest_days : (g.tasks[0] && g.tasks[0].age_days);
+    return `<h2 style="margin-top:18px">${esc(g.label)} <span class="muted" style="font-size:.85rem;font-weight:400">${count} open${oldest != null ? ` · oldest ${oldest === 0 ? 'today' : oldest + ' days'}` : ''}</span></h2>
+      ${g.tasks.map((t) => `<div class="card task-row${t.late ? ' late' : ''}"><div class="row"><div><span class="muted">${esc(t.label || KIND_LABEL[t.kind] || t.kind)}${names && names[t.project_id] ? ' · ' + esc(names[t.project_id]) : ''}</span><br><b class="${t.kind === 'approval' || t.kind === 'step' ? 'caps' : ''}">${esc(t.title || '')}</b>
+        <p class="muted">In charge: <b>${esc(t.in_charge || 'not set')}</b> · Expected: ${esc(t.due || 'not set')}${t.detail ? ' · ' + esc(t.detail) : ''}</p></div><div>${t.late ? chip('Late', 'bad') : ageChip23(t.age_days)}${t.kind === 'grn' ? chip('No gate photo', 'warn') : ''}</div></div>
+        <div class="row-btns">${t.assignable && (mgr || (t.kind === 'snag' && currentUser.role !== 'viewer')) ? `<button class="btn small" data-assign="${t.kind}:${t.id}" data-uid="${t.user_id || ''}" data-due="${esc(t.due || '')}">Set in charge</button>` : ''}
+        ${t.assignable && !t.in_charge && !t.due ? chip('Needs a person and date', 'warn') : ''}
+        <button class="btn small" data-open-task="${esc(t.route)}" data-open-project="${t.project_id}">Open</button>
+        ${typeof waBtn === 'function' ? waBtn(`${t.label || KIND_LABEL[t.kind] || t.kind}: ${t.title || ''}. In charge: ${t.in_charge || 'not set'}. Expected: ${t.due || 'not set'}${t.late ? ' (LATE)' : ''}.`, 'tasks') : ''}</div></div>`).join('')}`;
+  }).join('');
 }
 
 // ======================= Tasks page =======================
 async function renderTasks(main) {
-  main.innerHTML = `<h1>Tasks</h1><p class="help">Open work across your projects, each with the person in charge and the expected date.</p>
-    <div class="grid"><div class="field"><label>Project</label><select id="tk-p"><option value="">All my projects</option>${(await projectOptions()).map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></div>
-    <div class="field"><label>Show</label><select id="tk-m"><option value="">Everyone's</option><option value="1">Only mine</option></select></div></div><div id="tasks-body">Loading...</div>`;
+  const opts = await projectOptions();
+  const names = Object.fromEntries(opts.map(([v, l]) => [Number(v), l]));
+  main.innerHTML = `<h1>Tasks</h1><p class="help">Open work across your projects, oldest first, with the person in charge and the expected date.</p>
+    <div class="grid"><div class="field"><label>Project</label><select id="tk-p"><option value="">All my projects</option>${opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></div>
+    <div class="field"><label>Show</label><select id="tk-m"><option value="">Everyone's</option><option value="1">Only mine</option></select></div>
+    <div class="field"><label>Age</label><select id="tk-a"><option value="">Any age</option><option value="0-2">0–2 days</option><option value="3-7">3–7 days</option><option value="8-30">8–30 days</option><option value="30+">Over 30 days</option></select></div></div><div id="tasks-body">Loading...</div>`;
   const load = async () => {
     const el = $('tasks-body'); if (!el) return;
     try {
       const qs = new URLSearchParams(); if ($('tk-p').value) qs.set('project_id', $('tk-p').value); if ($('tk-m').value) qs.set('mine', '1');
-      const tasks = (await api('/api/tasks?' + qs)).data.tasks;
-      el.innerHTML = taskRows(tasks, isMgr23());
+      const d = (await api('/api/tasks?' + qs)).data;
+      const age = $('tk-a').value;
+      const tasks = age ? d.tasks.filter((t) => t.age_bucket === age) : d.tasks;
+      const summary = new Map((d.groups || []).map((g) => [g.key, g]));
+      el.innerHTML = taskRows(tasks, isMgr23(), names, summary);
+      el.querySelectorAll('[data-open-task]').forEach((b) => { b.onclick = () => { setScopeProject(b.dataset.openProject); navigate(b.dataset.openTask); }; });
     } catch (e) { el.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   };
-  $('tk-p').onchange = load; $('tk-m').onchange = load; load();
+  $('tk-p').onchange = load; $('tk-m').onchange = load; $('tk-a').onchange = load; load();
 }
 PAGES.tasks = (m) => renderTasks(m);
 Object.assign(ROUTE_TITLES, { tasks: 'Tasks' });

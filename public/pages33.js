@@ -94,6 +94,24 @@ function paintProjectChip() {
 
 // ---------- Welcome and project home ----------
 const typeLabel33 = (p) => (p.type === 'redevelopment' ? 'Redevelopment' : 'New build');
+// ---------- My Work: the oldest open items for this role ----------
+function ageChip33(days) {
+  if (days == null) return '';
+  return chip(days === 0 ? 'Today' : `${days} day${days === 1 ? '' : 's'}`, days > 30 ? 'bad' : days > 7 ? 'warn' : 'info');
+}
+function myWorkHtml33(data, names) {
+  const groups = (data && data.groups) || [];
+  if (!groups.length) return '<div class="empty-state"><p>Nothing open for you right now.</p></div>';
+  return `<div class="dashboard-grid">${groups.map((g) => `<div class="card"><div class="row"><b>${esc(g.label)}</b>${chip(String(g.count), g.count > 10 ? 'warn' : 'info')}</div>
+    <p class="muted">Oldest ${g.oldest_days === 0 ? 'today' : (g.oldest_days == null ? '—' : g.oldest_days + ' days')}</p>
+    <div>${g.tasks.map((t) => `<div class="task-row${t.late ? ' late' : ''}" style="padding:8px 0;border:0;box-shadow:none;background:transparent">
+      <div class="row"><div><b>${esc(t.title || '')}</b><p class="muted">${esc(names[t.project_id] || '')}${names[t.project_id] ? ' · ' : ''}${esc(t.label || t.kind)}${t.due ? ' · due ' + esc(t.due) : ''}</p></div>${ageChip33(t.age_days)}</div>
+      <button class="btn small" data-mw-open="${esc(t.route)}" data-mw-project="${t.project_id}">Open</button></div>`).join('')}</div>
+    ${g.count > g.tasks.length ? `<p class="muted">+${g.count - g.tasks.length} more in Tasks</p>` : ''}</div>`).join('')}</div>`;
+}
+function wireMyWork33(root) {
+  root.querySelectorAll('[data-mw-open]').forEach((b) => { b.onclick = () => { if (b.dataset.mwProject) setScopeProject(b.dataset.mwProject); navigate(b.dataset.mwOpen); }; });
+}
 PAGES.home = (main) => (scopeProject ? renderProjectHome(main) : renderWelcome(main));
 PAGES.welcome = PAGES.home;
 async function renderWelcome(main) {
@@ -102,17 +120,26 @@ async function renderWelcome(main) {
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   main.innerHTML = `<h1>${greet}, ${esc(first)}</h1><p class="help">${esc(currentUser.role)} · ${esc(new Date(Date.now() + 19800000).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }))}</p><p class="muted" id="wl-load">Loading your projects…</p>`;
   let projects = []; try { projects = await getProjects(true); } catch (e) { projects = []; }
+  let work = null; let mineOnly = !['owner', 'pm'].includes(currentUser.role);
+  const loadWork = async () => { try { work = (await api('/api/tasks' + (mineOnly ? '?mine=1' : ''))).data; } catch (e) { work = null; } };
+  await loadWork();
   if (!$('wl-load')) return;
   const org = orgGroupsFor(currentUser.role);
   const owner = currentUser.role === 'owner', mgr = ['owner', 'pm'].includes(currentUser.role);
+  const names = Object.fromEntries(projects.map((p) => [p.id, p.name]));
   const projCard = (p) => `<button class="card proj-card" data-pick="${p.id}"><b>${esc(p.name)}</b><p class="muted">${esc(p.code || '')} · ${esc(typeLabel33(p))}${p.status && p.status !== 'planning' ? ' · ' + esc(String(p.status).replace(/_/g, ' ')) : ''}</p><span class="btn small btn-primary">Open</span></button>`;
   const orgHtml = org.map(([name, items]) => `<div class="card"><b>${esc(t(name))}</b><div class="row-btns">${items.map((i) => `<button class="btn small" data-org="${i.route}">${esc(t(i.label))}</button>`).join('')}</div></div>`).join('');
   main.innerHTML = `<h1>${greet}, ${esc(first)}</h1><p class="help">${esc(currentUser.role)} · ${esc(new Date(Date.now() + 19800000).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }))}</p>
+    <h2>My work${mgr ? ` <button class="btn small" id="mw-toggle">Only mine</button>` : ''}</h2>
+    <div id="mw-body">${work ? myWorkHtml33(work, names) : '<div class="empty-state"><p>Could not load your work right now.</p></div>'}</div>
     <h2>Choose your project</h2>
     ${projects.length ? `<div class="grid">${projects.map(projCard).join('')}</div>` : `<div class="empty-state"><p>${mgr ? 'No project yet. A project starts from Business Development once the society appoints us, or when land is bought.' : 'You are not on any project yet. Ask the Owner to add you.'}</p>${org.some(([, i]) => i.some((x) => x.route === 'bd')) ? '<button class="btn btn-primary" data-org="bd">Open Business Development</button>' : ''}</div>`}
     ${orgHtml ? `<h2>Company</h2>${orgHtml}` : ''}`;
   main.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => { setScopeProject(b.dataset.pick); navigate('home'); }; });
   main.querySelectorAll('[data-org]').forEach((b) => { b.onclick = () => navigate(b.dataset.org); });
+  const mt = $('mw-toggle');
+  if (mt) mt.onclick = async () => { mineOnly = !mineOnly; mt.textContent = mineOnly ? "Everyone's" : 'Only mine'; await loadWork(); const b = $('mw-body'); if (b) b.innerHTML = work ? myWorkHtml33(work, names) : '<div class="empty-state"><p>Could not load your work right now.</p></div>'; };
+  wireMyWork33(main);
   if (owner) {   // everyone except the Owner sees only the projects they are on: say who is on none
     try {
       const un = (await api('/api/access/unassigned')).data;
@@ -127,6 +154,7 @@ async function renderProjectHome(main) {
   let projects = []; try { projects = await getProjects(); } catch (e) { projects = []; }
   const p = projects.find((x) => x.id === scopeProject);
   if (!p) { setScopeProject(0); renderWelcome(main); return; }
+  let work = null; try { work = (await api(`/api/tasks?project_id=${p.id}`)).data; } catch (e) { /* offline: skip */ }
   const mods = projectModulesFor(currentUser.role);
   const pending = notStarted33(p), w = START_WHAT33(p), mgr = ['owner', 'pm'].includes(currentUser.role);
   // the modules this role would get once the project starts, shown greyed until then
@@ -136,10 +164,13 @@ async function renderProjectHome(main) {
   main.innerHTML = `<button class="btn small" id="ph-back">← All projects</button><h1>${esc(p.name)}</h1><p class="help">${esc(p.code || '')} · ${esc(typeLabel33(p))}${p.started_on && basis[p.start_basis] ? ` · started ${esc(p.started_on)} (${basis[p.start_basis]}${p.start_ref ? ' ' + esc(p.start_ref) : ''})` : ''}</p>
     ${pending ? `<div class="card task-row late" id="ph-start"><b>Not started yet</b><p>${esc(w.why)} Until then only Land &amp; Approvals is open.</p>
       ${mgr ? `<button class="btn btn-primary" id="ph-start-btn">${esc(w.btn)}</button>` : `<p class="muted">The Owner or the PM records ${esc(w.paper)}.</p>`}</div>` : ''}
+    <h2>Next actions</h2>
+    ${work ? myWorkHtml33(work, { [p.id]: p.name }) : '<div class="empty-state"><p>Could not load the next actions right now.</p></div>'}
     ${mods.length ? mods.map(([name, items]) => `<div class="card"><b>${esc(name)}</b><p class="muted">${esc(blurb[name.slice(0, 2)] || '')}</p><div class="row-btns">${items.map((i) => `<button class="btn small" data-go="${i.route}">${esc(t(i.label))}</button>`).join('')}</div></div>`).join('') : (later.length ? '' : '<div class="empty-state"><p>Nothing in this project is open to your role yet.</p></div>')}
     ${later.map(([name]) => `<div class="card locked" aria-disabled="true" style="opacity:.6"><b>🔒 ${esc(name)}</b><p class="muted">Opens when the project starts.</p></div>`).join('')}`;
   $('ph-back').onclick = () => navigate('welcome');
   main.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => navigate(b.dataset.go); });
+  wireMyWork33(main);
   if ($('ph-start-btn')) $('ph-start-btn').onclick = async () => {
     const v = await openForm({ title: w.btn, intro: w.why, fields: [{ name: 'started_on', label: w.date, type: 'date', required: true, value: todayStr() }, { name: 'start_ref', label: w.ref, required: true }, { name: 'file', label: w.file, type: 'file', required: true }] });
     if (!v) return;

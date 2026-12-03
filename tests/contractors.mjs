@@ -138,4 +138,9 @@ const pr = await o.call('GET', `/api/print/wo/${wo3.id}`);
 ok('print data: DRAFT flag follows approval', pr.data.kind === 'wo' && pr.data.draft === false && (await o.call('GET', `/api/print/ra/${r3.id}`)).data.draft === true);
 ok('site cannot print money documents', (await site.call('GET', `/api/print/wo/${wo3.id}`)).status === 403);
 ok('requests without the header are refused', (await fetch(BASE + '/api/contractors/work-orders', { method: 'POST', headers: { cookie: o.cookie, 'Content-Type': 'application/json' }, body: '{}' })).status === 403);
+
+// ---------- Phase 1: the unified work queue picks up contractor work ----------
+const qc = (await o.call('GET', `/api/tasks?project_id=${pid}`)).data;
+ok('the work queue lists the draft RA bill under Contractors', qc.tasks.some((t) => t.kind === 'ra' && t.id === r3.id) && qc.groups.some((g) => g.key === 'contractors' && g.count >= 1), JSON.stringify(qc.groups));
+ok('the queue names the contractor bill and its work order', qc.tasks.filter((t) => t.kind === 'ra' && t.id === r3.id).every((t) => /RA bill/.test(t.title) && t.title.includes(wo3.wo_no)));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

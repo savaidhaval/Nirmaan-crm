@@ -4,3 +4,6 @@ package-lock.json
 .wrangler/
 dist/
 *.log
+# local curl / PowerShell session files (never commit a live session cookie)
+/jar
+/jar.xml
