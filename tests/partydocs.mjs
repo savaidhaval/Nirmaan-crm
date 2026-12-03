@@ -40,6 +40,23 @@ await setSetting('con.enabled', 'off');
 ok('contractor documents follow the module switch', (await pur.call('GET', `/api/partydocs?party_type=contractor&party_id=${con}`)).status === 403);
 await setSetting('con.enabled', 'on');
 
+// ---------- expiry calendar (Phase 2A) ----------
+const cal = (await o.call('GET', '/api/expiry')).data;
+ok('the Owner gets the expiry calendar', cal && Array.isArray(cal.items) && cal.counts && cal.total >= 2);
+const ins = cal.items.find((x) => x.type === 'party_doc' && x.id === d1);
+ok('a vendor document due in 20 days is in the 16-30 bucket', ins && ins.days === 20 && ins.bucket === '16-30', JSON.stringify(ins));
+const lab = cal.items.find((x) => x.type === 'party_doc' && x.id === c1);
+ok('a contractor document due in 10 days is in the 8-15 bucket', lab && lab.days === 10 && lab.bucket === '8-15', JSON.stringify(lab));
+ok('an old licence is shown as expired', cal.items.some((x) => x.type === 'party_doc' && x.id === gone && x.bucket === 'expired'));
+ok('a document 200 days away waits for a wider window', !cal.items.some((x) => x.type === 'party_doc' && x.id === far) && !(await o.call('GET', '/api/expiry?days=90')).data.items.some((x) => x.type === 'party_doc' && x.id === far));
+const siteCal = (await site.call('GET', '/api/expiry')).data;
+ok('a site user with no projects sees nothing on the calendar', siteCal && siteCal.total === 0);
+const firstPid = ((await o.call('GET', '/api/projects')).data.projects || [])[0];
+if (firstPid) {
+  const one = (await o.call('GET', '/api/expiry?project_id=' + firstPid.id)).data;
+  ok('picking a project hides vendor and contractor documents not used there', !one.items.some((x) => x.type === 'party_doc' && (x.id === d1 || x.id === c1)));
+}
+
 // ---------- reminders ----------
 const tick = await fetch(BASE + '/__scheduled?cron=30+*+*+*+*');
 if (tick.status === 200) {

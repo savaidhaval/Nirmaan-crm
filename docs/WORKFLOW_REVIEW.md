@@ -168,6 +168,8 @@ This is a data migration, so run a duplicate report first and clean the data bef
 
 One read-only calendar over approvals, bank guarantees, broker RERA, contractor licences and insurance, vendor agreements, project RERA, and CHS warranties. Filter by project, type, and owner. Feed the 30/15/7-day alerts into the existing 08:00 digest.
 
+**Implemented (Phase 2A):** `/api/expiry` and the Expiry calendar page put approval items, project RERA, vendor/contractor/professional documents, transit-rent bank guarantees, broker RERA and CHS vault warranties in one read-only list, soonest first, with expired / 0–7 / 8–15 / 16–30 / 31+ buckets and a 30/60/90-day window. The 08:00 digest carries an "Expiring in the next 30 days" section. No migration and no new cron; the existing approval and party-document sweeps still send the reminders. Expiry stays on its own calendar rather than joining the work queue, because the queue's age means "how long this work has waited", not "how long is left before this expires".
+
 ### I. Process KPI report (P2)
 
 Add a read-only "Process health" report and CSV:

@@ -3,6 +3,7 @@
 import { sendSmtp } from './smtp.js';
 import { getSetting } from './settings.js';
 import { buildWorkQueue } from './workqueue.js';
+import { collectExpiry } from '../routes/expiry.js';
 
 const nowStr = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
 export const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -95,6 +96,18 @@ export async function buildDigest(env, projects, queue) {
       html += `<li>${esc(nameBy.get(t.project_id) || '')} — ${esc(t.group)}: ${esc(t.title)}${t.age_days != null ? ` (${t.age_days} day${t.age_days === 1 ? '' : 's'})` : ''}${t.due ? ` · due ${esc(t.due)}` : ''}</li>`;
     }
     html += '</ol>';
+  }
+  // Expiry calendar: licences, registrations and warranties due in the month ahead. Approval items are
+  // already counted per project below, so they are left out here to avoid saying it twice.
+  const expiring = (await collectExpiry(env, { ids: projects.map((p) => p.id), horizon: 30, can: () => true }))
+    .filter((x) => x.type !== 'approval').slice(0, 8);
+  if (expiring.length) {
+    html += `<h2 style="font-size:17px;margin-top:18px">Expiring in the next 30 days</h2><ul>`;
+    for (const x of expiring) {
+      const when = x.days < 0 ? `expired ${-x.days} day${x.days === -1 ? '' : 's'} ago` : `in ${x.days} day${x.days === 1 ? '' : 's'}`;
+      html += `<li>${esc(x.title)}${x.party ? ` — ${esc(x.party)}` : ''}${x.project ? ` · ${esc(x.project)}` : ''} · ${when}</li>`;
+    }
+    html += '</ul>';
   }
   for (const p of projects) {
     html += `<h2 style="font-size:17px;margin-top:18px">${esc(p.name)}</h2><ul>`;
