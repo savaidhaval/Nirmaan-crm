@@ -13,6 +13,57 @@ const LEDGER_KIND = { ra: 'payment', advance: 'advance', retention_release: 'ret
 
 export async function conEnabled(env, getSetting) { return (await getSetting(env, 'con.enabled')) === 'on'; }
 
+// ---------- Phase 2C: contractor compliance ----------
+// The documents a site should be able to show for a contractor working on it. A missing number or
+// an expired date holds a new work order (the Owner may still go ahead with a written reason) and
+// is shown as a warning on an RA bill and its payment. Dates inside 30 days are a warning only.
+export const COMPLIANCE_ITEMS = [
+  { key: 'bocw', label: 'BOCW labour licence', noKey: 'bocw_licence_no', dateKey: 'bocw_expiry' },
+  { key: 'pf', label: 'PF registration', noKey: 'pf_no' },
+  { key: 'esic', label: 'ESIC registration', noKey: 'esic_no' },
+  { key: 'wc', label: 'Workmen compensation policy', noKey: 'wc_policy_no', dateKey: 'wc_expiry' },
+  { key: 'agreement', label: 'Contractor agreement', dateKey: 'agreement_valid_till' },
+];
+
+export function contractorCompliance(c, today = todayIST()) {
+  const out = [];
+  if (!c) return out;
+  for (const d of COMPLIANCE_ITEMS) {
+    if (d.noKey && !String(c[d.noKey] || '').trim()) out.push({ key: d.key, label: d.label, field: d.noKey, state: 'missing', message: `${d.label} number is not recorded.` });
+    if (d.dateKey) {
+      const due = c[d.dateKey] ? String(c[d.dateKey]).slice(0, 10) : '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) out.push({ key: d.key, label: d.label, field: d.dateKey, state: 'missing', message: `${d.label} expiry is not recorded.` });
+      else {
+        const days = Math.round((Date.parse(due + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
+        if (days < 0) out.push({ key: d.key, label: d.label, field: d.dateKey, due, days, state: 'expired', message: `${d.label} expired ${-days} day${days === -1 ? '' : 's'} ago.` });
+        else if (days <= 30) out.push({ key: d.key, label: d.label, field: d.dateKey, due, days, state: 'expiring', message: `${d.label} expires in ${days} day${days === 1 ? '' : 's'}.` });
+      }
+    }
+  }
+  return out;
+}
+
+export const complianceBlockers = (items) => items.filter((x) => x.state === 'missing' || x.state === 'expired');
+export const complianceState = (items) => (complianceBlockers(items).length ? 'blocked' : items.some((x) => x.state === 'expiring') ? 'expiring' : 'ok');
+
+// Editing the compliance fields (contractor create/update and vendor agreement). Dates are checked
+// here as well as by the request checker because `agreement_valid_till` has no date suffix.
+const COMPLIANCE_TEXT = ['bocw_licence_no', 'pf_no', 'esic_no', 'wc_policy_no'];
+const COMPLIANCE_DATES = ['bocw_expiry', 'wc_expiry', 'agreement_valid_till', 'safety_induction_on'];
+function complianceFields(b) {
+  const out = {};
+  for (const k of COMPLIANCE_TEXT) out[k] = String(b[k] || '').trim().slice(0, 60) || null;
+  for (const k of COMPLIANCE_DATES) {
+    const v = String(b[k] || '').trim().slice(0, 10);
+    out[k] = v || null;
+  }
+  return out;
+}
+function complianceDateProblem(out) {
+  for (const k of COMPLIANCE_DATES) if (out[k] && !isDate(out[k])) return 'Enter ' + k.replace(/_/g, ' ') + ' as a proper date.';
+  return '';
+}
+
 // Hourly sweep (one statement): approved RA bills due within 2 days, one reminder per Accounts user per day.
 export async function raDueSweep(env, getSetting) {
   if (!(await conEnabled(env, getSetting))) return;
@@ -142,11 +193,13 @@ export function registerContractors(router, h) {
   // ---------- contractors ----------
   router.get('/api/contractors/contractors', guard('V', async (req, env) => {
     try {
-      const rows = await env.DB.prepare('SELECT id, name, phone, trade, pan_enc, gstin, agreement_document_id, active FROM con_contractors WHERE deleted_at IS NULL ORDER BY active DESC, name LIMIT 300').all();
+      const rows = await env.DB.prepare('SELECT * FROM con_contractors WHERE deleted_at IS NULL ORDER BY active DESC, name LIMIT 300').all();
       for (const c of rows.results) {
         c.has_pan = !!c.pan_enc; c.pan_masked = '';
         if (c.pan_enc && MONEY_ROLES.includes(req.user.role)) { try { c.pan_masked = '••••' + (await decryptSetting(env, c.pan_enc)).slice(-4); } catch (e) { c.pan_masked = '••••'; } }
         delete c.pan_enc;
+        c.compliance = contractorCompliance(c);
+        c.compliance_state = complianceState(c.compliance);
       }
       return json({ ok: true, data: { contractors: rows.results } });
     } catch (e) { return serverError(e, 'con-list'); }
@@ -160,11 +213,32 @@ export function registerContractors(router, h) {
       if (!name) return json({ ok: false, error: 'Contractor name is required.' }, 400);
       if (b.pan && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(String(b.pan).trim())) return json({ ok: false, error: 'PAN looks wrong (format ABCDE1234F).' }, 400);
       const pan = b.pan ? await encryptSetting(env, String(b.pan).trim().toUpperCase()) : null;
-      const r = await env.DB.prepare('INSERT INTO con_contractors (name, phone, trade, pan_enc, gstin, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(name.slice(0, 120), String(b.phone || '').slice(0, 20), String(b.trade || '').slice(0, 60), pan, String(b.gstin || '').slice(0, 20), nowStr()).run();
+      const cf = complianceFields(b);
+      const badDate = complianceDateProblem(cf);
+      if (badDate) return json({ ok: false, error: badDate }, 400);
+      const r = await env.DB.prepare('INSERT INTO con_contractors (name, phone, trade, pan_enc, gstin, created_at, bocw_licence_no, bocw_expiry, pf_no, esic_no, wc_policy_no, wc_expiry, agreement_valid_till, safety_induction_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(name.slice(0, 120), String(b.phone || '').slice(0, 20), String(b.trade || '').slice(0, 60), pan, String(b.gstin || '').slice(0, 20), nowStr(), cf.bocw_licence_no, cf.bocw_expiry, cf.pf_no, cf.esic_no, cf.wc_policy_no, cf.wc_expiry, cf.agreement_valid_till, cf.safety_induction_on).run();
       await audit(env, req.user, 'create', 'con_contractors', r.meta.last_row_id, `Added contractor "${name}"`).run();
       return json({ ok: true, data: { id: r.meta.last_row_id } });
     } catch (e) { return serverError(e, 'con-create'); }
+  }));
+
+  // Compliance details change over the year (licence renewed, new WC policy, agreement extended).
+  router.put('/api/contractors/contractors/:id', guard('E', async (req, env) => {
+    try {
+      if (req.user.role === 'site') return json({ ok: false, error: 'Not allowed.' }, 403);
+      const id = Number(req.params.id);
+      const c = await env.DB.prepare('SELECT id, name FROM con_contractors WHERE id = ? AND deleted_at IS NULL').bind(id).first();
+      if (!c) return json({ ok: false, error: 'Contractor not found.' }, 404);
+      const b = await req.json();
+      const cf = complianceFields(b);
+      const badDate = complianceDateProblem(cf);
+      if (badDate) return json({ ok: false, error: badDate }, 400);
+      const sets = [...COMPLIANCE_TEXT, ...COMPLIANCE_DATES];
+      await env.DB.prepare(`UPDATE con_contractors SET ${sets.map((k) => k + ' = ?').join(', ')} WHERE id = ?`).bind(...sets.map((k) => cf[k]), id).run();
+      await audit(env, req.user, 'update', 'con_contractors', id, `Updated compliance details for "${c.name}"`).run();
+      return json({ ok: true });
+    } catch (e) { return serverError(e, 'con-compliance'); }
   }));
 
   router.post('/api/contractors/contractors/:id/active', guard('E', async (req, env) => {
@@ -184,8 +258,24 @@ export function registerContractors(router, h) {
       const basis = BASES.includes(b.basis) ? b.basis : 'lump_sum';
       if (!pid || !cid) return json({ ok: false, error: 'Pick the project and the contractor.' }, 400);
       if (!(await visibleProjectIds(env, req.user)).includes(pid)) return json({ ok: false, error: 'Not allowed.' }, 403);
-      const con = await env.DB.prepare('SELECT id FROM con_contractors WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(cid).first();
+      const con = await env.DB.prepare('SELECT * FROM con_contractors WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(cid).first();
       if (!con) return json({ ok: false, error: 'Contractor not found or inactive.' }, 404);
+      // Phase 2C: a new work order needs the contractor's labour licence, PF/ESIC registration,
+      // workmen compensation policy and a current agreement. The Owner can go ahead with a
+      // written reason; anyone else is asked to bring the compliance details up to date first.
+      const gateOn = (await getSetting(env, 'con.compliance_gate')) !== 'off';
+      const cstate = contractorCompliance(con);
+      const blockers = complianceBlockers(cstate);
+      let complianceNote = null;
+      if (gateOn && blockers.length) {
+        const why = String(b.compliance_override_note || '').trim().slice(0, 300);
+        if (req.user.role !== 'owner' || why.length < 10) {
+          const list = blockers.slice(0, 4).map((x) => x.message).join(' ');
+          return json({ ok: false, code: 'compliance', compliance: cstate,
+            error: `${con.name}: ${list}${req.user.role === 'owner' ? ' As the Owner you can go ahead only with a written reason.' : ' Bring the contractor compliance details up to date first, or ask the Owner.'}` }, 409);
+        }
+        complianceNote = why;
+      }
       const items = (Array.isArray(b.items) ? b.items : []).filter((i) => i && String(i.description || '').trim() && num(i.qty) > 0 && num(i.rate_paise) > 0).slice(0, 60)
         .map((i) => ({ description: String(i.description).trim().slice(0, 200), qty: num(i.qty), unit: String(i.unit || '').slice(0, 20), rate: Math.round(num(i.rate_paise)),
           boq: Number(i.boq_item_id) || null, drawing: Number(i.drawing_id) || null, stock: Number(i.stock_item_id) || null, cons: i.consumption_per_unit === '' || i.consumption_per_unit == null ? null : num(i.consumption_per_unit), wast: i.wastage_bp === '' || i.wastage_bp == null ? null : Math.round(num(i.wastage_bp)) }));
@@ -219,8 +309,8 @@ export function registerContractors(router, h) {
       const c = await env.DB.prepare('INSERT INTO counters (key, value) VALUES (?, 1) ON CONFLICT(key) DO UPDATE SET value = value + 1 RETURNING value').bind(`wo:${pid}`).first();
       const proj = await env.DB.prepare('SELECT code FROM projects WHERE id = ?').bind(pid).first();
       const no = `WO-${proj ? proj.code : pid}-${String(c.value).padStart(4, '0')}`;
-      const r = await env.DB.prepare("INSERT INTO con_work_orders (project_id, contractor_id, wo_no, scope, basis, value_paise, retention_bp, advance_paise, status, created_by, created_at, budget_head_id, advance_recovery_bp, is_demolition, wing, floor, cc_override_note, boq_override_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(pid, cid, no, String(b.scope || '').slice(0, 1000), basis, value, ret, adv, req.user.user_id, nowStr(), headId, adv > 0 ? recBp : null, b.is_demolition ? 1 : 0, woWing, woFloor, ccNote, boqNote).run();
+      const r = await env.DB.prepare("INSERT INTO con_work_orders (project_id, contractor_id, wo_no, scope, basis, value_paise, retention_bp, advance_paise, status, created_by, created_at, budget_head_id, advance_recovery_bp, is_demolition, wing, floor, cc_override_note, boq_override_note, compliance_override_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(pid, cid, no, String(b.scope || '').slice(0, 1000), basis, value, ret, adv, req.user.user_id, nowStr(), headId, adv > 0 ? recBp : null, b.is_demolition ? 1 : 0, woWing, woFloor, ccNote, boqNote, complianceNote).run();
       const id = r.meta.last_row_id;
       await env.DB.batch([
         ...items.map((i) => env.DB.prepare('INSERT INTO con_wo_items (wo_id, description, qty, unit, rate_paise, amount_paise, boq_item_id, drawing_id, stock_item_id, consumption_per_unit, wastage_bp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -599,6 +689,11 @@ export function registerContractors(router, h) {
       const { wo, err } = await loadWo(env, req); if (err) return err;
       if (wo.status !== 'approved') return json({ ok: false, error: 'RA bills can only be raised on an approved work order.' }, 409);
       const b = await req.json();
+      // Phase 2C: a bill is not stopped by a compliance gap (the work is already done), but the
+      // person raising it is told before the Owner has to sign the payment.
+      const conRow = await env.DB.prepare('SELECT * FROM con_contractors WHERE id = ?').bind(wo.contractor_id).first();
+      const cstate = contractorCompliance(conRow);
+      const complianceWarnings = (await getSetting(env, 'con.compliance_gate')) !== 'off' ? cstate.map((x) => x.message) : [];
       // CC-floor lock: a bill for work above the approved CC floor is refused (the Owner may go ahead with a written reason).
       const raWing = String(b.wing || '').trim().slice(0, 20) || null;
       const raFloor = b.floor === '' || b.floor == null ? null : Math.round(num(b.floor));
@@ -680,7 +775,7 @@ export function registerContractors(router, h) {
         env.DB.prepare(`SELECT id, ra_no FROM con_ra_bills WHERE id = ${RA}`).bind(wo.id, key),
       ]);
       const ra = res[res.length - 1].results[0];
-      return json({ ok: true, data: { id: ra.id, ra_no: ra.ra_no, gross_paise: gross, retention_paise: retention, advance_recovery_paise: rec, debit_notes_paise: dn.a, other_deductions_paise: other, gst_paise: gst, tds_paise: tds, net_paise: net, warnings: [] } });
+      return json({ ok: true, data: { id: ra.id, ra_no: ra.ra_no, gross_paise: gross, retention_paise: retention, advance_recovery_paise: rec, debit_notes_paise: dn.a, other_deductions_paise: other, gst_paise: gst, tds_paise: tds, net_paise: net, warnings: complianceWarnings, compliance: cstate } });
     } catch (e) { return serverError(e, 'ra-create'); }
   }));
 
@@ -751,6 +846,20 @@ export function registerContractors(router, h) {
       if (!['approved', 'part_paid'].includes(ra.status)) return json({ ok: false, error: 'Only an approved bill can be paid.' }, 409);
       const amount = Math.round(num(b.amount_paise));
       if (!(amount > 0)) return json({ ok: false, error: 'Enter the amount paid.' }, 400);
+      // Phase 2C: do not release money to a contractor whose licence or WC policy has expired.
+      // The Owner may pay with a written reason; it goes to the audit log with the payment.
+      const conRow = await env.DB.prepare('SELECT * FROM con_contractors WHERE id = ?').bind(ra.contractor_id).first();
+      const cstate = contractorCompliance(conRow);
+      const blockers = complianceBlockers(cstate);
+      let complianceNote = null;
+      if ((await getSetting(env, 'con.compliance_gate')) !== 'off' && blockers.length) {
+        const why = String(b.compliance_override_reason || '').trim().slice(0, 300);
+        if (req.user.role !== 'owner' || why.length < 10) {
+          return json({ ok: false, code: 'compliance', compliance: cstate,
+            error: `${ra.wo_no}: ${blockers.slice(0, 4).map((x) => x.message).join(' ')}${req.user.role === 'owner' ? ' You can still pay as the Owner with a written reason.' : ' The Owner can pay with a written reason once the details are checked.'}` }, 409);
+        }
+        complianceNote = why;
+      }
       const now = nowStr();
       const res = await env.DB.batch([
         env.DB.prepare(`INSERT INTO con_payments (wo_id, ra_id, kind, amount_paise, paid_on, mode, ref_no, note, client_uuid, created_by, created_at)
@@ -767,6 +876,7 @@ export function registerContractors(router, h) {
         return json({ ok: false, error: `Only ${rupees(ra.net_paise - paid.s)} is still due on this bill.` }, 400);
       }
       const after = await env.DB.prepare('SELECT status FROM con_ra_bills WHERE id = ?').bind(ra.id).first();
+      if (complianceNote) await audit(env, req.user, 'compliance_override', 'con_ra_bills', ra.id, `${req.user.name} paid ${rupees(amount)} despite a contractor compliance gap on ${ra.wo_no}: ${complianceNote}`).run();
       return json({ ok: true, data: { id: res[0].meta.last_row_id, status: after.status } });
     } catch (e) { return serverError(e, 'ra-pay'); }
   }));

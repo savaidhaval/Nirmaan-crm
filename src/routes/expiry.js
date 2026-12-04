@@ -86,8 +86,37 @@ export async function collectExpiry(env, { ids = [], horizon = 30, projectId = 0
     stmts.push(env.DB.prepare(sql).bind(...binds));
   }
 
-  if (can('redevelopment', 'V')) {
-    stmts.push(env.DB.prepare(`SELECT 'bank_guarantee' AS type, NULL AS subtype, t.id AS id, so.project_id AS project_id,
+  // Phase 2C: the dates recorded on the contractor and on a vendor agreement. Like party documents,
+  // they are firm-wide; a picked project keeps only the contractors/vendors used on that project.
+  if (can('contractors', 'V')) {
+    let sql = `SELECT * FROM (
+      SELECT 'contractor_compliance' AS type, 'bocw' AS subtype, c.id AS id, NULL AS project_id, NULL AS project,
+        'BOCW licence · ' || c.name AS title, c.name AS party, c.bocw_expiry AS due, 'Contractor licence' AS detail
+        FROM con_contractors c WHERE c.deleted_at IS NULL AND c.active = 1 AND c.bocw_expiry IS NOT NULL AND c.bocw_expiry != ''
+      UNION ALL
+      SELECT 'contractor_compliance', 'wc', c.id, NULL, NULL, 'Workmen compensation · ' || c.name, c.name, c.wc_expiry, 'Contractor policy'
+        FROM con_contractors c WHERE c.deleted_at IS NULL AND c.active = 1 AND c.wc_expiry IS NOT NULL AND c.wc_expiry != ''
+      UNION ALL
+      SELECT 'contractor_compliance', 'agreement', c.id, NULL, NULL, 'Contractor agreement · ' || c.name, c.name, c.agreement_valid_till, 'Contractor agreement'
+        FROM con_contractors c WHERE c.deleted_at IS NULL AND c.active = 1 AND c.agreement_valid_till IS NOT NULL AND c.agreement_valid_till != ''
+    ) cc WHERE cc.due <= ?`;
+    const binds = [limit];
+    if (projectId > 0) { sql += ` AND EXISTS (SELECT 1 FROM con_work_orders w WHERE w.contractor_id = cc.id AND w.project_id = ?)`; binds.push(projectId); }
+    sql += ' ORDER BY cc.due LIMIT 200';
+    stmts.push(env.DB.prepare(sql).bind(...binds));
+  }
+  if (can('procurement', 'V')) {
+    let sql = `SELECT 'vendor_agreement' AS type, NULL AS subtype, v.id AS id, NULL AS project_id, NULL AS project,
+      'Vendor agreement · ' || v.name AS title, v.name AS party, v.agreement_valid_till AS due, 'Vendor agreement' AS detail
+      FROM pro_vendors v
+      WHERE v.deleted_at IS NULL AND v.agreement_valid_till IS NOT NULL AND v.agreement_valid_till != '' AND v.agreement_valid_till <= ?`;
+    const binds = [limit];
+    if (projectId > 0) { sql += ` AND EXISTS (SELECT 1 FROM pro_pos po WHERE po.vendor_id = v.id AND po.deleted_at IS NULL AND po.project_id = ?)`; binds.push(projectId); }
+    sql += ' ORDER BY v.agreement_valid_till LIMIT 200';
+    stmts.push(env.DB.prepare(sql).bind(...binds));
+  }
+
+  if (can('redevelopment', 'V')) {    stmts.push(env.DB.prepare(`SELECT 'bank_guarantee' AS type, NULL AS subtype, t.id AS id, so.project_id AS project_id,
       p.name AS project, 'Bank guarantee · ' || COALESCE(NULLIF(t.bg_ref, ''), 'Transit rent') AS title,
       COALESCE(m.member_name, '') AS party, t.bg_expiry AS due, 'Transit rent BG' AS detail
       FROM red_transit_terms t

@@ -681,6 +681,7 @@ const SETTING_LABELS = {
   'petty.low_balance_paise': ['Petty cash: warn when a fund falls below (₹)', 'money'],
   'budget.gst_basis': ['Budget figures: with or without GST (confirm with your CA)', 'basis'],
   'con.enabled': ['Contractors module (work orders, RA bills)', 'onoff'],
+  'con.compliance_gate': ['Hold a new work order, or an RA payment, when the contractor\'s licence, policy or agreement is missing or expired', 'onoff'],
   'con.pm_approval_limit_paise': ['PM approval limit for work orders and RA bills (₹)', 'money'],
   'con.gst_bp': ['GST on contractor bills, in basis points (1800 = 18%). Confirm with your CA', 'number'],
   'con.variation_owner_limit_paise': ['Variations (extra work) above this need the Owner (₹)', 'money'],

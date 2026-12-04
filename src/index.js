@@ -643,7 +643,7 @@ const EDITABLE_SETTINGS = ['sales.possession_notice_days', 'hv.link_days', 'hv.t
   'demand.due_days_after_milestone', 'share.default_expiry_days', 'share.default_max_views', 'files.brochure_max_mb', 'branding.apply_colours_to_app',
   'brochure.price_list_default_audience', 'storage.warn_percent', 'sales.max_holds_per_user', 'sales.max_discount_bp', 'sales.pm_max_discount_bp',
   'interest.rate_bp', 'interest.grace_days', 'interest.enabled', 'security.require_mfa_roles', 'tax.stamp_duty_bp', 'tax.metro_cess_bp', 'tax.women_concession_bp', 'tax.registration_bp', 'tax.registration_cap_paise', 'tax.gst_bp',
-  'con.enabled', 'con.pm_approval_limit_paise', 'con.gst_bp', 'con.tds_bp', 'budget.gst_basis', 'petty.low_balance_paise', 'ai.enabled', 'ai.daily_limit', 'ai.model', 'rera.designated_pct_bp', 'fea.review_days', 'red.member_doc_checklist', 'red.rent_due_day', 'red.oc_grace_days', 'red.demolition_proofs', 'red.rtgs_min_paise', 'apr.alert_days', 'bank.keep_days', 'drawing.ack_hours', 'sales.bulk_daily_limit', 'sales.bulk_chunk', 'sales.demand_link_days', 'sales.visit_objections', 'sales.visit_radius_m',
+  'con.enabled', 'con.pm_approval_limit_paise', 'con.gst_bp', 'con.tds_bp', 'con.compliance_gate', 'budget.gst_basis', 'petty.low_balance_paise', 'ai.enabled', 'ai.daily_limit', 'ai.model', 'rera.designated_pct_bp', 'fea.review_days', 'red.member_doc_checklist', 'red.rent_due_day', 'red.oc_grace_days', 'red.demolition_proofs', 'red.rtgs_min_paise', 'apr.alert_days', 'bank.keep_days', 'drawing.ack_hours', 'sales.bulk_daily_limit', 'sales.bulk_chunk', 'sales.demand_link_days', 'sales.visit_objections', 'sales.visit_radius_m',
   'sales.letter_signatory', 'sales.collection_account_text', 'sales.cancel_cap_bp', 'sales.refund_days', 'sales.cancel_admin_paise', 'sales.afs_gate', 'tax.tds_194ia_on', 'tax.tds_194ia_threshold_paise', 'tax.tds_194ia_bp', 'sales.receipt_backdate_days', 'sales.remind_before_days', 'sales.remind_interest_days', 'sales.bank_followup_days', 'pro.grn_gate', 'stk.wastage_alert_bp', 'stk.wastage_defaults', 'site.dpr_radius_m', 'site.dual_signoff', 'con.gst_hold', 'sales.sla_minutes', 'sales.rehold_block_hours', 'sales.lock_above_cc', 'sales.hold_needs_token', 'sales.broker_needs_confirmation', 'sales.source_lock_days', 'sales.token_cleared_hold_days', 'sales.brochure_url', 'sales.map_url',
   'sales.receipt_approval_limit_paise', 'sales.discount_pm_limit_paise', 'sales.handover_template', 'apr.designations', 'con.variation_owner_limit_paise', 'con.advance_recovery_bp', 'con.dlp_months', 'pro.tolerance_bp', 'tax.tds_no_pan_bp', 'rera.cert_valid_days', 'qa.pour_checklist', 'qa.cube_7day_pct_bp', 'dpr.activities', 'dpr.safety_checks', 'projects.start_gate', 'bd.vacate_to_plinth_months', 'bd.completion_months', 'bd.steps_79a'];
 
@@ -1247,7 +1247,10 @@ router.post('/api/procurement/vendors', async (req, env) => {
       if (body.pan && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(String(body.pan).trim())) return json({ ok: false, error: 'PAN looks wrong (format ABCDE1234F).' }, 400);
       const panEnc = body.pan ? 'enc:' + (await encryptSetting(env, String(body.pan).trim().toUpperCase())) : null;
       const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
-      const result = await env.DB.prepare(`INSERT INTO pro_vendors (name, category, contact_person, phone, email, gstin, pan, address, rating, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(name, category || '', contact_person || '', phone || '', email || '', gstin || '', panEnc, address || '', rating || 0, notes || '', now).run();
+      const agreementNo = String(body.agreement_no || '').trim().slice(0, 80) || null;
+      const agreementTill = String(body.agreement_valid_till || '').trim().slice(0, 10) || null;
+      if (agreementTill && !/^\d{4}-\d{2}-\d{2}$/.test(agreementTill)) return json({ ok: false, error: 'Enter the agreement valid till date as YYYY-MM-DD.' }, 400);
+      const result = await env.DB.prepare(`INSERT INTO pro_vendors (name, category, contact_person, phone, email, gstin, pan, address, rating, notes, created_at, agreement_no, agreement_valid_till) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(name, category || '', contact_person || '', phone || '', email || '', gstin || '', panEnc, address || '', rating || 0, notes || '', now, agreementNo, agreementTill).run();
       await env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, 'pro_vendors', ?, ?, ?)`).bind(user.user_id, 'create', result.meta.last_row_id, `Created vendor "${name}"`, now).run();
       return json({ ok: true, data: { id: result.meta.last_row_id } });
     } catch (e) {
@@ -1793,8 +1796,27 @@ router.get('/api/procurement/bills', async (req, env) => {
   });
 });
 
-router.get('/api/procurement/vendors/:id/ledger', async (req, env) => {
-  return withAuth(req, env, 'procurement', 'V', async (req, env) => {
+// The vendor agreement date is what the expiry calendar and the digest watch for a supplier.
+router.put('/api/procurement/vendors/:id', async (req, env) => {
+  return withAuth(req, env, 'procurement', 'E', async (req, env) => {
+    try {
+      const id = Number(req.params.id);
+      const v = await env.DB.prepare('SELECT id, name FROM pro_vendors WHERE id = ? AND deleted_at IS NULL').bind(id).first();
+      if (!v) return json({ ok: false, error: 'Vendor not found.' }, 404);
+      const b = await req.json();
+      const no = String(b.agreement_no || '').trim().slice(0, 80) || null;
+      const till = String(b.agreement_valid_till || '').trim().slice(0, 10) || null;
+      if (till && !/^\d{4}-\d{2}-\d{2}$/.test(till)) return json({ ok: false, error: 'Enter the agreement valid till date as YYYY-MM-DD.' }, 400);
+      await env.DB.prepare('UPDATE pro_vendors SET agreement_no = ?, agreement_valid_till = ? WHERE id = ?').bind(no, till, id).run();
+      await env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, 'update', 'pro_vendors', ?, ?, ?)`).bind(req.user.user_id, id, `Updated the agreement for "${v.name}"`, nowStr()).run();
+      return json({ ok: true });
+    } catch (e) {
+      return serverError(e, 'vendor-update');
+    }
+  });
+});
+
+router.get('/api/procurement/vendors/:id/ledger', async (req, env) => {  return withAuth(req, env, 'procurement', 'V', async (req, env) => {
     if (req.user.role === 'site') return json({ ok: false, error: 'Not allowed.' }, 403);
     const id = Number(req.params.id);
     const ids = await visibleProjectIds(env, req.user);

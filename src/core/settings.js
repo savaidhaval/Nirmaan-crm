@@ -120,6 +120,7 @@ export const DEFAULTS = {
   'pro.quote_min_paise': 10000000,
   'pro.min_quotes': 3,
   'sales.share_all_leads': 'off',
+  'con.compliance_gate': 'on',
   'demand.due_days_after_milestone': 7,
   'rer.a_quarterly_reminder_days': 15,
 };
