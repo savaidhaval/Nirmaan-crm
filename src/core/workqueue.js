@@ -172,11 +172,14 @@ export async function buildWorkQueue(env, user, ids, onlyPid = 0, mine = 0, can 
       FROM con_measurements m JOIN con_work_orders w ON w.id = m.wo_id LEFT JOIN users u ON u.id = m.measured_by
       WHERE w.project_id ${projects} AND m.status = 'pending'${m('m.measured_by')}
       ORDER BY since IS NULL, since LIMIT 50`);
-    add('ra', `SELECT 'ra' AS kind, r.id, w.project_id, 'RA bill ' || r.ra_no || ' · ' || w.wo_no AS title, r.status,
+    add('ra', `SELECT 'ra' AS kind, r.id, w.project_id,
+      CASE WHEN r.gst_hold = 1 AND r.status IN ('approved', 'part_paid')
+        THEN 'GST confirmation · ' || w.wo_no || ' RA ' || r.ra_no
+        ELSE 'RA bill ' || r.ra_no || ' · ' || w.wo_no END AS title, r.status,
       r.due_date AS due, r.created_by AS user_id, u.name AS in_charge, w.scope AS detail,
       r.created_at AS since, COUNT(*) OVER () AS kind_total
       FROM con_ra_bills r JOIN con_work_orders w ON w.id = r.wo_id LEFT JOIN users u ON u.id = r.created_by
-      WHERE w.project_id ${projects} AND r.status IN ('draft', 'checked')${m('r.created_by')}
+      WHERE w.project_id ${projects} AND (r.status IN ('draft', 'checked') OR (r.status IN ('approved', 'part_paid') AND r.gst_hold = 1))${m('r.created_by')}
       ORDER BY since IS NULL, since, due IS NULL, due LIMIT 50`);
     add('debit_note', `SELECT 'debit_note' AS kind, d.id, w.project_id, 'Debit note · ' || d.description AS title, d.status,
       NULL AS due, d.created_by AS user_id, u.name AS in_charge, w.wo_no AS detail,

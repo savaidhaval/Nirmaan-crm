@@ -6,6 +6,7 @@
   - Anyone who can see the booking can read it; Sales, Accounts, the PM and the Owner can tick or reopen an item. Every change records the person and date and goes to the audit log as `checklist_done` / `checklist_reopen`.
   - Migration `0059_booking_file_checklist.sql` adds `sal_bookings.file_checklist` (JSON). No new table, no new cron, and backup/export copy the row unchanged.
   - Tests: 7 checks in `tests/sales2.mjs` cover the starting state, ownership, the site refusal, ticking, reopening, an unknown item and the audit entry.
+  - Contractor billing: when an RA bill is approved with GST held, the work queue now carries a **GST confirmation** task for that bill; confirming the filing (Accounts or Owner) closes it. 2 checks in `tests/contractors.mjs` cover the task appearing and closing.
 - Phase 2C of the workflow review: contractor and vendor compliance.
   - Contractor onboarding now records the BOCW labour licence number and expiry, PF and ESIC registrations, workmen compensation policy number and expiry, contractor agreement validity and the safety induction date. A contractor can be updated from the Compliance button on their ledger.
   - A new work order is held when a mandatory item is missing or expired. The Owner can go ahead with a written reason, which is saved on the work order; the PM and Purchase cannot override it. An RA bill is allowed with a warning, but the payment is held until the Owner pays with a written reason, written to the audit log.

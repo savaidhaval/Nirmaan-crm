@@ -177,6 +177,18 @@ const payAudit = (await o.call('GET', `/api/audit?entity=con_ra_bills&entity_id=
 ok('the payment override is in the audit log', payAudit.some((a) => a.action === 'compliance_override' && /renewal acknowledgement/.test(a.summary)), JSON.stringify(payAudit));
 await setSetting('con.compliance_gate', 'off');
 
+// ---------- Phase 2D: GST confirmation appears as the next contractor-billing handoff ----------
+await setSetting('con.gst_bp', 1800); await setSetting('con.gst_hold', 'on');
+const wo4 = (await pur.call('POST', '/api/contractors/work-orders', { project_id: pid, contractor_id: c1, scope: 'gst handoff', value_paise: 10 * L, retention_bp: 0 })).data;
+await pur.call('POST', `/api/contractors/work-orders/${wo4.id}/submit`, {}); await pm.call('POST', `/api/contractors/work-orders/${wo4.id}/approve`, {});
+const r4 = (await pur.call('POST', `/api/contractors/work-orders/${wo4.id}/ra-bills`, { gross_paise: 10 * L })).data;
+await pm.call('POST', `/api/contractors/ra-bills/${r4.id}/check`, {}); await o.call('POST', `/api/contractors/ra-bills/${r4.id}/approve`, {});
+await setSetting('con.gst_bp', 0);
+const gstTask = (await o.call('GET', `/api/tasks?project_id=${pid}`)).data.tasks.find((t) => t.kind === 'ra' && t.id === r4.id);
+ok('an approved GST-held bill becomes a GST confirmation task', gstTask && /GST confirmation/.test(gstTask.title), JSON.stringify(gstTask));
+const gstDone = await acc.call('POST', `/api/contractors/ra-bills/${r4.id}/gst-confirm`, { note: 'GSTR-1 and 3B for the month filed, ARN on file' });
+ok('confirming the GST filing closes the task', gstDone.status === 200 && !(await o.call('GET', `/api/tasks?project_id=${pid}`)).data.tasks.some((t) => t.kind === 'ra' && t.id === r4.id));
+
 // ---------- Phase 1: the unified work queue picks up contractor work ----------
 const qc = (await o.call('GET', `/api/tasks?project_id=${pid}`)).data;
 ok('the work queue lists the draft RA bill under Contractors', qc.tasks.some((t) => t.kind === 'ra' && t.id === r3.id) && qc.groups.some((g) => g.key === 'contractors' && g.count >= 1), JSON.stringify(qc.groups));
