@@ -143,6 +143,7 @@ async function woDetail(id) {
     catch (e) {
       // retention before the defect liability period ends: the Owner may go ahead with a reason
       if (e.data && e.data.code === 'dlp' && currentUser.role === 'owner') { const n = await openForm({ title: 'Release retention early?', intro: e.message, fields: [{ name: 'note', label: 'Why release it now?', type: 'textarea', required: true }] }); if (n && await act(api(path, { method: 'POST', body: { ...v, note: n.note } }), 'Recorded')) again(); }
+      else if (e.data && e.data.code === 'compliance' && currentUser.role === 'owner') { const n = await openForm({ title: 'Pay despite the compliance gap?', intro: e.message, fields: [{ name: 'note', label: 'Why pay now? (at least 10 letters)', type: 'textarea', required: true, help: 'Saved with the payment in the audit log.' }] }); if (n && await act(api(path, { method: 'POST', body: { ...v, compliance_override_reason: n.note } }), 'Recorded')) again(); }
       else toast(e.message, 7000);
     }
   };

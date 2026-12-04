@@ -10,6 +10,7 @@ class C { constructor() { this.cookie = ''; } async call(m, p, b, raw) { const h
   const res = await fetch(BASE + p, { method: m, headers: h, body: b ? (b instanceof FormData ? b : JSON.stringify(b)) : undefined }); const sc = res.headers.get('set-cookie'); if (sc) this.cookie = sc.split(';')[0]; if (raw) return res; let d = null; try { d = await res.json(); } catch (x) { /* */ } return { status: res.status, data: d && d.data, err: d && d.error, code: d && d.code }; } }
 const run = Date.now().toString(36); const digits = String(Date.now()).slice(-8);
 const o = new C(); await o.call('POST', '/api/auth/login', { email: process.env.OWNER_EMAIL, password: process.env.OWNER_PASSWORD });
+await o.call('POST', '/api/settings/con.compliance_gate', { value: 'off' });   // contractor compliance is tested in contractors.mjs; these suites predate it
 
 // If a check throws, put the shared switches back so the suites that follow are not affected.
 const putBack = async () => { try { await o.call('POST', '/api/settings/site.dual_signoff', { value: 'on' }); await o.call('POST', '/api/settings/sales.afs_gate', { value: 'on' }); await o.call('POST', '/api/settings/sales.nodues_strict', { value: 'off' }); } catch (e) { /* ignore */ } };

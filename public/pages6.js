@@ -117,14 +117,20 @@ async function payBill(billId, balance) {
 }
 
 async function vendorLedger(id) {
-  const d = (await api(`/api/procurement/vendors/${id}/statement`)).data;
+  const [d, vs] = await Promise.all([api(`/api/procurement/vendors/${id}/statement`), api('/api/procurement/vendors')]);
+  const vend = (vs.data.vendors || []).find((x) => x.id === Number(id)) || {};
   const canRev = ['owner', 'accounts'].includes(currentUser.role);
   const ov = document.createElement('div'); ov.className = 'modal-overlay';
   ov.innerHTML = `<div class="modal"><h2>Vendor ledger</h2><p><b>Balance payable: ${moneyP(d.payable_paise)}</b></p>
+    <p class="muted">Agreement ${vend.agreement_no ? esc(vend.agreement_no) : 'not recorded'}${vend.agreement_valid_till ? ' · valid till ' + esc(vend.agreement_valid_till) : ''}</p>
     ${d.bills.map((b) => `<div class="card"><div class="row"><div><b>${esc(b.bill_no || '—')}</b><p class="muted">Bill ${moneyP(b.amount_paise)}${b.tds_paise ? ' − TDS ' + moneyP(b.tds_paise) : ''} · paid ${moneyP(b.paid_paise)} · <b>due ${moneyP(b.balance_paise)}</b></p></div>${statusChip(b.status)}</div>
       ${d.payments.filter((p) => p.bill_id === b.id).map((p) => `<p class="muted">${esc(p.paid_on)} · ${moneyP(p.amount_paise)} ${esc(p.mode || '')} ${esc(p.ref_no || '')}${canRev ? ` <button class="btn small" data-rev="${p.id}">Reverse</button>` : ''}</p>`).join('')}</div>`).join('') || '<p class="muted">No bills yet.</p>'}
-    <div class="modal-actions"><button class="btn" id="vl-docs">Documents</button><button class="btn btn-primary" id="vl-close">Close</button></div></div>`;
+    <div class="modal-actions">${userCanClient('procurement', 'E') ? '<button class="btn" id="vl-agreement">Agreement</button>' : ''}<button class="btn" id="vl-docs">Documents</button><button class="btn btn-primary" id="vl-close">Close</button></div></div>`;
   document.body.appendChild(ov); $('vl-close').onclick = () => ov.remove(); $('vl-docs').onclick = () => partyDocsModal('vendor', id);
+  if ($('vl-agreement')) $('vl-agreement').onclick = async () => {
+    const x = await openForm({ title: 'Vendor agreement', fields: [{ name: 'agreement_no', label: 'Agreement / rate contract number', value: vend.agreement_no || '' }, { name: 'agreement_valid_till', label: 'Valid till', type: 'date', value: vend.agreement_valid_till || '' }] });
+    if (x && await act(api(`/api/procurement/vendors/${id}`, { method: 'PUT', body: x }), 'Agreement saved')) { ov.remove(); vendorLedger(id); }
+  };
   ov.querySelectorAll('[data-rev]').forEach((b) => { b.onclick = async () => {
     const v = await openForm({ title: 'Reverse payment', fields: [{ name: 'reason', label: 'Why is it being reversed?', type: 'textarea', required: true }] });
     if (v && await act(api(`/api/procurement/payments/${b.dataset.rev}/reverse`, { method: 'POST', body: v }), 'Payment reversed')) { ov.remove(); vendorLedger(id); loadProcurement(); }

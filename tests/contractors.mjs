@@ -4,9 +4,10 @@ let pass = 0, fail = 0;
 const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? 'PASS' : 'FAIL'}  ${n}${c ? '' : '  ' + x}`); };
 class C { constructor() { this.cookie = ''; }
   async call(m, p, b, raw) { const h = { 'X-NirmaanCRM': '1' }; if (this.cookie) h.cookie = this.cookie; let body = b; if (b) { h['Content-Type'] = 'application/json'; body = JSON.stringify(b); }
-    const r = await fetch(BASE + p, { method: m, headers: h, body, redirect: 'manual' }); const sc = r.headers.get('set-cookie'); if (sc) this.cookie = sc.split(';')[0]; if (raw) return r; let d = null; try { d = await r.json(); } catch (e) { /* */ } return { status: r.status, data: d && d.data, err: d && d.error }; } }
+    const r = await fetch(BASE + p, { method: m, headers: h, body, redirect: 'manual' }); const sc = r.headers.get('set-cookie'); if (sc) this.cookie = sc.split(';')[0]; if (raw) return r; let d = null; try { d = await r.json(); } catch (e) { /* */ } return { status: r.status, data: d && d.data, err: d && d.error, code: d && d.code }; } }
 const run = Date.now().toString(36); const digits = String(Date.now()).slice(-8);
 const o = new C(); await o.call('POST', '/api/auth/login', { email: process.env.OWNER_EMAIL, password: process.env.OWNER_PASSWORD });
+await o.call('POST', '/api/settings/con.compliance_gate', { value: 'off' });   // contractor compliance is tested in contractors.mjs; these suites predate it
 let seq = 0;
 const mkUser = async (role, projects) => { const email = `zp-${role}-${++seq}-${run}@test.local`; const r = await o.call('POST', '/api/users', { name: 'zp ' + role, email, role, projects }); const pw = 'ZpStrongPass-' + run; const c = new C(); await c.call('POST', '/api/auth/login', { email, password: r.data.temporaryPassword }); await c.call('POST', '/api/auth/change-password', { currentPassword: r.data.temporaryPassword, newPassword: pw }); c.id = r.data.id; c.email = email; c.pw = pw; return c; };
 const pid = (await o.call('POST', '/api/projects', { rera_no: 'P518000TEST', name: 'zz-wp5 ' + run, code: 'W5' + run.toUpperCase().slice(-6), budget_paise: 50000000 })).data.id;
@@ -138,6 +139,43 @@ const pr = await o.call('GET', `/api/print/wo/${wo3.id}`);
 ok('print data: DRAFT flag follows approval', pr.data.kind === 'wo' && pr.data.draft === false && (await o.call('GET', `/api/print/ra/${r3.id}`)).data.draft === true);
 ok('site cannot print money documents', (await site.call('GET', `/api/print/wo/${wo3.id}`)).status === 403);
 ok('requests without the header are refused', (await fetch(BASE + '/api/contractors/work-orders', { method: 'POST', headers: { cookie: o.cookie, 'Content-Type': 'application/json' }, body: '{}' })).status === 403);
+
+// ---------- Phase 2C: contractor compliance ----------
+const day = (n) => new Date(Date.now() + 19800000 + n * 86400000).toISOString().slice(0, 10);
+const fullCompliance = { bocw_licence_no: 'BOCW-' + run, bocw_expiry: day(200), pf_no: 'PF-' + run, esic_no: 'ESIC-' + run, wc_policy_no: 'WC-' + run, wc_expiry: day(200), agreement_valid_till: day(200), safety_induction_on: day(-5) };
+const cComp = (await pur.call('POST', '/api/contractors/contractors', { name: 'zz compliant ' + run, trade: 'civil', ...fullCompliance })).data.id;
+const cGap = (await pur.call('POST', '/api/contractors/contractors', { name: 'zz gap ' + run, trade: 'civil' })).data.id;
+await setSetting('con.compliance_gate', 'on');
+const woOk = await pur.call('POST', '/api/contractors/work-orders', { project_id: pid, contractor_id: cComp, scope: 'compliant work', value_paise: 10 * L, retention_bp: 0 });
+ok('current compliance allows a work order', woOk.status === 200, JSON.stringify(woOk));
+const woGap = await pur.call('POST', '/api/contractors/work-orders', { project_id: pid, contractor_id: cGap, scope: 'gap work', value_paise: 10 * L });
+ok('a missing labour licence holds the work order', woGap.status === 409 && woGap.code === 'compliance', JSON.stringify(woGap));
+ok('a PM cannot override contractor compliance', (await pm.call('POST', '/api/contractors/work-orders', { project_id: pid, contractor_id: cGap, scope: 'gap work', value_paise: 10 * L, compliance_override_note: 'The site needs this crew this week.' })).status === 409);
+ok('the Owner needs a written reason', (await o.call('POST', '/api/contractors/work-orders', { project_id: pid, contractor_id: cGap, scope: 'gap work', value_paise: 10 * L, compliance_override_note: 'short' })).status === 409);
+const woOv = await o.call('POST', '/api/contractors/work-orders', { project_id: pid, contractor_id: cGap, scope: 'gap work', value_paise: 10 * L, compliance_override_note: 'The licensed crew is mobilised and the renewal is with the labour office.' });
+ok('the Owner can go ahead with a written reason', woOv.status === 200, JSON.stringify(woOv));
+const compRow = (await o.call('GET', '/api/contractors/work-orders')).data.work_orders.find((w) => w.id === woOv.data.id);
+ok('the work order keeps the compliance reason', /renewal is with the labour office/.test(compRow.compliance_override_note || ''), JSON.stringify(compRow));
+
+// An expired licence is held the same way, and appears on the expiry calendar and in the digest source.
+await pur.call('PUT', `/api/contractors/contractors/${cComp}`, { ...fullCompliance, bocw_expiry: day(-2) });
+const woExpired = await pur.call('POST', '/api/contractors/work-orders', { project_id: pid, contractor_id: cComp, scope: 'after expiry', value_paise: 10 * L });
+ok('an expired labour licence holds the work order', woExpired.status === 409 && woExpired.code === 'compliance', JSON.stringify(woExpired));
+const exp = (await o.call('GET', '/api/expiry?days=30')).data.items;
+ok('the expiry calendar lists the contractor licence', exp.some((x) => x.type === 'contractor_compliance' && x.subtype === 'bocw' && x.id === cComp && x.days < 0), JSON.stringify(exp.filter((x) => x.type === 'contractor_compliance')));
+
+// RA bill: the work is already done, so the bill is allowed with a warning; the payment needs the Owner's reason.
+await pur.call('POST', `/api/contractors/work-orders/${woOk.data.id}/submit`, {}); await pm.call('POST', `/api/contractors/work-orders/${woOk.data.id}/approve`, {});
+const raC = await pur.call('POST', `/api/contractors/work-orders/${woOk.data.id}/ra-bills`, { gross_paise: 10 * L });
+ok('an RA bill is allowed with a compliance warning', raC.status === 200 && raC.data.warnings.some((w) => /BOCW|expired/i.test(w)), JSON.stringify(raC));
+await pm.call('POST', `/api/contractors/ra-bills/${raC.data.id}/check`, {}); await o.call('POST', `/api/contractors/ra-bills/${raC.data.id}/approve`, {});
+const payBad = await acc.call('POST', `/api/contractors/ra-bills/${raC.data.id}/payments`, { amount_paise: raC.data.net_paise });
+ok('Accounts cannot pay across an expired licence', payBad.status === 409 && payBad.code === 'compliance', JSON.stringify(payBad));
+const payOk = await o.call('POST', `/api/contractors/ra-bills/${raC.data.id}/payments`, { amount_paise: raC.data.net_paise, compliance_override_reason: 'The renewal acknowledgement is on file and the payment is due today.' });
+ok('the Owner can pay with a written reason', payOk.status === 200, JSON.stringify(payOk));
+const payAudit = (await o.call('GET', `/api/audit?entity=con_ra_bills&entity_id=${raC.data.id}`)).data.audit;
+ok('the payment override is in the audit log', payAudit.some((a) => a.action === 'compliance_override' && /renewal acknowledgement/.test(a.summary)), JSON.stringify(payAudit));
+await setSetting('con.compliance_gate', 'off');
 
 // ---------- Phase 1: the unified work queue picks up contractor work ----------
 const qc = (await o.call('GET', `/api/tasks?project_id=${pid}`)).data;

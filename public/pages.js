@@ -998,7 +998,7 @@ function renderProcurement(main) {
 }
 
 async function newVendor() {
-  const v = await openForm({ title: 'New vendor', fields: [{ name: 'name', label: 'Vendor name', required: true }, { name: 'category', label: 'Supplies (cement, steel…)' }, { name: 'contact_person', label: 'Contact person' }, { name: 'phone', label: 'Phone' }, { name: 'gstin', label: 'GSTIN' }] });
+  const v = await openForm({ title: 'New vendor', fields: [{ name: 'name', label: 'Vendor name', required: true }, { name: 'category', label: 'Supplies (cement, steel…)' }, { name: 'contact_person', label: 'Contact person' }, { name: 'phone', label: 'Phone' }, { name: 'gstin', label: 'GSTIN' }, { name: 'agreement_no', label: 'Rate agreement number (if any)' }, { name: 'agreement_valid_till', label: 'Agreement valid till', type: 'date' }] });
   if (v && await act(api('/api/procurement/vendors', { method: 'POST', body: v }), 'Vendor added')) loadProcurement();
 }
 
