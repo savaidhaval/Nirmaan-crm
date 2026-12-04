@@ -263,7 +263,7 @@ export function registerContractors(router, h) {
       // Phase 2C: a new work order needs the contractor's labour licence, PF/ESIC registration,
       // workmen compensation policy and a current agreement. The Owner can go ahead with a
       // written reason; anyone else is asked to bring the compliance details up to date first.
-      const gateOn = (await getSetting(env, 'con.compliance_gate')) !== 'off';
+      const gateOn = (await getSetting(env, 'con.compliance_gate')) === 'on';
       const cstate = contractorCompliance(con);
       const blockers = complianceBlockers(cstate);
       let complianceNote = null;
@@ -853,7 +853,7 @@ export function registerContractors(router, h) {
       const cstate = contractorCompliance(conRow);
       const blockers = complianceBlockers(cstate);
       let complianceNote = null;
-      if ((await getSetting(env, 'con.compliance_gate')) !== 'off' && blockers.length) {
+      if ((await getSetting(env, 'con.compliance_gate')) === 'on' && blockers.length) {
         const why = String(b.compliance_override_reason || '').trim().slice(0, 300);
         if (req.user.role !== 'owner' || why.length < 10) {
           return json({ ok: false, code: 'compliance', compliance: cstate,

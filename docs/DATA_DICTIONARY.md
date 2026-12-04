@@ -322,7 +322,7 @@ id TEXT PK, source TEXT, seen_at TEXT
 ## 0015 additions (WP-5 Contractors)
 - con_contractors (PAN encrypted, optional vendor_id link), con_work_orders (basis lump_sum|item_rate|measured; retention_bp, advance_paise per work order; numbers `WO-<code>-0001` from counters `wo:<project>`), con_wo_items, con_ra_bills (numbers per work order from counters `ra:<wo_id>`; status draft/checked/approved/part_paid/paid/cancelled), con_ra_lines, con_payments (kind ra | advance | retention_release; reversed, never deleted; client_uuid for retries), con_ledger (append-only; reversals are negative rows).
 - Net payable on an RA bill = gross - retention - advance recovery - other deductions + GST - TDS. GST/TDS rates come from settings con.gst_bp / con.tds_bp (confirm with CA), editable per bill.
-- Settings: con.enabled (off by default), con.pm_approval_limit_paise (default Rs 5,00,000), con.gst_bp, con.tds_bp, con.compliance_gate (on | off, default on).
+- Settings: con.enabled (off by default), con.pm_approval_limit_paise (default Rs 5,00,000), con.gst_bp, con.tds_bp, con.compliance_gate (on | off, default off; turn it on once contractor records are current).
 
 ## 0016 additions (WP-6)
 - site_dpr_labour (dpr_id, contractor_id, trade, headcount): labour per contractor and trade on each daily report. contractor_id has no foreign key: the Site module asks the Contractors module (`activeContractorsForProject`, `contractorNames`) and never reads contractor tables. site_dprs.labour_count = sum of the lines for new reports; old reports keep their single number.
