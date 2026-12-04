@@ -690,10 +690,11 @@ export function registerContractors(router, h) {
       if (wo.status !== 'approved') return json({ ok: false, error: 'RA bills can only be raised on an approved work order.' }, 409);
       const b = await req.json();
       // Phase 2C: a bill is not stopped by a compliance gap (the work is already done), but the
-      // person raising it is told before the Owner has to sign the payment.
+      // person raising it is told before the Owner has to sign the payment. The warning shows even
+      // when the hold is switched off, so the gap stays visible.
       const conRow = await env.DB.prepare('SELECT * FROM con_contractors WHERE id = ?').bind(wo.contractor_id).first();
       const cstate = contractorCompliance(conRow);
-      const complianceWarnings = (await getSetting(env, 'con.compliance_gate')) !== 'off' ? cstate.map((x) => x.message) : [];
+      const complianceWarnings = cstate.map((x) => x.message);
       // CC-floor lock: a bill for work above the approved CC floor is refused (the Owner may go ahead with a written reason).
       const raWing = String(b.wing || '').trim().slice(0, 20) || null;
       const raFloor = b.floor === '' || b.floor == null ? null : Math.round(num(b.floor));
