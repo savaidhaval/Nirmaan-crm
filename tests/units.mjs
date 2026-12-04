@@ -2,6 +2,7 @@
 import { fyOf } from '../src/routes/sales3.js';
 import { foldInLists, withLongInLists } from '../src/core/db.js';
 import { runWorkQueue } from './workqueue.mjs';
+import { expiryBucket, normaliseExpiry } from '../src/routes/expiry.js';
 let pass = 0, fail = 0; const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? 'PASS' : 'FAIL'}  ${n}${c ? '' : '  ' + x}`); };
 const ist = (iso) => new Date(Date.parse(iso) + 19800000);   // the app passes "now + 5.5 hours" so that UTC fields read as IST
 ok('31 March 23:59 IST is still the old financial year', fyOf(ist('2026-03-31T18:29:00Z')) === '2025-26', fyOf(ist('2026-03-31T18:29:00Z')));
@@ -35,6 +36,11 @@ wdb.prepare(`SELECT * FROM t WHERE id IN (${ph})`).bind(...ids);
 ok('100 or fewer values are sent exactly as written', seen[0].sql === 'SELECT * FROM t WHERE id IN (?, ?)' && seen[0].n === 2);
 ok('more than 100 values are sent as one folded value', seen[1].n === 1 && seen[1].sql.includes('json_each(?1)'), JSON.stringify(seen[1]));
 ok('other database calls pass straight through', wdb.batch([1, 2, 3]) === 3 && withLongInLists(wdb) === wdb);
+// expiry calendar: buckets, days-left, soonest first, bad dates dropped (Phase 2A)
+ok('expiry buckets are expired, 0-7, 8-15, 16-30 and 31+', [expiryBucket(-1), expiryBucket(0), expiryBucket(7), expiryBucket(8), expiryBucket(15), expiryBucket(16), expiryBucket(30), expiryBucket(31)].join(',') === 'expired,0-7,0-7,8-15,8-15,16-30,16-30,31+');
+const nx = normaliseExpiry([{ id: 1, title: 'b', due: '2026-12-25' }, { id: 2, title: 'a', due: '2026-12-01' }, { id: 3, title: 'x', due: '' }], '2026-12-03');
+ok('expiry rows get days-left, sort soonest first and drop rows without a date', nx.length === 2 && nx[0].id === 2 && nx[0].days === -2 && nx[0].bucket === 'expired' && nx[1].days === 22 && nx[1].bucket === '16-30', JSON.stringify(nx));
+ok('a date typed in another format is ignored', normaliseExpiry([{ title: 'bad', due: '31/12/2026' }], '2026-12-03').length === 0);
 const wq = await runWorkQueue();   // the derived work queue: every role, empty states, scoping, aging, the statement budget
 pass += wq.pass; fail += wq.fail;
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

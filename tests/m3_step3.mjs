@@ -7,6 +7,8 @@ class C { constructor() { this.cookie = ''; }
     const r = await fetch(BASE + p, { method: m, headers: h, body, redirect: 'manual' }); const sc = r.headers.get('set-cookie'); if (sc) this.cookie = sc.split(';')[0]; let d = null; try { d = await r.json(); } catch (e) { /* */ } return { status: r.status, data: d && d.data, err: d && d.error, code: d && d.code }; } }
 const run = Date.now().toString(36);
 const o = new C(); await o.call('POST', '/api/auth/login', { email: process.env.OWNER_EMAIL, password: process.env.OWNER_PASSWORD });
+await o.call('POST', '/api/settings/con.compliance_gate', { value: 'off' });   // contractor compliance is tested in contractors.mjs; these suites predate it
+await o.call('POST', '/api/settings/pro.quote_min_paise', { value: 1e12 });   // quote control is tested in procurement2; these POs predate it
 let seq = 0;
 const mkUser = async (role, projects) => { const email = `m3c-${role}-${++seq}-${run}@test.local`; const r = await o.call('POST', '/api/users', { name: 'm3c ' + role, email, role, projects }); const pw = 'M3StrongPass-' + run; const c = new C(); await c.call('POST', '/api/auth/login', { email, password: r.data.temporaryPassword }); await c.call('POST', '/api/auth/change-password', { currentPassword: r.data.temporaryPassword, newPassword: pw }); c.id = r.data.id; return c; };
 import { execSync } from 'node:child_process';

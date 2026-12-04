@@ -36,7 +36,7 @@ id INTEGER PK, name TEXT NN, is_default INTEGER NN, created_at TEXT, deleted_at 
 ### bud_heads
 id INTEGER PK, project_id INTEGER NN, code TEXT NN, name TEXT NN, budget_paise INTEGER NN, sort_order INTEGER NN, created_by INTEGER, created_at TEXT, deleted_at TEXT
 ### con_contractors
-id INTEGER PK, vendor_id INTEGER, name TEXT NN, phone TEXT, trade TEXT, pan_enc TEXT, gstin TEXT, agreement_document_id INTEGER, active INTEGER NN, created_at TEXT, deleted_at TEXT
+id INTEGER PK, vendor_id INTEGER, name TEXT NN, phone TEXT, trade TEXT, pan_enc TEXT, gstin TEXT, agreement_document_id INTEGER, active INTEGER NN, created_at TEXT, deleted_at TEXT, bocw_licence_no TEXT, bocw_expiry TEXT, pf_no TEXT, esic_no TEXT, wc_policy_no TEXT, wc_expiry TEXT, agreement_valid_till TEXT, safety_induction_on TEXT
 ### con_ledger
 id INTEGER PK, contractor_id INTEGER NN, project_id INTEGER NN, wo_id INTEGER NN, kind TEXT NN, amount_paise INTEGER NN, ref_table TEXT, ref_id INTEGER, created_at TEXT
 ### con_payments
@@ -48,7 +48,7 @@ id INTEGER PK, ra_id INTEGER NN, wo_item_id INTEGER NN, qty_this_bill REAL NN, r
 ### con_wo_items
 id INTEGER PK, wo_id INTEGER NN, description TEXT NN, qty REAL NN, unit TEXT, rate_paise INTEGER NN, amount_paise INTEGER NN
 ### con_work_orders
-id INTEGER PK, project_id INTEGER NN, contractor_id INTEGER NN, wo_no TEXT NN, scope TEXT, basis TEXT NN, value_paise INTEGER NN, retention_bp INTEGER NN, advance_paise INTEGER NN, status TEXT NN, created_by INTEGER, approved_by INTEGER, approved_at TEXT, decision_note TEXT, created_at TEXT, budget_head_id INTEGER
+id INTEGER PK, project_id INTEGER NN, contractor_id INTEGER NN, wo_no TEXT NN, scope TEXT, basis TEXT NN, value_paise INTEGER NN, retention_bp INTEGER NN, advance_paise INTEGER NN, status TEXT NN, created_by INTEGER, approved_by INTEGER, approved_at TEXT, decision_note TEXT, created_at TEXT, budget_head_id INTEGER, compliance_override_note TEXT
 ### counters
 key TEXT PK, value INTEGER NN
 ### documents
@@ -96,7 +96,7 @@ id INTEGER PK, bill_id INTEGER NN, amount_paise INTEGER NN, tds_paise INTEGER NN
 ### pro_po_items
 id INTEGER PK, po_id INTEGER NN, description TEXT NN, qty REAL, unit TEXT, rate_paise INTEGER, amount_paise INTEGER, budget_head_id INTEGER, stock_item_id INTEGER
 ### pro_pos
-id INTEGER PK, project_id INTEGER NN, vendor_id INTEGER NN, rfq_id INTEGER, po_no TEXT, po_seq INTEGER NN, amount_paise INTEGER NN, gst_bp INTEGER, gst_paise INTEGER NN, total_paise INTEGER NN, terms TEXT, status TEXT, approved_by INTEGER, approved_at TEXT, created_by INTEGER, created_at TEXT, deleted_at TEXT
+id INTEGER PK, project_id INTEGER NN, vendor_id INTEGER NN, rfq_id INTEGER, po_no TEXT, po_seq INTEGER NN, amount_paise INTEGER NN, gst_bp INTEGER, gst_paise INTEGER NN, total_paise INTEGER NN, terms TEXT, status TEXT, approved_by INTEGER, approved_at TEXT, created_by INTEGER, created_at TEXT, deleted_at TEXT, quote_exception_reason TEXT, quote_exception_by INTEGER, quote_exception_at TEXT, quote_count_at_submit INTEGER
 ### pro_professionals
 id INTEGER PK, name TEXT NN, profession TEXT, firm TEXT, phone TEXT, email TEXT, gstin TEXT, pan_enc TEXT, notes TEXT, active INTEGER NN, created_at TEXT, deleted_at TEXT
 ### pro_quote_items
@@ -108,7 +108,7 @@ id INTEGER PK, rfq_id INTEGER NN, description TEXT NN, qty REAL, unit TEXT
 ### pro_rfqs
 id INTEGER PK, project_id INTEGER, title TEXT NN, material TEXT, qty REAL, unit TEXT, needed_by TEXT, status TEXT, created_by INTEGER, created_at TEXT, deleted_at TEXT, indent_id INTEGER
 ### pro_vendors
-id INTEGER PK, name TEXT NN, category TEXT, contact_person TEXT, phone TEXT, email TEXT, gstin TEXT, address TEXT, rating INTEGER, notes TEXT, active INTEGER, created_at TEXT, deleted_at TEXT, pan TEXT
+id INTEGER PK, name TEXT NN, category TEXT, contact_person TEXT, phone TEXT, email TEXT, gstin TEXT, address TEXT, rating INTEGER, notes TEXT, active INTEGER, created_at TEXT, deleted_at TEXT, pan TEXT, agreement_no TEXT, agreement_valid_till TEXT
 ### project_members
 id INTEGER PK, project_id INTEGER NN, user_id INTEGER NN, added_by INTEGER, removed_at TEXT, created_at TEXT
 ### projects
@@ -322,7 +322,7 @@ id TEXT PK, source TEXT, seen_at TEXT
 ## 0015 additions (WP-5 Contractors)
 - con_contractors (PAN encrypted, optional vendor_id link), con_work_orders (basis lump_sum|item_rate|measured; retention_bp, advance_paise per work order; numbers `WO-<code>-0001` from counters `wo:<project>`), con_wo_items, con_ra_bills (numbers per work order from counters `ra:<wo_id>`; status draft/checked/approved/part_paid/paid/cancelled), con_ra_lines, con_payments (kind ra | advance | retention_release; reversed, never deleted; client_uuid for retries), con_ledger (append-only; reversals are negative rows).
 - Net payable on an RA bill = gross - retention - advance recovery - other deductions + GST - TDS. GST/TDS rates come from settings con.gst_bp / con.tds_bp (confirm with CA), editable per bill.
-- Settings: con.enabled (off by default), con.pm_approval_limit_paise (default Rs 5,00,000), con.gst_bp, con.tds_bp.
+- Settings: con.enabled (off by default), con.pm_approval_limit_paise (default Rs 5,00,000), con.gst_bp, con.tds_bp, con.compliance_gate (on | off, default off; turn it on once contractor records are current).
 
 ## 0016 additions (WP-6)
 - site_dpr_labour (dpr_id, contractor_id, trade, headcount): labour per contractor and trade on each daily report. contractor_id has no foreign key: the Site module asks the Contractors module (`activeContractorsForProject`, `contractorNames`) and never reads contractor tables. site_dprs.labour_count = sum of the lines for new reports; old reports keep their single number.
@@ -400,7 +400,7 @@ id TEXT PK, source TEXT, seen_at TEXT
 - pro_bills: hold_reason, released_by, released_at, release_note, created_by. A held bill cannot be paid until released.
 - pro_grns.excess_note: why more than the PO (+ tolerance) was accepted.
 - sal_handover.override_note: why possession went ahead with dues, snags or checklist items open.
-- Settings: con.variation_owner_limit_paise (default 50000000 = Rs 5 lakh), pro.tolerance_bp (300 = 3%), con.dlp_months (60, counted from the OC letter date), con.advance_recovery_bp (1000 = 10%), tax.tds_no_pan_bp (2000 = 20%, confirm with CA).
+- Settings: con.variation_owner_limit_paise (default 50000000 = Rs 5 lakh), pro.tolerance_bp (300 = 3%), con.dlp_months (60, counted from the OC letter date), con.advance_recovery_bp (1000 = 10%), tax.tds_no_pan_bp (2000 = 20%, confirm with CA), pro.quote_min_paise (default 10000000 = Rs 1,00,000), pro.min_quotes (default 3).
 
 ## 0035 additions (RERA withdrawal certificates)
 - rera_certificates (project_id, kind architect | engineer | ca, cert_no, cert_date, issued_by, pct_complete_bp (architect/engineer, 6500 = 65%), amount_paise (CA: amount that may be withdrawn), document_id (required), note, created_by/at, cancelled_at/by, cancel_note). Never deleted. In the backup list.

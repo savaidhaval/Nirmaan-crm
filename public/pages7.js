@@ -18,16 +18,36 @@ async function renderContractors(main) {
 }
 
 async function newContractor() {
-  const v = await openForm({ title: 'New contractor', fields: [{ name: 'name', label: 'Contractor / firm name', required: true }, { name: 'trade', label: 'Trade (civil, plumbing, tiling…)' }, { name: 'phone', label: 'Phone' }, { name: 'gstin', label: 'GSTIN (if any)' }, { name: 'pan', label: 'PAN (kept private)' }] });
+  const v = await openForm({ title: 'New contractor', intro: 'Record the labour licence, PF/ESIC and workmen compensation policy now. A work order is held until these are current, unless the Owner records a reason.', fields: [
+    { name: 'name', label: 'Contractor / firm name', required: true }, { name: 'trade', label: 'Trade (civil, plumbing, tiling…)' }, { name: 'phone', label: 'Phone' }, { name: 'gstin', label: 'GSTIN (if any)' }, { name: 'pan', label: 'PAN (kept private)' },
+    { name: 'bocw_licence_no', label: 'BOCW labour licence number' }, { name: 'bocw_expiry', label: 'BOCW licence valid till', type: 'date' },
+    { name: 'pf_no', label: 'PF registration number' }, { name: 'esic_no', label: 'ESIC registration number' },
+    { name: 'wc_policy_no', label: 'Workmen compensation policy number' }, { name: 'wc_expiry', label: 'WC policy valid till', type: 'date' },
+    { name: 'agreement_valid_till', label: 'Contractor agreement valid till', type: 'date' }, { name: 'safety_induction_on', label: 'Safety induction date', type: 'date' }] });
   if (v && await act(api('/api/contractors/contractors', { method: 'POST', body: v }), 'Contractor added')) loadContractors();
 }
+
+// A contractor's compliance details change during the year; this keeps the gate honest.
+async function contractorComplianceForm(id) {
+  const c = (await api('/api/contractors/contractors')).data.contractors.find((x) => x.id === Number(id));
+  if (!c) return;
+  const gaps = (c.compliance || []).map((x) => x.message).join(' ');
+  const v = await openForm({ title: 'Compliance · ' + c.name, intro: gaps || 'All compliance details are current.', fields: [
+    { name: 'bocw_licence_no', label: 'BOCW labour licence number', value: c.bocw_licence_no || '' }, { name: 'bocw_expiry', label: 'BOCW licence valid till', type: 'date', value: c.bocw_expiry || '' },
+    { name: 'pf_no', label: 'PF registration number', value: c.pf_no || '' }, { name: 'esic_no', label: 'ESIC registration number', value: c.esic_no || '' },
+    { name: 'wc_policy_no', label: 'Workmen compensation policy number', value: c.wc_policy_no || '' }, { name: 'wc_expiry', label: 'WC policy valid till', type: 'date', value: c.wc_expiry || '' },
+    { name: 'agreement_valid_till', label: 'Contractor agreement valid till', type: 'date', value: c.agreement_valid_till || '' }, { name: 'safety_induction_on', label: 'Safety induction date', type: 'date', value: c.safety_induction_on || '' }] });
+  if (v && await act(api(`/api/contractors/contractors/${id}`, { method: 'PUT', body: v }), 'Compliance saved')) loadContractors();
+}
+
+const complianceChip = (state) => state === 'blocked' ? chip('Compliance missing', 'bad') : state === 'expiring' ? chip('Expiring soon', 'warn') : state === 'ok' ? chip('Compliance ok', 'good') : '';
 
 async function loadContractors() {
   try {
     const site = currentUser.role === 'site';
     const [wos, cons] = await Promise.all([api('/api/contractors/work-orders'), api('/api/contractors/contractors')]);
     let html = '<h3>Work orders</h3>' + (wos.data.work_orders.map((w) => `<div class="card clickable" data-wo="${w.id}"><div class="row"><div><b>${esc(w.wo_no)}</b> · ${esc(w.contractor)}<p class="muted">${esc(w.project)}${site ? '' : ' · ' + moneyP(w.value_paise)}</p></div>${statusChip(w.status)}</div></div>`).join('') || '<p class="muted">No work orders yet.</p>');
-    html += '<h3>Contractors</h3>' + (cons.data.contractors.map((c) => `<div class="card ${site ? '' : 'clickable'}" data-con="${c.id}"><div class="row"><div><b>${esc(c.name)}</b><p class="muted">${esc(c.trade || '')}${c.phone ? ' · ' + esc(c.phone) : ''}${c.pan_masked ? ' · PAN ' + esc(c.pan_masked) : ''}</p></div>${c.active ? '' : chip('Inactive')}</div></div>`).join('') || '<p class="muted">No contractors yet. Add one to start.</p>');
+    html += '<h3>Contractors</h3>' + (cons.data.contractors.map((c) => `<div class="card ${site ? '' : 'clickable'}" data-con="${c.id}"><div class="row"><div><b>${esc(c.name)}</b><p class="muted">${esc(c.trade || '')}${c.phone ? ' · ' + esc(c.phone) : ''}${c.pan_masked ? ' · PAN ' + esc(c.pan_masked) : ''}</p></div><div>${complianceChip(c.compliance_state)} ${c.active ? '' : chip('Inactive')}</div></div></div>`).join('') || '<p class="muted">No contractors yet. Add one to start.</p>');
     const el = $('con-list'); if (!el) return;   // the person left the Contractors screen
     el.innerHTML = html;
     el.querySelectorAll('[data-wo]').forEach((b) => { b.onclick = () => woDetail(b.dataset.wo); });
@@ -123,6 +143,7 @@ async function woDetail(id) {
     catch (e) {
       // retention before the defect liability period ends: the Owner may go ahead with a reason
       if (e.data && e.data.code === 'dlp' && currentUser.role === 'owner') { const n = await openForm({ title: 'Release retention early?', intro: e.message, fields: [{ name: 'note', label: 'Why release it now?', type: 'textarea', required: true }] }); if (n && await act(api(path, { method: 'POST', body: { ...v, note: n.note } }), 'Recorded')) again(); }
+      else if (e.data && e.data.code === 'compliance' && currentUser.role === 'owner') { const n = await openForm({ title: 'Pay despite the compliance gap?', intro: e.message, fields: [{ name: 'note', label: 'Why pay now? (at least 10 letters)', type: 'textarea', required: true, help: 'Saved with the payment in the audit log.' }] }); if (n && await act(api(path, { method: 'POST', body: { ...v, compliance_override_reason: n.note } }), 'Recorded')) again(); }
       else toast(e.message, 7000);
     }
   };
@@ -170,13 +191,18 @@ async function newRaBill(woId, d) {
 }
 
 async function contractorLedger(id) {
-  const d = (await api(`/api/contractors/contractors/${id}/ledger`)).data, t = d.totals || {};
+  const [led, cons] = await Promise.all([api(`/api/contractors/contractors/${id}/ledger`), api('/api/contractors/contractors')]);
+  const d = led.data, t = d.totals || {};
+  const con = (cons.data.contractors || []).find((x) => x.id === Number(id)) || {};
+  const gaps = (con.compliance || []).filter((x) => x.state !== 'ok');
   const ov = document.createElement('div'); ov.className = 'modal-overlay';
   const LABEL = { advance: 'Advance paid', advance_recovery: 'Advance recovered', retention_held: 'Retention held', retention_released: 'Retention released', payment: 'Paid on bill' };
   ov.innerHTML = `<div class="modal"><h2>Contractor ledger</h2>
+    <p>${complianceChip(con.compliance_state)} ${gaps.length ? `<span class="muted">${gaps.slice(0, 3).map((x) => esc(x.message)).join(' ')}</span>` : ''}</p>
     <p><b>Payable now: ${moneyP(t.payable || 0)}</b><br><span class="muted">Billed (approved) ${moneyP(t.billed_net || 0)} − paid ${moneyP(t.paid_on_bills || 0)}</span></p>
     <p>Advance outstanding: <b>${moneyP(t.advance_outstanding || 0)}</b><br>Retention held: <b>${moneyP(t.retention_held || 0)}</b></p>
     ${d.entries.map((e) => `<p class="muted">${esc(String(e.created_at).substring(0, 10))} · ${esc(e.wo_no)} · ${esc(LABEL[e.kind] || e.kind)} · ${e.amount_paise < 0 ? '−' : ''}${moneyP(Math.abs(e.amount_paise))}</p>`).join('') || '<p class="muted">No entries yet.</p>'}
-    <div class="modal-actions"><button class="btn" id="cl-docs">Documents</button><button class="btn btn-primary" id="cl-x">Close</button></div></div>`;
+    <div class="modal-actions"><button class="btn" id="cl-comp">Compliance</button><button class="btn" id="cl-docs">Documents</button><button class="btn btn-primary" id="cl-x">Close</button></div></div>`;
   document.body.appendChild(ov); $('cl-x').onclick = () => ov.remove(); $('cl-docs').onclick = () => partyDocsModal('contractor', id);
+  $('cl-comp').onclick = () => { ov.remove(); contractorComplianceForm(id); };
 }

@@ -4,9 +4,11 @@ let pass = 0, fail = 0;
 const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? 'PASS' : 'FAIL'}  ${n}${c ? '' : '  ' + x}`); };
 class C { constructor() { this.cookie = ''; }
   async call(m, p, b, raw) { const h = { 'X-NirmaanCRM': '1' }; if (this.cookie) h.cookie = this.cookie; let body = b; if (b) { h['Content-Type'] = 'application/json'; body = JSON.stringify(b); }
-    const r = await fetch(BASE + p, { method: m, headers: h, body, redirect: 'manual' }); const sc = r.headers.get('set-cookie'); if (sc) this.cookie = sc.split(';')[0]; if (raw) return r; let d = null; try { d = await r.json(); } catch (e) { /* */ } return { status: r.status, data: d && d.data, err: d && d.error }; } }
+    const r = await fetch(BASE + p, { method: m, headers: h, body, redirect: 'manual' }); const sc = r.headers.get('set-cookie'); if (sc) this.cookie = sc.split(';')[0]; if (raw) return r; let d = null; try { d = await r.json(); } catch (e) { /* */ } return { status: r.status, data: d && d.data, err: d && d.error, code: d && d.code }; } }
 const run = Date.now().toString(36); const digits = String(Date.now()).slice(-8);
 const o = new C(); await o.call('POST', '/api/auth/login', { email: process.env.OWNER_EMAIL, password: process.env.OWNER_PASSWORD });
+await o.call('POST', '/api/settings/pro.quote_min_paise', { value: 10000000 });   // Rs 1,00,000: this suite checks quote control
+await o.call('POST', '/api/settings/pro.min_quotes', { value: 3 });
 
 // A receipt needs its gate photo before the supplier bill can be paid ("no photo, no payment"): one shared test photo per project.
 let _gp = {}; const gatePhoto = async (project) => { if (_gp[project]) return _gp[project]; const fd = new FormData(); fd.append('file', new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: 'image/png' }), 'g.png'); fd.append('title', 'gate'); fd.append('category', 'other'); fd.append('module', 'procurement'); fd.append('project_id', String(project)); fd.append('audience', 'internal');
@@ -51,9 +53,42 @@ ok('lowest total is flagged', cmp.quotes.length === 2 && cmp.quotes[0].lowest &&
 ok('missing a rate is refused', (await pur.call('POST', `/api/procurement/rfqs/${rfqId}/line-quote`, { vendor_id: v1, rates: { [cement.id]: 1 } })).status === 400);
 ok('items locked once quotes exist', (await pur.call('POST', `/api/procurement/rfqs/${rfqId}/items`, { items: [{ description: 'x', qty: 1 }] })).status === 409);
 
+// ---------- quote control (Phase 2B) ----------
+const v3 = await mkVendor('C');
+const bigRfq = (await pur.call('POST', '/api/procurement/rfqs', { project_id: pid, title: 'zz bulk cement ' + run })).data.id;
+await pur.call('POST', `/api/procurement/rfqs/${bigRfq}/items`, { items: [{ description: 'Bulk cement', qty: 100, unit: 'bags' }] });
+const bigLines = (await pur.call('GET', `/api/procurement/rfqs/${bigRfq}/lines`)).data;
+const bigItem = bigLines.items[0];
+await pur.call('POST', `/api/procurement/rfqs/${bigRfq}/line-quote`, { vendor_id: v1, rates: { [bigItem.id]: 200000 } });
+await pur.call('POST', `/api/procurement/rfqs/${bigRfq}/line-quote`, { vendor_id: v2, rates: { [bigItem.id]: 195000 } });
+await pur.call('POST', `/api/procurement/rfqs/${bigRfq}/line-quote`, { vendor_id: v3, rates: { [bigItem.id]: 205000 } });
+const bigCmp = (await pur.call('GET', `/api/procurement/rfqs/${bigRfq}/lines`)).data;
+const bigChosen = bigCmp.quotes[0];
+await pur.call('POST', `/api/procurement/quotes/${bigChosen.id}/select`, {});
+const bigPo = await pur.call('POST', '/api/procurement/pos', { project_id: pid, vendor_id: bigChosen.vendor_id, rfq_id: bigRfq, gst_bp: 0, items: [{ description: 'Bulk cement', qty: 100, unit: 'bags', rate_paise: 195000 }] });
+const bigSub = await pur.call('POST', `/api/procurement/pos/${bigPo.data.id}/submit`, {});
+ok('3 quotes and a chosen quote satisfy quote control', bigSub.status === 200, JSON.stringify(bigSub));
+const bigRow = (await o.call('GET', '/api/procurement/pos')).data.pos.find((p) => p.id === bigPo.data.id);
+ok('the PO list shows 3 quotes and the chosen supplier', bigRow.quote_count === 3 && bigRow.selected_quote_vendor_id === bigChosen.vendor_id, JSON.stringify(bigRow));
+
+const bigNo = await pur.call('POST', '/api/procurement/pos', { project_id: pid, vendor_id: v1, gst_bp: 0, items: [{ description: 'Single-source cement', qty: 100, unit: 'bags', rate_paise: 200000 }] });
+const held = await pur.call('POST', `/api/procurement/pos/${bigNo.data.id}/submit`, {});
+ok('a large PO without quotes is held for a reason', held.status === 409 && held.code === 'quote_control', JSON.stringify(held));
+ok('Purchase cannot allow single-source', (await pur.call('POST', `/api/procurement/pos/${bigNo.data.id}/single-source`, { reason: 'Only one supplier can deliver this week.' })).status === 403);
+ok('the single-source reason must be written', (await pm.call('POST', `/api/procurement/pos/${bigNo.data.id}/single-source`, { reason: 'short' })).status === 400);
+const ex = await pm.call('POST', `/api/procurement/pos/${bigNo.data.id}/single-source`, { reason: 'Only this supplier can match the approved mix design; the other two failed trial mixes.' });
+ok('the PM records a single-source reason', ex.status === 200, JSON.stringify(ex));
+const subEx = await pur.call('POST', `/api/procurement/pos/${bigNo.data.id}/submit`, {});
+ok('after the reason the PO goes for approval', subEx.status === 200, JSON.stringify(subEx));
+const noRow = (await o.call('GET', '/api/procurement/pos')).data.pos.find((p) => p.id === bigNo.data.id);
+ok('the PO keeps the reason and shows no quotes', /mix design/.test(noRow.quote_exception_reason || '') && noRow.quote_count === 0, JSON.stringify(noRow));
+const exAudit = (await o.call('GET', `/api/audit?entity=pro_pos&entity_id=${bigNo.data.id}`)).data.audit;
+ok('the single-source reason is in the audit log', exAudit.some((a) => /single-source/.test(a.summary) && /mix design/.test(a.summary)));
+
 // ---------- GRN by line ----------
 const po = await pur.call('POST', '/api/procurement/pos', { project_id: pid, vendor_id: v1, gst_bp: 1800, items: [{ description: 'Cement', qty: 100, unit: 'bags', rate_paise: 40000 }, { description: 'Sand', qty: 5, unit: 'brass', rate_paise: 500000 }] });
 const sub = await pur.call('POST', `/api/procurement/pos/${po.data.id}/submit`, {}); const apr = await o.call('POST', `/api/procurement/pos/${po.data.id}/approve`, {});
+ok('below Rs 1,00,000 no quotes are needed', sub.status === 200, JSON.stringify(sub));
 const pl = (await site.call('GET', `/api/procurement/pos/${po.data.id}/lines`)).data;
 ok('site sees quantities but no rates', pl.items.length === 2 && pl.items.every((i) => !('rate_paise' in i) && !('amount_paise' in i)));
 const [pc, ps] = pl.items;

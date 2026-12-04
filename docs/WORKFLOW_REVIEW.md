@@ -151,9 +151,13 @@ Build sketch: a small `wf_templates` table (project type, stage, item, role, due
 - Add a read-only vendor scorecard: on-time delivery (PO delivery date vs GRN), quote win rate, bills held, NCRs linked to the vendor, and average payment days.
 - Add an expediting queue: POs past their delivery date and partially received POs.
 
+**Implemented (Phase 2B):** a PO at or above `pro.quote_min_paise` (default ₹1,00,000) is held at submission unless it is linked to an RFQ with at least `pro.min_quotes` quotes (default 3) from different suppliers and a chosen quote, or a PM/Owner records a written single-source reason. The reason, the person and the time stay on the PO and go to the audit log; the quote count at submission is kept. The Procurement screen shows the supplier, quote count and chosen supplier, and the RFQ screen can create a draft PO from the chosen quote with its lines and rates. POs below the threshold are unchanged. The vendor scorecard and expediting queue are still to come.
+
 ### F. Contractor and vendor compliance (P2)
 
 Add to contractor onboarding: labour/BOCW licence number and expiry, PF and ESIC registration, workmen compensation policy number and expiry, agreement valid till, and safety induction date. Add the same expiry pattern to vendor agreements. Show a 30/15/7-day alert in the existing digest. Block a new work order or RA payment when a mandatory item is expired, with an Owner override and a written reason.
+
+**Implemented (Phase 2C):** contractor onboarding and the contractor ledger now record the BOCW licence, PF and ESIC registrations, workmen compensation policy, agreement validity and safety induction. Vendor records carry an agreement number and valid-till date. A new work order is held when a mandatory item is missing or expired; the Owner can go ahead with a written reason saved on the work order, while the PM and Purchase cannot. An RA bill is allowed with a warning, but its payment is held until the Owner pays with a written reason, written to the audit log. These dates and vendor agreements appear on the expiry calendar and in the morning digest, soonest first. The setting `con.compliance_gate` controls the hold; it ships off so live work orders are not held before the contractor data is filled in, and can be switched on in Settings once the records are current.
 
 ### G. Party master cleanup (P2)
 
@@ -167,6 +171,8 @@ This is a data migration, so run a duplicate report first and clean the data bef
 ### H. Document expiry calendar (P2)
 
 One read-only calendar over approvals, bank guarantees, broker RERA, contractor licences and insurance, vendor agreements, project RERA, and CHS warranties. Filter by project, type, and owner. Feed the 30/15/7-day alerts into the existing 08:00 digest.
+
+**Implemented (Phase 2A):** `/api/expiry` and the Expiry calendar page put approval items, project RERA, vendor/contractor/professional documents, transit-rent bank guarantees, broker RERA and CHS vault warranties in one read-only list, soonest first, with expired / 0–7 / 8–15 / 16–30 / 31+ buckets and a 30/60/90-day window. The 08:00 digest carries an "Expiring in the next 30 days" section. No migration and no new cron; the existing approval and party-document sweeps still send the reminders. Expiry stays on its own calendar rather than joining the work queue, because the queue's age means "how long this work has waited", not "how long is left before this expires".
 
 ### I. Process KPI report (P2)
 

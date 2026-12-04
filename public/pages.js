@@ -654,6 +654,8 @@ function renderShareLinks(main) {
 
 const SETTING_LABELS = {
   'po.pm_approval_limit_paise': ['PM approval limit for purchase orders (₹)', 'money'],
+  'pro.quote_min_paise': ['Purchase orders at or above this amount need quotes (₹, default 1,00,000)', 'money'],
+  'pro.min_quotes': ['Quotes needed from different suppliers for a purchase order at or above that amount (default 3)', 'number'],
   'ai.enabled': ['AI assistant (ask the CRM, draft messages, summaries)', 'onoff'],
   'ai.daily_limit': ['AI: most requests per day for the whole team', 'number'],
   'ai.model': ['AI model name (leave as it is unless told otherwise)', 'text'],
@@ -679,6 +681,7 @@ const SETTING_LABELS = {
   'petty.low_balance_paise': ['Petty cash: warn when a fund falls below (₹)', 'money'],
   'budget.gst_basis': ['Budget figures: with or without GST (confirm with your CA)', 'basis'],
   'con.enabled': ['Contractors module (work orders, RA bills)', 'onoff'],
+  'con.compliance_gate': ['Hold a new work order, or an RA payment, when the contractor\'s licence, policy or agreement is missing or expired (off until you have filled in the contractor records)', 'onoff'],
   'con.pm_approval_limit_paise': ['PM approval limit for work orders and RA bills (₹)', 'money'],
   'con.gst_bp': ['GST on contractor bills, in basis points (1800 = 18%). Confirm with your CA', 'number'],
   'con.variation_owner_limit_paise': ['Variations (extra work) above this need the Owner (₹)', 'money'],
@@ -995,7 +998,7 @@ function renderProcurement(main) {
 }
 
 async function newVendor() {
-  const v = await openForm({ title: 'New vendor', fields: [{ name: 'name', label: 'Vendor name', required: true }, { name: 'category', label: 'Supplies (cement, steel…)' }, { name: 'contact_person', label: 'Contact person' }, { name: 'phone', label: 'Phone' }, { name: 'gstin', label: 'GSTIN' }] });
+  const v = await openForm({ title: 'New vendor', fields: [{ name: 'name', label: 'Vendor name', required: true }, { name: 'category', label: 'Supplies (cement, steel…)' }, { name: 'contact_person', label: 'Contact person' }, { name: 'phone', label: 'Phone' }, { name: 'gstin', label: 'GSTIN' }, { name: 'agreement_no', label: 'Rate agreement number (if any)' }, { name: 'agreement_valid_till', label: 'Agreement valid till', type: 'date' }] });
   if (v && await act(api('/api/procurement/vendors', { method: 'POST', body: v }), 'Vendor added')) loadProcurement();
 }
 
@@ -1026,6 +1029,26 @@ async function newPo() {
 
 const openPrint = (k, id) => window.open(`/print.html?k=${k}&id=${id}`, '_blank', 'noopener');
 
+// A PO at or above pro.quote_min_paise needs a chosen quote with enough quotes. The server
+// checks again; this only explains the rule and lets the PM/Owner record a single-source reason.
+async function submitPo(id) {
+  try {
+    await api(`/api/procurement/pos/${id}/submit`, { method: 'POST' });
+    toast('Sent for approval'); loadProcurement(); return;
+  } catch (e) {
+    if (!(e.data && e.data.code === 'quote_control')) { toast(e.message, 7000); return; }
+    if (!['owner', 'pm'].includes(currentUser.role)) { toast(e.message, 9000); return; }
+    const v = await openForm({ title: 'Single-source purchase', intro: e.message, fields: [{ name: 'reason', label: 'Why can only this supplier be used?', type: 'textarea', required: true, help: 'At least 10 characters. It is saved on the PO and in the audit log.' }] });
+    if (!v) return;
+    try {
+      await api(`/api/procurement/pos/${id}/single-source`, { method: 'POST', body: { reason: v.reason } });
+      await api(`/api/procurement/pos/${id}/submit`, { method: 'POST' });
+      toast('Single-source reason recorded; sent for approval', 7000);
+      loadProcurement();
+    } catch (e2) { toast(e2.message, 9000); }
+  }
+}
+
 async function loadProcurement() {
   try {
     const noBills = currentUser.role === 'site';
@@ -1033,15 +1056,27 @@ async function loadProcurement() {
     const soft = (p, d) => p.catch(() => ({ data: d }));
     const [vendors, pos, rfqs, bills, indents] = await Promise.all([soft(api('/api/procurement/vendors'), { vendors: [] }), soft(api(noBills ? '/api/procurement/pos-to-receive' : '/api/procurement/pos'), { pos: [] }), soft(api('/api/procurement/rfqs'), { rfqs: [] }), noBills ? { data: { bills: [] } } : soft(api('/api/procurement/bills'), { bills: [] }), soft(api('/api/procurement/indents'), { indents: [] })]);
     const canA = userCanClient('procurement', 'A'), canE = userCanClient('procurement', 'E');
-    let html = indentsHtml(indents.data.indents) + '<h3>Purchase orders</h3>' + (pos.data.pos.map((p) => `<div class="card"><div class="row"><div><b>${esc(p.po_no)}</b><p class="muted">${noBills ? esc(p.vendor_name || '') : 'Total ' + moneyP(p.total_paise)}</p></div>${statusChip(p.status)}</div>
+    const qc = pos.data.quote_control || { threshold_paise: 10000000, min_quotes: 3 };
+    const quoteNote = (p) => {
+      if (noBills || Number(p.total_paise) < qc.threshold_paise) return '';
+      const n = Number(p.quote_count) || 0;
+      if (p.quote_exception_reason) return ' · ' + chip('Single source', 'warn');
+      const ok = n >= qc.min_quotes && Number(p.selected_quote_vendor_id) === Number(p.vendor_id);
+      return ' · ' + chip(ok ? `${n} quote${n === 1 ? '' : 's'}` : `${n} of ${qc.min_quotes} quotes`, ok ? 'good' : 'warn');
+    };
+    let html = indentsHtml(indents.data.indents) + '<h3>Purchase orders</h3>' + (pos.data.pos.map((p) => `<div class="card"><div class="row"><div><b>${esc(p.po_no)}</b>${p.vendor_name ? ' · ' + esc(p.vendor_name) : ''}<p class="muted">${noBills ? esc(p.vendor_name || '') : 'Total ' + moneyP(p.total_paise)}${quoteNote(p)}</p>${p.quote_exception_reason ? `<p class="muted">Single-source: ${esc(p.quote_exception_reason)}</p>` : ''}</div>${statusChip(p.status)}</div>
       <div class="row-btns">${['draft', 'rejected'].includes(p.status) && canE ? `<button class="btn small" data-poterms="${p.id}">Charges &amp; terms</button>` : ''}${p.status === 'draft' && canE ? `<button class="btn small" data-po="submit" data-id="${p.id}">Send for approval</button>` : ''}${p.status === 'pending_approval' && canA ? `<button class="btn small btn-primary" data-po="approve" data-id="${p.id}">Approve</button><button class="btn small" data-po="reject" data-id="${p.id}">Reject</button>` : ''}
       ${['approved', 'part_received'].includes(p.status) ? `<button class="btn small btn-primary" data-grn="${p.id}">Material received</button>` : ''}${!noBills && canE && ['approved', 'part_received', 'received'].includes(p.status) ? `<button class="btn small" data-bill="${p.id}" data-vendor="${p.vendor_id}">Add bill</button>` : ''}
       ${!noBills ? `<button class="btn small" data-print="${p.id}">Print</button>` : ''}</div></div>`).join('') || '<p class="muted">No purchase orders yet.</p>');
     if (!noBills) html += '<h3>Bills</h3>' + (bills.data.bills.map((b) => `<div class="card"><div class="row"><div><b>${esc(b.vendor)}</b> · ${esc(b.bill_no || '')}<p class="muted">${moneyP(b.amount_paise)}${b.due_date ? ' · due ' + esc(b.due_date) : ''}${b.po_no ? ' · ' + esc(b.po_no) : ''}</p>${b.paid_paise && b.balance_paise ? `<p class="muted">Paid ${moneyP(b.paid_paise)} · <b>Still due ${moneyP(b.balance_paise)}</b></p>` : ''}</div>${b.hold_reason && !b.released_at ? chip('On hold', 'bad') : statusChip(b.status === 'received' ? 'open' : b.status)}</div>${b.hold_reason && !b.released_at ? `<p class="muted">${esc(b.hold_reason)}</p>${['owner', 'pm'].includes(currentUser.role) ? `<button class="btn small btn-primary" data-billrel="${b.id}">Check and release</button>` : ''}` : ''}${!(b.hold_reason && !b.released_at) && b.balance_paise > 0 && canE && ['owner', 'accounts'].includes(currentUser.role) ? `<button class="btn small" data-pay="${b.id}" data-bal="${b.balance_paise}">Record payment</button>` : ''}</div>`).join('') || '<p class="muted">No bills yet.</p>');
-    html += '<h3>RFQs</h3>' + (rfqs.data.rfqs.map((r) => `<div class="card clickable" data-rfq="${r.id}"><div class="row"><b>${esc(r.title)}</b>${statusChip(r.status)}</div></div>`).join('') || '<p class="muted">No RFQs.</p>');
+    html += '<h3>RFQs</h3>' + (rfqs.data.rfqs.map((r) => `<div class="card clickable" data-rfq="${r.id}"><div class="row"><div><b>${esc(r.title)}</b><p class="muted">${Number(r.quote_count) || 0} quote${Number(r.quote_count) === 1 ? '' : 's'}${r.selected_vendor ? ' · chosen: ' + esc(r.selected_vendor) : ''}</p></div>${statusChip(r.status)}</div></div>`).join('') || '<p class="muted">No RFQs.</p>');
     html += '<h3>Vendors</h3>' + (vendors.data.vendors.map((v) => `<div class="card ${noBills ? '' : 'clickable'}" data-vendor-led="${v.id}"><b>${esc(v.name)}</b><p class="muted">${esc(v.category || '')}${v.phone ? ' · ' : ''}${v.phone ? `<a href="tel:${esc(v.phone)}">${esc(v.phone)}</a>` : ''}</p></div>`).join('') || '<p class="muted">No vendors yet.</p>');
     const el = $('procurement-list'); el.innerHTML = html;
-    el.querySelectorAll('[data-po]').forEach((b) => { b.onclick = async () => { const r = await act(api(`/api/procurement/pos/${b.dataset.id}/${b.dataset.po}`, { method: 'POST' }), 'Done'); if (r) { if (r.data && r.data.warnings && r.data.warnings.length) toast('Budget warning: ' + r.data.warnings.join(' '), 9000); loadProcurement(); } }; });
+    el.querySelectorAll('[data-po]').forEach((b) => { b.onclick = async () => {
+      if (b.dataset.po === 'submit') return submitPo(Number(b.dataset.id));
+      const r = await act(api(`/api/procurement/pos/${b.dataset.id}/${b.dataset.po}`, { method: 'POST' }), 'Done');
+      if (r) { if (r.data && r.data.warnings && r.data.warnings.length) toast('Budget warning: ' + r.data.warnings.join(' '), 9000); loadProcurement(); }
+    }; });
     el.querySelectorAll('[data-print]').forEach((b) => { b.onclick = () => openPrint('po', b.dataset.print); });
     el.querySelectorAll('[data-grn]').forEach((b) => { b.onclick = () => receiveMaterial(b.dataset.grn); });
     el.querySelectorAll('[data-bill]').forEach((b) => { b.onclick = () => addBill(b.dataset.bill, b.dataset.vendor); });

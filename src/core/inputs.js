@@ -134,6 +134,10 @@ export function checkBody(input) {
 export function checkSetting(key, value) {
   const tail = String(key).split('.').pop();
   if (value === null || value === undefined || value === '' || typeof value === 'object' || typeof value === 'boolean') return '';
+  if (key === 'pro.min_quotes') {
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 1 && n <= 10 ? '' : 'Enter the number of quotes as a whole number from 1 to 10.';
+  }
   const e = checkField(tail, value);
   if (e) return e;
   if (/(_days|_day|_months|_years|_mb|_views|_percent|_limit|_holds_per_user)$/.test(tail)) {

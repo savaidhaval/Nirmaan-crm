@@ -117,7 +117,10 @@ export const DEFAULTS = {
   'branding.apply_colours_to_app': 'on',
   'brochure.price_list_default_audience': 'internal',
   'po.pm_approval_limit_paise': 500000,
+  'pro.quote_min_paise': 10000000,
+  'pro.min_quotes': 3,
   'sales.share_all_leads': 'off',
+  'con.compliance_gate': 'off',
   'demand.due_days_after_milestone': 7,
   'rer.a_quarterly_reminder_days': 15,
 };

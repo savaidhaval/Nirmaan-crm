@@ -478,3 +478,60 @@ newPo = async function () {
     items: [{ description: v.description, hsn: v.hsn, qty: v.qty, unit: v.unit, rate_paise: v.rate, boq_item_id: boqId }] };
   if (await act(api('/api/procurement/pos', { method: 'POST', body }), 'PO created as draft. Add charges and terms, then send it for approval.')) loadProcurement();
 };
+
+// ======================= Expiry calendar =======================
+const EXPIRY_LABEL23 = { expired: 'Expired', '0-7': 'Next 7 days', '8-15': '8–15 days', '16-30': '16–30 days', '31+': 'Later' };
+const EXPIRY_TONE23 = { expired: 'bad', '0-7': 'bad', '8-15': 'warn', '16-30': 'warn', '31+': 'ok' };
+const expiryRoute23 = (x) => (x.type === 'party_doc'
+  ? (x.subtype === 'vendor' ? 'procurement' : x.subtype === 'contractor' ? 'contractors' : 'professionals')
+  : x.type === 'contractor_compliance' ? 'contractors'
+  : x.type === 'vendor_agreement' ? 'procurement'
+  : ({ approval: 'approvals', project_rera: 'projects', bank_guarantee: 'redevelopment', broker_rera: 'sales', vault: 'possession' }[x.type] || 'expiry'));
+
+function expiryRows23(items) {
+  if (!items || !items.length) return '<div class="empty-state"><p>Nothing expires in this window.</p></div>';
+  return ['expired', '0-7', '8-15', '16-30', '31+'].map((b) => {
+    const rows = items.filter((x) => x.bucket === b);
+    if (!rows.length) return '';
+    return `<h2 style="margin-top:18px">${EXPIRY_LABEL23[b]} <span class="muted" style="font-size:.85rem;font-weight:400">${rows.length}</span></h2>
+      ${rows.map((x) => `<div class="card"><div class="row"><div><span class="muted">${esc(x.detail || x.type)}${x.project ? ' · ' + esc(x.project) : ''}${x.party ? ' · ' + esc(x.party) : ''}</span><br><b>${esc(x.title || '')}</b>
+        <p class="muted">Due ${esc(x.due || '—')} · ${x.days < 0 ? `expired ${-x.days} day${x.days === -1 ? '' : 's'} ago` : `${x.days} day${x.days === 1 ? '' : 's'} left`}</p></div><div>${chip(x.days < 0 ? 'Expired' : `${x.days}d`, EXPIRY_TONE23[b])}</div></div>
+        <div class="row-btns"><button class="btn small" data-open-exp="${expiryRoute23(x)}" data-open-project="${x.project_id || ''}">Open</button></div></div>`).join('')}`;
+  }).join('');
+}
+
+async function renderExpiry(main) {
+  const opts = await projectOptions();
+  main.innerHTML = `<h1>Expiry calendar</h1><p class="help">Every approval, registration, licence and warranty with a date, soonest first. Expired items come first so nothing slips through.</p>
+    <div class="grid"><div class="field"><label>Project</label><select id="ex-p"><option value="">All my projects</option>${opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></div>
+    <div class="field"><label>Type</label><select id="ex-t"><option value="">All types</option><option value="approval">Approvals</option><option value="project_rera">Project RERA</option><option value="party_doc">Contractor &amp; vendor documents</option><option value="contractor_compliance">Contractor licences &amp; policies</option><option value="vendor_agreement">Vendor agreements</option><option value="bank_guarantee">Bank guarantees</option><option value="broker_rera">Broker RERA</option><option value="vault">Society vault</option></select></div>
+    <div class="field"><label>Window</label><select id="ex-w"><option value="30">Next 30 days</option><option value="60">Next 60 days</option><option value="90">Next 90 days</option></select></div></div>
+    <div id="ex-body">Loading…</div>`;
+  const load = async () => {
+    const box = $('ex-body'); if (!box) return;
+    try {
+      const qs = new URLSearchParams({ days: $('ex-w').value }); if ($('ex-p').value) qs.set('project_id', $('ex-p').value);
+      const d = (await api('/api/expiry?' + qs)).data;
+      const type = $('ex-t').value;
+      const items = type ? d.items.filter((x) => x.type === type) : d.items;
+      const c = { expired: 0, '0-7': 0, '8-15': 0, '16-30': 0, '31+': 0 };
+      for (const x of items) if (c[x.bucket] != null) c[x.bucket]++;
+      box.innerHTML = `<div class="row-btns" style="margin:12px 0">${['expired', '0-7', '8-15', '16-30', '31+'].map((b) => chip(`${EXPIRY_LABEL23[b]}: ${c[b]}`, EXPIRY_TONE23[b])).join('')}</div>` + expiryRows23(items);
+      box.querySelectorAll('[data-open-exp]').forEach((b) => { b.onclick = () => { setScopeProject(b.dataset.openProject); navigate(b.dataset.openExp); }; });
+    } catch (e) { box.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
+  $('ex-p').onchange = load; $('ex-t').onchange = load; $('ex-w').onchange = load; load();
+}
+PAGES.expiry = (m) => renderExpiry(m);
+Object.assign(ROUTE_TITLES, { expiry: 'Expiry calendar' });
+Object.assign(ICONS, { expiry: 'M12 22a10 10 0 100-20 10 10 0 000 20zM12 6v6l4 2' });
+
+const _sidebarItemsExpiry = sidebarItems;
+sidebarItems = function (role) {
+  const groups = _sidebarItemsExpiry(role);
+  if (['owner', 'pm', 'accounts', 'purchase', 'sales'].includes(role) && !groups.some(([, items]) => items.some((i) => i.route === 'expiry'))) {
+    const g = groups.find((x) => x[0] === 'Work') || groups.find((x) => x[0] === 'Money') || groups.find((x) => x[0] === null);
+    if (g) { const at = g[1].findIndex((i) => i.route === 'approvals' || i.route === 'tasks'); g[1].splice(at >= 0 ? at + 1 : g[1].length, 0, { label: 'Expiry calendar', route: 'expiry', icon: 'expiry' }); }
+  }
+  return groups;
+};
