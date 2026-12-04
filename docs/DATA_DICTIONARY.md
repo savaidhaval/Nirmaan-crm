@@ -128,7 +128,7 @@ id INTEGER PK, booking_id INTEGER NN, bank TEXT NN, sanction_paise INTEGER NN, s
 ### sal_booking_parties
 id INTEGER PK, booking_id INTEGER NN, name TEXT NN, phone TEXT, relation TEXT, share_bp INTEGER NN, pan_enc TEXT, aadhaar_masked TEXT, created_by INTEGER, created_at TEXT, deleted_at TEXT
 ### sal_bookings
-id INTEGER PK, project_id INTEGER NN, unit_id INTEGER NN, lead_id INTEGER, customer_name TEXT NN, phone TEXT, email TEXT, address TEXT, pan TEXT, aadhaar_masked TEXT, token_paise INTEGER, agreed_price_paise INTEGER NN, payment_plan TEXT, booking_date TEXT, agreement_date TEXT, registration_date TEXT, gst_bp INTEGER, status TEXT, cancelled_on TEXT, cancel_reason TEXT, channel_partner_id INTEGER, brokerage_bp INTEGER, created_by INTEGER, created_at TEXT, deleted_at TEXT, list_price_paise INTEGER, discount_reason TEXT, approved_by INTEGER, unit_snapshot TEXT, erased_at TEXT
+id INTEGER PK, project_id INTEGER NN, unit_id INTEGER NN, lead_id INTEGER, customer_name TEXT NN, phone TEXT, email TEXT, address TEXT, pan TEXT, aadhaar_masked TEXT, token_paise INTEGER, agreed_price_paise INTEGER NN, payment_plan TEXT, booking_date TEXT, agreement_date TEXT, registration_date TEXT, gst_bp INTEGER, status TEXT, cancelled_on TEXT, cancel_reason TEXT, channel_partner_id INTEGER, brokerage_bp INTEGER, created_by INTEGER, created_at TEXT, deleted_at TEXT, list_price_paise INTEGER, discount_reason TEXT, approved_by INTEGER, unit_snapshot TEXT, erased_at TEXT, file_checklist TEXT
 ### sal_brokerage_payments
 id INTEGER PK, booking_id INTEGER NN, partner_id INTEGER NN, amount_paise INTEGER NN, tds_paise INTEGER NN, paid_on TEXT NN, mode TEXT, ref_no TEXT, note TEXT, reversed_at TEXT, created_at TEXT
 ### sal_cost_sheet_lines
@@ -570,3 +570,8 @@ id TEXT PK, source TEXT, seen_at TEXT
 - No new table, so the backup and Export-everything lists are unchanged (both copy whole rows).
 - Settings: projects.start_gate (on), access.limit_roles_to_assigned_projects default is now pm, site, sales, accounts, purchase, hr, viewer.
 - Routes: POST /api/projects/:id/start (Owner or PM on the project), POST /api/bd/opportunities/:id/start-paper, GET /api/access/unassigned (Owner).
+
+## 0059 booking file checklist (Phase 2D)
+- sal_bookings.file_checklist: JSON keyed by item (kyc, cost_sheet, token, booking_form, afs_draft, afs_registered, loan, parking, possession). Each value carries done, by, by_name, at. Only ticked items are written; the item list and the desk that owns each item live in src/core/checklists.js. The loan item is optional and is left out of the completion count.
+- Routes: GET /api/sales/bookings/:id/file-checklist, POST /api/sales/bookings/:id/file-checklist ({ key, done }). Changes are audited as checklist_done / checklist_reopen on sal_bookings.
+- No new table, so the backup and Export-everything lists copy the whole row unchanged.

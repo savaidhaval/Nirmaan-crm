@@ -52,6 +52,19 @@ const sr = (await sales.call('GET', `/api/search?q=${encodeURIComponent('zz lead
 ok('sales search finds own lead', sr.some((r) => r.kind === 'Lead'));
 ok('other sales user does not find it', !(await sales2.call('GET', `/api/search?q=${encodeURIComponent('zz lead ' + run)}`)).data.results.some((r) => r.kind === 'Lead'));
 ok('site search never returns leads or vendors', !(await site.call('GET', `/api/search?q=zz`)).data.results.some((r) => ['Lead', 'Vendor', 'Booking'].includes(r.kind)));
+// Phase 2D: the booking file checklist
+const fc0 = await o.call('GET', `/api/sales/bookings/${bk}/file-checklist`);
+ok('the booking file starts with no items done', fc0.status === 200 && fc0.data.done === 0 && fc0.data.total === 8, JSON.stringify(fc0.data));
+ok('every booking file item names the desk that owns it', (fc0.data.items || []).every((i) => i.owner && i.label));
+ok('a site user cannot tick the booking file', (await site.call('POST', `/api/sales/bookings/${bk}/file-checklist`, { key: 'kyc', done: true })).status === 403);
+const f1 = await sales.call('POST', `/api/sales/bookings/${bk}/file-checklist`, { key: 'kyc', done: true });
+ok('sales can close a booking file item', f1.status === 200 && f1.data.done === 1 && !!f1.data.items.find((i) => i.key === 'kyc').by_name, JSON.stringify(f1.data));
+const f2 = await o.call('POST', `/api/sales/bookings/${bk}/file-checklist`, { key: 'kyc', done: false });
+ok('an item can be reopened', f2.status === 200 && f2.data.done === 0);
+ok('an unknown checklist item is refused', (await o.call('POST', `/api/sales/bookings/${bk}/file-checklist`, { key: 'nope', done: true })).status === 400);
+const f3 = await o.call('POST', `/api/sales/bookings/${bk}/file-checklist`, { key: 'token', done: true });
+const fcAudit = (await o.call('GET', `/api/audit?entity=sal_bookings&entity_id=${bk}`)).data.audit;
+ok('checklist changes are audited', f3.status === 200 && fcAudit.some((a) => a.action === 'checklist_done' && /Token amount/.test(a.summary)), JSON.stringify(fcAudit));
 await o.call('POST', '/api/approvals', { project_id: pid, name: 'zz expiring', valid_till: new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10), status: 'approved' });
 const dash = (await o.call('GET', `/api/dashboard?project_id=${pid}`)).data;
 ok('dashboard counts expiring approvals', dash.approvalsExpiring >= 1, JSON.stringify(dash));

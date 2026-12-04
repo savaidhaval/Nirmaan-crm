@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Phase 2D (first slice) of the workflow review: the booking file checklist.
+  - A booking now shows a **Booking file** section with nine items: KYC, signed cost sheet, token receipt, booking form, AFS draft, AFS registered + Index-II, home loan (optional), parking, and possession documents. Each item names the desk that owns it, and the bar counts the eight required items.
+  - Anyone who can see the booking can read it; Sales, Accounts, the PM and the Owner can tick or reopen an item. Every change records the person and date and goes to the audit log as `checklist_done` / `checklist_reopen`.
+  - Migration `0059_booking_file_checklist.sql` adds `sal_bookings.file_checklist` (JSON). No new table, no new cron, and backup/export copy the row unchanged.
+  - Tests: 7 checks in `tests/sales2.mjs` cover the starting state, ownership, the site refusal, ticking, reopening, an unknown item and the audit entry.
 - Phase 2C of the workflow review: contractor and vendor compliance.
   - Contractor onboarding now records the BOCW labour licence number and expiry, PF and ESIC registrations, workmen compensation policy number and expiry, contractor agreement validity and the safety induction date. A contractor can be updated from the Compliance button on their ledger.
   - A new work order is held when a mandatory item is missing or expired. The Owner can go ahead with a written reason, which is saved on the work order; the PM and Purchase cannot override it. An RA bill is allowed with a warning, but the payment is held until the Owner pays with a written reason, written to the audit log.

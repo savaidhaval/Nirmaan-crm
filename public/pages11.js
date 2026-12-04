@@ -90,9 +90,18 @@ bookingDetail = async function (id) {
   const money = SALES_MONEY.includes(currentUser.role), sellers = ['owner', 'pm', 'accounts', 'sales'].includes(currentUser.role);
   let d; try { d = (await api('/api/sales/bookings/' + id)).data; } catch (e) { return; }
   const safe = (p, dflt) => p.catch(() => ({ data: dflt }));
-  const [rq, adj, parties, ho] = await Promise.all([money ? safe(api(`/api/sales/receipt-requests?booking_id=${id}`), { requests: [] }) : { data: { requests: [] } }, money ? safe(api(`/api/sales/bookings/${id}/adjustments`), { adjustments: [] }) : { data: { adjustments: [] } },
-    safe(api(`/api/sales/bookings/${id}/parties`), { parties: [] }), safe(api(`/api/sales/bookings/${id}/handover`), { handover: null, items: [], loans: [], snags: [], can_open: false })]);
+  const [rq, adj, parties, ho, fcRes] = await Promise.all([money ? safe(api(`/api/sales/receipt-requests?booking_id=${id}`), { requests: [] }) : { data: { requests: [] } }, money ? safe(api(`/api/sales/bookings/${id}/adjustments`), { adjustments: [] }) : { data: { adjustments: [] } },
+    safe(api(`/api/sales/bookings/${id}/parties`), { parties: [] }), safe(api(`/api/sales/bookings/${id}/handover`), { handover: null, items: [], loans: [], snags: [], can_open: false }),
+    safe(api(`/api/sales/bookings/${id}/file-checklist`), null)]);
   const box = document.createElement('div'); const H = ho.data;
+  const fc = fcRes.data || { items: [], done: 0, total: 0, percent: 0 };
+  const canFile = userCanClient('sales', 'E');
+  const fileHtml = `<h3>Booking file <span class="muted" style="font-size:.85rem;font-weight:400">${fc.done} of ${fc.total} done</span></h3>
+    <div style="height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin:6px 0 12px"><div style="height:100%;width:${fc.percent}%;background:${fc.percent === 100 ? '#16a34a' : '#f59e0b'}"></div></div>
+    ${(fc.items || []).map((i) => `<label class="check" style="display:flex;gap:8px;align-items:flex-start;margin:8px 0">
+      <input type="checkbox" data-file-key="${esc(i.key)}"${i.done ? ' checked' : ''}${canFile ? '' : ' disabled'}>
+      <span><b>${esc(i.label)}</b>${i.optional ? ' <span class="muted">(optional)</span>' : ''}<br>
+      <span class="muted">Owner: ${esc(i.owner)}${i.done && i.by_name ? ` · closed by ${esc(i.by_name)}${i.at ? ' on ' + esc(String(i.at).slice(0, 10)) : ''}` : ''}</span></span></label>`).join('')}`;
   const adjTone = { approved: 'good', pending: 'warn', rejected: 'bad', reversed: '' };
   box.innerHTML = `
     ${rq.data.requests.length ? `<h3>Receipts waiting for approval</h3>${rq.data.requests.map((r) => `<div class="card"><div class="row"><div><b>${moneyP(r.amount_paise)}</b>${r.tds_paise ? ' + TDS ' + moneyP(r.tds_paise) : ''} · ${esc(r.mode || '')} ${esc(r.ref_no || '')}<p class="muted">Recorded by ${esc(r.requested_by_name || '')}</p></div>${chip('Waiting', 'warn')}</div>
@@ -101,6 +110,7 @@ bookingDetail = async function (id) {
       <div class="row-btns">${a.status === 'pending' && SALES_APPROVERS.includes(currentUser.role) && (a.created_by !== currentUser.id || currentUser.role === 'owner') ? `<button class="btn small btn-primary" data-adj="approve" data-id="${a.id}">Approve</button><button class="btn small" data-adj="reject" data-id="${a.id}">Reject</button>` : ''}
       ${a.status === 'approved' && SALES_APPROVERS.includes(currentUser.role) ? `<button class="btn small" data-adj="reverse" data-id="${a.id}">Reverse</button>` : ''}${a.adj_no ? `<button class="btn small" data-adjp="${a.id}">Print</button>` : ''}</div></div>`).join('') || '<p class="muted">None.</p>'}
       <div class="row-btns"><button class="btn small" id="adj-new">+ Credit / debit note</button></div>` : ''}
+    ${fileHtml}
     <h3>Co-applicants</h3>${parties.data.parties.map((p) => `<div class="card"><div class="row"><div><b>${esc(p.name)}</b>${p.relation ? ' · ' + esc(p.relation) : ''}<p class="muted">${(p.share_bp / 100).toFixed(0)}% share${p.phone ? ' · ' + esc(p.phone) : ''}${p.pan_masked ? ' · PAN ' + esc(p.pan_masked) : ''}${p.aadhaar_masked ? ' · ' + esc(p.aadhaar_masked) : ''}</p></div>${sellers && currentUser.role === 'owner' ? `<button class="btn small" data-pdel="${p.id}">Remove</button>` : ''}</div></div>`).join('') || '<p class="muted">Only the main applicant.</p>'}
     ${sellers ? '<div class="row-btns"><button class="btn small" id="party-new">+ Add co-applicant</button></div>' : ''}
     <h3>Home loan</h3>${H.loans.map((l) => `<div class="card"><b>${esc(l.bank)}</b><p class="muted">Sanctioned ${moneyP(l.sanction_paise)}${l.sanction_date ? ' on ' + esc(l.sanction_date) : ''} · disbursed ${moneyP(l.disbursed_paise)}</p>${sellers ? `<button class="btn small" data-loan="${l.id}" data-san="${l.sanction_paise}" data-dis="${l.disbursed_paise}">Update disbursed</button>` : ''}</div>`).join('') || '<p class="muted">No loan recorded.</p>'}
@@ -109,6 +119,10 @@ bookingDetail = async function (id) {
   ov.querySelector('.modal-actions').before(box);
   const again = () => { ov.remove(); bookingDetail(id); };
   const call = async (path, method, body, msg) => { const r = await act(api(path, { method, body: body || {} }), msg); if (r) again(); return r; };
+  box.querySelectorAll('[data-file-key]').forEach((c) => { c.onchange = async () => {
+    const r = await act(api(`/api/sales/bookings/${id}/file-checklist`, { method: 'POST', body: { key: c.dataset.fileKey, done: c.checked } }), c.checked ? 'Marked done' : 'Reopened');
+    if (r) again();
+  }; });
   box.querySelectorAll('[data-rq]').forEach((b) => { b.onclick = async () => {
     let body = {}; if (b.dataset.rq === 'reject') { const v = await openForm({ title: 'Reject receipt', fields: [{ name: 'note', label: 'Why?', required: true }] }); if (!v) return; body = v; }
     const r = await act(api(`/api/sales/receipt-requests/${b.dataset.id}/${b.dataset.rq}`, { method: 'POST', body }), b.dataset.rq === 'approve' ? 'Receipt approved' : 'Rejected'); if (r) again();
