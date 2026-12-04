@@ -151,6 +151,8 @@ Build sketch: a small `wf_templates` table (project type, stage, item, role, due
 - Add a read-only vendor scorecard: on-time delivery (PO delivery date vs GRN), quote win rate, bills held, NCRs linked to the vendor, and average payment days.
 - Add an expediting queue: POs past their delivery date and partially received POs.
 
+**Implemented (Phase 2B):** a PO at or above `pro.quote_min_paise` (default ₹1,00,000) is held at submission unless it is linked to an RFQ with at least `pro.min_quotes` quotes (default 3) from different suppliers and a chosen quote, or a PM/Owner records a written single-source reason. The reason, the person and the time stay on the PO and go to the audit log; the quote count at submission is kept. The Procurement screen shows the supplier, quote count and chosen supplier, and the RFQ screen can create a draft PO from the chosen quote with its lines and rates. POs below the threshold are unchanged. The vendor scorecard and expediting queue are still to come.
+
 ### F. Contractor and vendor compliance (P2)
 
 Add to contractor onboarding: labour/BOCW licence number and expiry, PF and ESIC registration, workmen compensation policy number and expiry, agreement valid till, and safety induction date. Add the same expiry pattern to vendor agreements. Show a 30/15/7-day alert in the existing digest. Block a new work order or RA payment when a mandatory item is expired, with an Owner override and a written reason.

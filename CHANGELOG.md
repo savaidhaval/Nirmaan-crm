@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Phase 2B of the workflow review: quote control on purchase orders and a one-tap PO from a chosen quote.
+  - A PO at or above `pro.quote_min_paise` (default ₹1,00,000) now needs quotes from at least `pro.min_quotes` different suppliers (default 3) and a chosen quote, or a written single-source reason from the PM or Owner. The reason, who wrote it and when stay on the PO; every reason is written to the audit log, and the quote count at submission is kept for the record. POs below the threshold behave as before.
+  - The Procurement screen shows the supplier, the quote count and the chosen supplier on each PO, and flags single-source POs. A PM or Owner who sends a large PO without enough quotes is asked for the reason in the same step. The RFQ screen now shows quote counts, and a chosen quote gets a **Create PO** button that copies its lines and rates into a draft PO linked to the RFQ.
+  - Migration `0057_quote_control.sql` adds four columns to `pro_pos` (reason, who, when, count at submission). No new cron and no change to approval limits or money calculations.
+  - Tests: 9 checks in `tests/procurement2.mjs` cover the held PO, the PM-only reason, the audit entry, the 3-quote chosen-quote path, the PO list counters and a below-threshold PO. Older suites that raise large POs before this rule set a high threshold so they keep testing what they were written for.
 - Phase 2A of the workflow review: one expiry calendar and an expiry section in the morning digest.
   - `/api/expiry` (read-only) collects approval items, project RERA, vendor/contractor/professional documents, transit-rent bank guarantees, broker RERA and society (CHS) vault warranties in one list, with days-left and expired / 0–7 / 8–15 / 16–30 / 31+ buckets. It follows the projects the person can see and each module's view permission; the project picker narrows vendor and contractor documents to parties actually used on that project. A new Expiry calendar page (Owner, PM, Accounts, Purchase, Sales) shows the bucket counts and a 30/60/90-day window, with an Open link to the owning screen.
   - The 08:00 digest now carries an "Expiring in the next 30 days" section (up to eight items), separate from the per-project approval count so nothing is said twice.
