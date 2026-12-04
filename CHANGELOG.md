@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Phase 2C of the workflow review: contractor and vendor compliance.
+  - Contractor onboarding now records the BOCW labour licence number and expiry, PF and ESIC registrations, workmen compensation policy number and expiry, contractor agreement validity and the safety induction date. A contractor can be updated from the Compliance button on their ledger.
+  - A new work order is held when a mandatory item is missing or expired. The Owner can go ahead with a written reason, which is saved on the work order; the PM and Purchase cannot override it. An RA bill is allowed with a warning, but the payment is held until the Owner pays with a written reason, written to the audit log.
+  - Vendor agreements carry a number and a valid-till date, edited from the vendor ledger. Contractor licences, policies, agreements and vendor agreements now appear on the expiry calendar and in the morning digest, soonest first.
+  - Setting `con.compliance_gate` (default on) controls the hold. Migration `0058_contractor_compliance.sql` adds the new columns. No new cron and no change to money calculations.
+  - Tests: 12 checks in `tests/contractors.mjs` cover the hold, the Owner-only override, an expired licence, the expiry calendar, the RA bill warning, the payment hold and the audit entry. Older suites that draw up work orders switch the gate off so they keep testing what they were written for.
 - Phase 2B of the workflow review: quote control on purchase orders and a one-tap PO from a chosen quote.
   - A PO at or above `pro.quote_min_paise` (default ₹1,00,000) now needs quotes from at least `pro.min_quotes` different suppliers (default 3) and a chosen quote, or a written single-source reason from the PM or Owner. The reason, who wrote it and when stay on the PO; every reason is written to the audit log, and the quote count at submission is kept for the record. POs below the threshold behave as before.
   - The Procurement screen shows the supplier, the quote count and the chosen supplier on each PO, and flags single-source POs. A PM or Owner who sends a large PO without enough quotes is asked for the reason in the same step. The RFQ screen now shows quote counts, and a chosen quote gets a **Create PO** button that copies its lines and rates into a draft PO linked to the RFQ.

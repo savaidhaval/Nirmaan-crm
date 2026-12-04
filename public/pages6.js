@@ -117,8 +117,9 @@ async function payBill(billId, balance) {
 }
 
 async function vendorLedger(id) {
-  const [d, vs] = await Promise.all([api(`/api/procurement/vendors/${id}/statement`), api('/api/procurement/vendors')]);
-  const vend = (vs.data.vendors || []).find((x) => x.id === Number(id)) || {};
+  const [st, vl] = await Promise.all([api(`/api/procurement/vendors/${id}/statement`), api('/api/procurement/vendors')]);
+  const d = st.data;
+  const vend = (vl.data.vendors || []).find((x) => x.id === Number(id)) || {};
   const canRev = ['owner', 'accounts'].includes(currentUser.role);
   const ov = document.createElement('div'); ov.className = 'modal-overlay';
   ov.innerHTML = `<div class="modal"><h2>Vendor ledger</h2><p><b>Balance payable: ${moneyP(d.payable_paise)}</b></p>

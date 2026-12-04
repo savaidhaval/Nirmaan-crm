@@ -191,9 +191,9 @@ async function newRaBill(woId, d) {
 }
 
 async function contractorLedger(id) {
-  const [d, conList] = await Promise.all([api(`/api/contractors/contractors/${id}/ledger`), api('/api/contractors/contractors')]);
-  const t = d.totals || {};
-  const con = conList.data.contractors.find((x) => x.id === Number(id)) || {};
+  const [led, cons] = await Promise.all([api(`/api/contractors/contractors/${id}/ledger`), api('/api/contractors/contractors')]);
+  const d = led.data, t = d.totals || {};
+  const con = (cons.data.contractors || []).find((x) => x.id === Number(id)) || {};
   const gaps = (con.compliance || []).filter((x) => x.state !== 'ok');
   const ov = document.createElement('div'); ov.className = 'modal-overlay';
   const LABEL = { advance: 'Advance paid', advance_recovery: 'Advance recovered', retention_held: 'Retention held', retention_released: 'Retention released', payment: 'Paid on bill' };

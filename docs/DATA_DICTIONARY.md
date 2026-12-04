@@ -36,7 +36,7 @@ id INTEGER PK, name TEXT NN, is_default INTEGER NN, created_at TEXT, deleted_at 
 ### bud_heads
 id INTEGER PK, project_id INTEGER NN, code TEXT NN, name TEXT NN, budget_paise INTEGER NN, sort_order INTEGER NN, created_by INTEGER, created_at TEXT, deleted_at TEXT
 ### con_contractors
-id INTEGER PK, vendor_id INTEGER, name TEXT NN, phone TEXT, trade TEXT, pan_enc TEXT, gstin TEXT, agreement_document_id INTEGER, active INTEGER NN, created_at TEXT, deleted_at TEXT
+id INTEGER PK, vendor_id INTEGER, name TEXT NN, phone TEXT, trade TEXT, pan_enc TEXT, gstin TEXT, agreement_document_id INTEGER, active INTEGER NN, created_at TEXT, deleted_at TEXT, bocw_licence_no TEXT, bocw_expiry TEXT, pf_no TEXT, esic_no TEXT, wc_policy_no TEXT, wc_expiry TEXT, agreement_valid_till TEXT, safety_induction_on TEXT
 ### con_ledger
 id INTEGER PK, contractor_id INTEGER NN, project_id INTEGER NN, wo_id INTEGER NN, kind TEXT NN, amount_paise INTEGER NN, ref_table TEXT, ref_id INTEGER, created_at TEXT
 ### con_payments
@@ -48,7 +48,7 @@ id INTEGER PK, ra_id INTEGER NN, wo_item_id INTEGER NN, qty_this_bill REAL NN, r
 ### con_wo_items
 id INTEGER PK, wo_id INTEGER NN, description TEXT NN, qty REAL NN, unit TEXT, rate_paise INTEGER NN, amount_paise INTEGER NN
 ### con_work_orders
-id INTEGER PK, project_id INTEGER NN, contractor_id INTEGER NN, wo_no TEXT NN, scope TEXT, basis TEXT NN, value_paise INTEGER NN, retention_bp INTEGER NN, advance_paise INTEGER NN, status TEXT NN, created_by INTEGER, approved_by INTEGER, approved_at TEXT, decision_note TEXT, created_at TEXT, budget_head_id INTEGER
+id INTEGER PK, project_id INTEGER NN, contractor_id INTEGER NN, wo_no TEXT NN, scope TEXT, basis TEXT NN, value_paise INTEGER NN, retention_bp INTEGER NN, advance_paise INTEGER NN, status TEXT NN, created_by INTEGER, approved_by INTEGER, approved_at TEXT, decision_note TEXT, created_at TEXT, budget_head_id INTEGER, compliance_override_note TEXT
 ### counters
 key TEXT PK, value INTEGER NN
 ### documents
@@ -108,7 +108,7 @@ id INTEGER PK, rfq_id INTEGER NN, description TEXT NN, qty REAL, unit TEXT
 ### pro_rfqs
 id INTEGER PK, project_id INTEGER, title TEXT NN, material TEXT, qty REAL, unit TEXT, needed_by TEXT, status TEXT, created_by INTEGER, created_at TEXT, deleted_at TEXT, indent_id INTEGER
 ### pro_vendors
-id INTEGER PK, name TEXT NN, category TEXT, contact_person TEXT, phone TEXT, email TEXT, gstin TEXT, address TEXT, rating INTEGER, notes TEXT, active INTEGER, created_at TEXT, deleted_at TEXT, pan TEXT
+id INTEGER PK, name TEXT NN, category TEXT, contact_person TEXT, phone TEXT, email TEXT, gstin TEXT, address TEXT, rating INTEGER, notes TEXT, active INTEGER, created_at TEXT, deleted_at TEXT, pan TEXT, agreement_no TEXT, agreement_valid_till TEXT
 ### project_members
 id INTEGER PK, project_id INTEGER NN, user_id INTEGER NN, added_by INTEGER, removed_at TEXT, created_at TEXT
 ### projects
@@ -322,7 +322,7 @@ id TEXT PK, source TEXT, seen_at TEXT
 ## 0015 additions (WP-5 Contractors)
 - con_contractors (PAN encrypted, optional vendor_id link), con_work_orders (basis lump_sum|item_rate|measured; retention_bp, advance_paise per work order; numbers `WO-<code>-0001` from counters `wo:<project>`), con_wo_items, con_ra_bills (numbers per work order from counters `ra:<wo_id>`; status draft/checked/approved/part_paid/paid/cancelled), con_ra_lines, con_payments (kind ra | advance | retention_release; reversed, never deleted; client_uuid for retries), con_ledger (append-only; reversals are negative rows).
 - Net payable on an RA bill = gross - retention - advance recovery - other deductions + GST - TDS. GST/TDS rates come from settings con.gst_bp / con.tds_bp (confirm with CA), editable per bill.
-- Settings: con.enabled (off by default), con.pm_approval_limit_paise (default Rs 5,00,000), con.gst_bp, con.tds_bp.
+- Settings: con.enabled (off by default), con.pm_approval_limit_paise (default Rs 5,00,000), con.gst_bp, con.tds_bp, con.compliance_gate (on | off, default on).
 
 ## 0016 additions (WP-6)
 - site_dpr_labour (dpr_id, contractor_id, trade, headcount): labour per contractor and trade on each daily report. contractor_id has no foreign key: the Site module asks the Contractors module (`activeContractorsForProject`, `contractorNames`) and never reads contractor tables. site_dprs.labour_count = sum of the lines for new reports; old reports keep their single number.

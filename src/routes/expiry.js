@@ -116,7 +116,8 @@ export async function collectExpiry(env, { ids = [], horizon = 30, projectId = 0
     stmts.push(env.DB.prepare(sql).bind(...binds));
   }
 
-  if (can('redevelopment', 'V')) {    stmts.push(env.DB.prepare(`SELECT 'bank_guarantee' AS type, NULL AS subtype, t.id AS id, so.project_id AS project_id,
+  if (can('redevelopment', 'V')) {
+    stmts.push(env.DB.prepare(`SELECT 'bank_guarantee' AS type, NULL AS subtype, t.id AS id, so.project_id AS project_id,
       p.name AS project, 'Bank guarantee · ' || COALESCE(NULLIF(t.bg_ref, ''), 'Transit rent') AS title,
       COALESCE(m.member_name, '') AS party, t.bg_expiry AS due, 'Transit rent BG' AS detail
       FROM red_transit_terms t

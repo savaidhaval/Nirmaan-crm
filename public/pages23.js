@@ -484,6 +484,8 @@ const EXPIRY_LABEL23 = { expired: 'Expired', '0-7': 'Next 7 days', '8-15': '8–
 const EXPIRY_TONE23 = { expired: 'bad', '0-7': 'bad', '8-15': 'warn', '16-30': 'warn', '31+': 'ok' };
 const expiryRoute23 = (x) => (x.type === 'party_doc'
   ? (x.subtype === 'vendor' ? 'procurement' : x.subtype === 'contractor' ? 'contractors' : 'professionals')
+  : x.type === 'contractor_compliance' ? 'contractors'
+  : x.type === 'vendor_agreement' ? 'procurement'
   : ({ approval: 'approvals', project_rera: 'projects', bank_guarantee: 'redevelopment', broker_rera: 'sales', vault: 'possession' }[x.type] || 'expiry'));
 
 function expiryRows23(items) {
@@ -502,7 +504,7 @@ async function renderExpiry(main) {
   const opts = await projectOptions();
   main.innerHTML = `<h1>Expiry calendar</h1><p class="help">Every approval, registration, licence and warranty with a date, soonest first. Expired items come first so nothing slips through.</p>
     <div class="grid"><div class="field"><label>Project</label><select id="ex-p"><option value="">All my projects</option>${opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></div>
-    <div class="field"><label>Type</label><select id="ex-t"><option value="">All types</option><option value="approval">Approvals</option><option value="project_rera">Project RERA</option><option value="party_doc">Contractor &amp; vendor documents</option><option value="bank_guarantee">Bank guarantees</option><option value="broker_rera">Broker RERA</option><option value="vault">Society vault</option></select></div>
+    <div class="field"><label>Type</label><select id="ex-t"><option value="">All types</option><option value="approval">Approvals</option><option value="project_rera">Project RERA</option><option value="party_doc">Contractor &amp; vendor documents</option><option value="contractor_compliance">Contractor licences &amp; policies</option><option value="vendor_agreement">Vendor agreements</option><option value="bank_guarantee">Bank guarantees</option><option value="broker_rera">Broker RERA</option><option value="vault">Society vault</option></select></div>
     <div class="field"><label>Window</label><select id="ex-w"><option value="30">Next 30 days</option><option value="60">Next 60 days</option><option value="90">Next 90 days</option></select></div></div>
     <div id="ex-body">Loading…</div>`;
   const load = async () => {
