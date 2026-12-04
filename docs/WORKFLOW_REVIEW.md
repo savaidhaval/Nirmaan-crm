@@ -144,6 +144,8 @@ Make the next step explicit at the four handoffs that currently rely on memory:
 
 Build sketch: a small `wf_templates` table (project type, stage, item, role, due days) and a `wf_tasks` table, or a JSON checklist on the parent record for the first version. The booking checklist can start as a JSON column to avoid a migration-heavy design.
 
+**Implemented (Phase 2D, first slice):** the booking file checklist is a JSON column on the booking (`sal_bookings.file_checklist`, migration `0059`). The booking page shows a Booking file section with nine items — KYC, signed cost sheet, token receipt, booking form, AFS draft, AFS registered + Index-II, home loan (optional), parking and possession documents — and a completion bar over the eight required items. Each item names the desk that owns it. Sales, Accounts, the PM and the Owner can tick or reopen an item; the person and date are kept and every change is audited. The procurement, contractor-billing and possession checklists are still to come.
+
 ### E. Procurement controls and vendor scorecard (P2)
 
 - Above a setting threshold (`pro.quote_min_paise`, starting at ₹1,00,000), a PO must come from a selected quote with at least `pro.min_quotes` quotes (default 3), or carry a single-source reason approved by the Owner/PM and written to the audit log.

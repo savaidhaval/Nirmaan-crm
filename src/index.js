@@ -11,6 +11,7 @@ import { getSetting, setSetting, appKeyBytes } from './core/settings.js';
 import { query, withLongInLists } from './core/db.js';
 import { sendMail, retryFailedEmails, sendDigest, buildDigest, notifyMissingDprs, getEmailConfig, esc as escHtml } from './core/mail.js';
 import { buildWorkQueue } from './core/workqueue.js';
+import { bookingFileChecklist, setFileChecklistItem, fileItemLabel } from './core/checklists.js';
 import * as gdrive from './core/gdrive.js';
 import { registerSalesOps, expireHolds, LEAD_TRANSITIONS, shared as salesShared } from './routes/sales_ops.js';
 import { registerSales3, ensureDemandNumber, handoverDueSweep } from './routes/sales3.js';
@@ -1712,10 +1713,38 @@ router.get('/api/sales/bookings/:id', async (req, env) => {
   });
 });
 
+// Phase 2D: the booking file checklist. The item list lives in core/checklists.js; only ticking and
+// reopening is stored on the booking, with the person and time, and each change goes to the audit log.
+router.get('/api/sales/bookings/:id/file-checklist', async (req, env) => {
+  return withAuth(req, env, 'sales', 'V', async (req, env) => {
+    const b = await env.DB.prepare('SELECT id, project_id, file_checklist FROM sal_bookings WHERE id = ? AND deleted_at IS NULL').bind(Number(req.params.id)).first();
+    if (!b) return json({ ok: false, error: 'Booking not found.' }, 404);
+    if (!(await visibleProjectIds(env, req.user)).includes(b.project_id)) return json({ ok: false, error: 'Not allowed.' }, 403);
+    return json({ ok: true, data: bookingFileChecklist(b.file_checklist) });
+  });
+});
+
+router.post('/api/sales/bookings/:id/file-checklist', async (req, env) => {
+  return withAuth(req, env, 'sales', 'E', async (req, env) => {
+    const b = await env.DB.prepare('SELECT id, project_id, customer_name, file_checklist FROM sal_bookings WHERE id = ? AND deleted_at IS NULL').bind(Number(req.params.id)).first();
+    if (!b) return json({ ok: false, error: 'Booking not found.' }, 404);
+    if (!(await visibleProjectIds(env, req.user)).includes(b.project_id)) return json({ ok: false, error: 'Not allowed.' }, 403);
+    const body = await req.json();
+    const key = String(body.key || '');
+    const done = !!body.done;
+    const now = nowStr();
+    const next = setFileChecklistItem(b.file_checklist, key, done, req.user, now);
+    if (!next) return json({ ok: false, error: 'Unknown checklist item.' }, 400);
+    await env.DB.prepare('UPDATE sal_bookings SET file_checklist = ? WHERE id = ?').bind(JSON.stringify(next), b.id).run();
+    await env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, 'sal_bookings', ?, ?, ?)`)
+      .bind(req.user.user_id, done ? 'checklist_done' : 'checklist_reopen', b.id, `${done ? 'Closed' : 'Reopened'} "${fileItemLabel(key)}" on ${b.customer_name}'s booking file`, now).run();
+    return json({ ok: true, data: bookingFileChecklist(JSON.stringify(next)) });
+  });
+});
+
 router.get('/api/procurement/rfqs/:id/quotes', async (req, env) => {
   return withAuth(req, env, 'procurement', 'V', async (req, env) => {
     const rfq = await env.DB.prepare('SELECT * FROM pro_rfqs WHERE id = ? AND deleted_at IS NULL').bind(Number(req.params.id)).first();
-    if (!rfq) return json({ ok: false, error: 'RFQ not found.' }, 404);
     if (rfq.project_id && !(await visibleProjectIds(env, req.user)).includes(rfq.project_id)) return json({ ok: false, error: 'Not allowed.' }, 403);
     const rows = await env.DB.prepare('SELECT q.*, v.name AS vendor FROM pro_quotes q JOIN pro_vendors v ON v.id = q.vendor_id WHERE q.rfq_id = ? ORDER BY q.amount_paise').bind(rfq.id).all();
     const last = rfq.title ? await env.DB.prepare(`SELECT i.rate_paise, i.unit, p.po_no FROM pro_po_items i JOIN pro_pos p ON p.id = i.po_id WHERE p.status IN ('approved','received','part_received') AND lower(i.description) LIKE lower(?) ORDER BY p.id DESC LIMIT 1`).bind('%' + String(rfq.material || rfq.title).slice(0, 40) + '%').first() : null;
