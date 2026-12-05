@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Owner-only Delete across all CRM modules (0061).
+  - All `DELETE` / soft-delete endpoints across Projects, Land & Approvals (BD, Feasibility, Approvals, Redevelopment), Pre-Sales & Inventory (Leads, Visits, Flats, Partners, Letter templates), Site & Contractors (Drawings, Milestones, DPRs, Snags, Pour cards, NCRs, Store items, Vendors, Indents, RFQs, draft POs, Contractors, draft Work Orders), Possession & Society (Floor plans, Handover slots, DLP tickets, Society committee), and People/Professionals are now strictly restricted to the **Owner** role (`403` for all non-owners).
+  - Financial ledger records (receipts, demands, bills, payments, bookings, petty cash entries, RERA/transit ledger) remain Cancel/Reverse only. Parent records with dependent transactions (e.g. booked flats, vendors with POs, contractors with work orders, projects with bookings/POs/WOs) return HTTP `409` with a plain-language reason.
+  - Added Owner-only **Delete** buttons with confirmation prompts (`public/pages45.js`) across all module screens and detail modals; locked existing non-owner UI remove controls in `public/pages38.js` and `public/pages42.js` to Owner only. Service-worker cache v52.
+  - Migration `0061_owner_delete.sql` adds nullable `deleted_at` columns + indexes to `bd_opportunities`, `fea_versions`, `qa_pours`, `qa_cubes`, `qa_ncrs`, and `con_work_orders`.
+  - Tests: `tests/owner_delete.mjs` (plus updated Owner checks in `tests/m4_step2.mjs` and `tests/m5_step2.mjs`).
 - Team self-signup, verification, Owner approval, and project selection (0060).
   - The Sign In screen now offers **New to the team? Sign up** (`public/pages44.js`, linked from `/login.html` too). Applicants enter their name, email, 10-digit mobile number (`+91`), requested role (non-owner), and password (10+ characters).
   - Both email and mobile are verified with 6-digit OTPs before the request is submitted (`POST /api/public/signup/start`, `/verify`, `/resend`). Email codes are sent via the configured mail provider (never stored in `email_log`); mobile numbers are validated as `+91` 10-digit numbers and verified via a test/manual OTP step until a paid SMS gateway is connected.

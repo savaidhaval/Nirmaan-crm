@@ -56,7 +56,7 @@ export function registerM5b(router, h) {
   }));
   router.delete('/api/plans/:id', async (req, env) => withAuth(req, env, 'site', 'E', async (req, env) => {
     try {
-      if (!['owner', 'pm'].includes(req.user.role)) return bad('Only the PM or Owner can remove a plan.', 403);
+      if (req.user.role !== 'owner') return bad('Only the Owner can remove a plan.', 403);
       const p = await env.DB.prepare('SELECT id, project_id, unit_type FROM plan_library WHERE id = ? AND deleted_at IS NULL').bind(Number(req.params.id)).first();
       if (!p || !(await visibleProjectIds(env, req.user)).includes(p.project_id)) return bad('Not found.', 404);
       await env.DB.prepare('UPDATE plan_library SET deleted_at = ? WHERE id = ?').bind(nowStr(), p.id).run();
@@ -241,7 +241,7 @@ export function registerM5b(router, h) {
   }));
   router.delete('/api/sales/slots/:id', async (req, env) => withAuth(req, env, 'sales', 'E', async (req, env) => {
     try {
-      if (!['owner', 'pm', 'sales'].includes(req.user.role)) return bad('Not allowed.', 403);
+      if (req.user.role !== 'owner') return bad('Only the Owner can remove a handover slot.', 403);
       const s = await env.DB.prepare('SELECT id, project_id, booking_id FROM sal_handover_slots WHERE id = ?').bind(Number(req.params.id)).first();
       if (!s || !(await visibleProjectIds(env, req.user)).includes(s.project_id)) return bad('Not found.', 404);
       if (s.booking_id) return bad('A buyer has booked this time. Ask them to pick another first.', 409);
@@ -495,7 +495,7 @@ export function registerM5b(router, h) {
   }));
   router.delete('/api/chs/committee/:id', async (req, env) => withAuth(req, env, 'projects', 'E', async (req, env) => {
     try {
-      if (!['owner', 'pm'].includes(req.user.role)) return bad('Not allowed.', 403);
+      if (req.user.role !== 'owner') return bad('Only the Owner can remove a committee member.', 403);
       const c = await env.DB.prepare('SELECT * FROM chs_committee WHERE id = ? AND deleted_at IS NULL').bind(Number(req.params.id)).first();
       if (!c || !(await visibleProjectIds(env, req.user)).includes(c.project_id)) return bad('Not found.', 404);
       await env.DB.prepare('UPDATE chs_committee SET deleted_at = ? WHERE id = ?').bind(nowStr(), c.id).run();

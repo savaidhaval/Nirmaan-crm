@@ -59,6 +59,7 @@ import { registerMfa, mfaChallenge } from './routes/mfa.js';
 import { registerImporter } from './routes/importer.js';
 import { registerPrivacy } from './routes/privacy.js';
 import { registerSignup } from './routes/signup.js';
+import { registerDelete } from './routes/delete.js';
 import { gateOf, GATE_DEPS, GATE_LABEL, approvalState, saleBlock, todayIST, isDate, holdFor } from './core/gates.js';
 
 const router = new Router();
@@ -323,14 +324,24 @@ router.put('/api/projects/:id', async (req, env) => {
 router.delete('/api/projects/:id', async (req, env) => {
   return withAuth(req, env, 'projects', 'X', async (req, env) => {
     const user = req.user;
+    if (user.role !== 'owner') return json({ ok: false, error: 'Only the Owner can delete a project.' }, 403);
     const id = Number(req.params.id);
     const ids = await visibleProjectIds(env, user);
     if (!ids.includes(id)) {
       return json({ ok: false, error: 'Not allowed.' }, 403);
     }
+    const blk = await env.DB.prepare(`SELECT CASE
+      WHEN EXISTS (SELECT 1 FROM sal_bookings WHERE project_id = ?1 AND deleted_at IS NULL AND status != 'cancelled') THEN 'This project has active bookings and cannot be deleted.'
+      WHEN EXISTS (SELECT 1 FROM pro_pos WHERE project_id = ?1 AND deleted_at IS NULL) THEN 'This project has purchase orders and cannot be deleted.'
+      WHEN EXISTS (SELECT 1 FROM pro_bills WHERE project_id = ?1) THEN 'This project has vendor bills and cannot be deleted.'
+      WHEN EXISTS (SELECT 1 FROM con_work_orders WHERE project_id = ?1 AND deleted_at IS NULL) THEN 'This project has work orders and cannot be deleted.'
+      END AS msg`).bind(id).first();
+    if (blk && blk.msg) return json({ ok: false, error: blk.msg }, 409);
     const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
-    await env.DB.prepare(`UPDATE projects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(now, id).run();
-    await env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, 'projects', ?, ?, ?)`).bind(user.user_id, 'delete', id, `Deleted project ${id}`, now).run();
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE projects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(now, id),
+      env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, 'projects', ?, ?, ?)`).bind(user.user_id, 'delete', id, `Deleted project ${id}`, now),
+    ]);
     return json({ ok: true, data: { id } });
   });
 });
@@ -967,7 +978,7 @@ async function milestoneCertify(req, env) {
   }
   // An open NCR from a failed 28-day cube on this wing, at or below this floor, stops certification (no override: close the NCR first).
   if (ms.floor != null) {
-    const ncr = await env.DB.prepare("SELECT title FROM qa_ncrs WHERE project_id = ? AND status = 'open' AND source = 'cube28' AND (wing IS NULL OR ? IS NULL OR wing = ?) AND (floor IS NULL OR floor <= ?) LIMIT 1").bind(ms.project_id, ms.wing || null, ms.wing || null, ms.floor).first();
+    const ncr = await env.DB.prepare("SELECT title FROM qa_ncrs WHERE project_id = ? AND deleted_at IS NULL AND status = 'open' AND source = 'cube28' AND (wing IS NULL OR ? IS NULL OR wing = ?) AND (floor IS NULL OR floor <= ?) LIMIT 1").bind(ms.project_id, ms.wing || null, ms.wing || null, ms.floor).first();
     if (ncr) return json({ ok: false, error: `An NCR is open: ${ncr.title}. Close it (with the correction) before certifying this floor.`, code: 'ncr' }, 409);
   }
   const override = String(b.override_note || '').trim().slice(0, 300);
@@ -1537,7 +1548,7 @@ router.post('/api/drawings/:id/revisions', async (req, env) => {
           .bind(`New drawing: ${drawing.code} ${revNo}`, `${drawing.title} is now Issued For Construction. Older revisions are superseded.`, now, req.user.user_id, drawing.project_id).run();
         // Work-order items and pour cards built from this drawing need a check against the new revision.
         const linked = await woItemsForDrawing(env, drawingId);
-        const pours = (await env.DB.prepare("SELECT COUNT(*) AS n FROM qa_pours WHERE drawing_id = ? AND status IN ('requested', 'approved')").bind(drawingId).first()).n;
+        const pours = (await env.DB.prepare("SELECT COUNT(*) AS n FROM qa_pours WHERE drawing_id = ? AND deleted_at IS NULL AND status IN ('requested', 'approved')").bind(drawingId).first()).n;
         if (linked.length || pours) {
           await env.DB.prepare(`INSERT INTO notifications (user_id, title, body, link, created_at) SELECT id, ?, ?, 'contractors', ? FROM users WHERE role IN ('owner', 'pm', 'purchase') AND active = 1 AND deleted_at IS NULL
             ORDER BY role = 'owner' DESC, id IN (SELECT user_id FROM project_members WHERE project_id = ?) DESC, id DESC LIMIT 20`)
@@ -2597,6 +2608,7 @@ registerM2Step3(router, { withAuth, json, serverError, visibleProjectIds, nowStr
 registerM2Step2(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, checkRateLimit, clientIp, printBrand });
 registerSales3(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, encryptSetting, decryptSetting, csvBom, printBrand, shared: salesShared });
 registerSignup(router, { withAuth, json, serverError, nowStr, getCurrentUser, authFailure, mfaRequiredRoles, sendMail, escHtml, publicBase, clientIp, checkRateLimit });
+registerDelete(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
 
 // ---------- Branding routes ----------
 router.get('/api/branding', async (req, env) => {

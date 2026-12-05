@@ -78,7 +78,7 @@ export async function raDueSweep(env, getSetting) {
 // Active contractors holding an approved work order on this project.
 export async function activeContractorsForProject(env, projectId) {
   return (await env.DB.prepare(`SELECT DISTINCT c.id, c.name, c.trade FROM con_contractors c JOIN con_work_orders w ON w.contractor_id = c.id
-    WHERE w.project_id = ? AND w.status = 'approved' AND c.active = 1 AND c.deleted_at IS NULL ORDER BY c.name LIMIT 100`).bind(projectId).all()).results;
+    WHERE w.project_id = ? AND w.deleted_at IS NULL AND w.status = 'approved' AND c.active = 1 AND c.deleted_at IS NULL ORDER BY c.name LIMIT 100`).bind(projectId).all()).results;
 }
 export async function contractorNames(env, ids) {
   const list = [...new Set(ids.map(Number).filter(Boolean))].slice(0, 100);
@@ -92,7 +92,7 @@ export async function contractsByHead(env, projectId, inclGst) {
   const out = {};
   const add = (h, k, v) => { const key = h || 0; (out[key] = out[key] || { committed: 0, billed: 0, paid: 0 })[k] += Math.round(Number(v) || 0); };
   const [wo, ra, paid] = await Promise.all([
-    env.DB.prepare("SELECT budget_head_id AS h, SUM(value_paise) AS v FROM con_work_orders WHERE project_id = ? AND status IN ('approved', 'closed') GROUP BY budget_head_id").bind(projectId).all(),
+    env.DB.prepare("SELECT budget_head_id AS h, SUM(value_paise) AS v FROM con_work_orders WHERE project_id = ? AND deleted_at IS NULL AND status IN ('approved', 'closed') GROUP BY budget_head_id").bind(projectId).all(),
     env.DB.prepare(`SELECT w.budget_head_id AS h, SUM(r.gross_paise + CASE WHEN ?2 = 1 THEN r.gst_paise ELSE 0 END) AS v FROM con_ra_bills r JOIN con_work_orders w ON w.id = r.wo_id
       WHERE w.project_id = ?1 AND r.status IN ('approved', 'part_paid', 'paid') GROUP BY w.budget_head_id`).bind(projectId, inclGst ? 1 : 0).all(),
     env.DB.prepare(`SELECT w.budget_head_id AS h, SUM(x.amount_paise) AS v FROM con_payments x JOIN con_work_orders w ON w.id = x.wo_id
@@ -105,23 +105,23 @@ export async function contractsByHead(env, projectId, inclGst) {
 }
 export async function wosForHead(env, headId) {
   return (await env.DB.prepare(`SELECT w.id, w.wo_no, w.status, c.name AS contractor, w.value_paise FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id
-    WHERE w.budget_head_id = ? ORDER BY w.id DESC LIMIT 100`).bind(headId).all()).results;
+    WHERE w.budget_head_id = ? AND w.deleted_at IS NULL ORDER BY w.id DESC LIMIT 100`).bind(headId).all()).results;
 }
 export async function wosTaggedCount(env, headId) {
-  return (await env.DB.prepare('SELECT COUNT(*) AS n FROM con_work_orders WHERE budget_head_id = ?').bind(headId).first()).n;
+  return (await env.DB.prepare('SELECT COUNT(*) AS n FROM con_work_orders WHERE budget_head_id = ? AND deleted_at IS NULL').bind(headId).first()).n;
 }
 
 // Work-order items built from a drawing (for the "drawing revised" alert in Drawings).
 export async function woItemsForDrawing(env, drawingId) {
   return (await env.DB.prepare(`SELECT i.id, i.description, w.wo_no, w.id AS wo_id FROM con_wo_items i JOIN con_work_orders w ON w.id = i.wo_id
-    WHERE i.drawing_id = ? AND w.status IN ('approved', 'pending_approval', 'draft') LIMIT 50`).bind(drawingId).all()).results;
+    WHERE i.drawing_id = ? AND w.deleted_at IS NULL AND w.status IN ('approved', 'pending_approval', 'draft') LIMIT 50`).bind(drawingId).all()).results;
 }
 // An approved work order of this project (for issuing store material to it).
 export async function woInProject(env, woId, projectId) {
-  return env.DB.prepare("SELECT w.id, w.wo_no, c.name AS contractor FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.id = ? AND w.project_id = ? AND w.status = 'approved'").bind(woId, projectId).first();
+  return env.DB.prepare("SELECT w.id, w.wo_no, c.name AS contractor FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.id = ? AND w.project_id = ? AND w.deleted_at IS NULL AND w.status = 'approved'").bind(woId, projectId).first();
 }
 export async function approvedWosForProject(env, projectId) {
-  return (await env.DB.prepare("SELECT w.id, w.wo_no, c.name AS contractor FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.project_id = ? AND w.status = 'approved' ORDER BY w.id DESC LIMIT 100").bind(projectId).all()).results;
+  return (await env.DB.prepare("SELECT w.id, w.wo_no, c.name AS contractor FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.project_id = ? AND w.deleted_at IS NULL AND w.status = 'approved' ORDER BY w.id DESC LIMIT 100").bind(projectId).all()).results;
 }
 // Per BOQ item of a project: quantity committed in approved work orders (with approved variations), measured and billed.
 export async function boqProgressCon(env, projectId) {
@@ -165,7 +165,7 @@ export function registerContractors(router, h) {
   }
 
   async function loadWo(env, req) {
-    const wo = await env.DB.prepare('SELECT w.*, c.name AS contractor, c.trade FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.id = ?').bind(Number(req.params.id)).first();
+    const wo = await env.DB.prepare('SELECT w.*, c.name AS contractor, c.trade FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.id = ? AND w.deleted_at IS NULL').bind(Number(req.params.id)).first();
     if (!wo) return { err: json({ ok: false, error: 'Work order not found.' }, 404) };
     if (!(await visibleProjectIds(env, req.user)).includes(wo.project_id)) return { err: json({ ok: false, error: 'Not allowed.' }, 403) };
     return { wo };
@@ -326,7 +326,7 @@ export function registerContractors(router, h) {
       const ids = await visibleProjectIds(env, req.user);
       if (!ids.length) return json({ ok: true, data: { work_orders: [] } });
       const rows = await env.DB.prepare(`SELECT w.*, c.name AS contractor, c.trade, p.name AS project FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id JOIN projects p ON p.id = w.project_id
-        WHERE w.project_id IN (${ids.map(() => '?').join(',')}) ORDER BY w.id DESC LIMIT 150`).bind(...ids).all();
+        WHERE w.project_id IN (${ids.map(() => '?').join(',')}) AND w.deleted_at IS NULL ORDER BY w.id DESC LIMIT 150`).bind(...ids).all();
       return json({ ok: true, data: { work_orders: req.user.role === 'site' ? rows.results.map(stripMoney) : rows.results } });
     } catch (e) { return serverError(e, 'wo-list'); }
   }));
@@ -949,7 +949,7 @@ export function registerContractors(router, h) {
           COALESCE((SELECT SUM(CASE kind WHEN 'retention_held' THEN amount_paise WHEN 'retention_released' THEN -amount_paise END) FROM con_ledger WHERE wo_id = w.id), 0) AS retention_held_paise,
           COALESCE((SELECT SUM(CASE kind WHEN 'advance' THEN amount_paise WHEN 'advance_recovery' THEN -amount_paise END) FROM con_ledger WHERE wo_id = w.id), 0) AS advance_outstanding_paise
         FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id JOIN projects p ON p.id = w.project_id
-        WHERE w.status IN ('approved', 'closed') AND w.project_id IN (${ids.map(() => '?').join(',')}) ORDER BY w.id DESC LIMIT 300`).bind(...ids).all()).results : [];
+        WHERE w.deleted_at IS NULL AND w.status IN ('approved', 'closed') AND w.project_id IN (${ids.map(() => '?').join(',')}) ORDER BY w.id DESC LIMIT 300`).bind(...ids).all()).results : [];
       if (new URL(req.url).searchParams.get('csv')) {
         const f = (p) => (Number(p) / 100).toFixed(2);
         return csvResponse('contractor-work-orders.csv', [['Work order', 'Contractor', 'Project', 'Status', 'Value', 'Billed (gross)', 'Paid', 'Retention held', 'Advance outstanding'],
