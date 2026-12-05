@@ -58,6 +58,7 @@ import { registerContractors, raDueSweep, activeContractorsForProject, contracto
 import { registerMfa, mfaChallenge } from './routes/mfa.js';
 import { registerImporter } from './routes/importer.js';
 import { registerPrivacy } from './routes/privacy.js';
+import { registerSignup } from './routes/signup.js';
 import { gateOf, GATE_DEPS, GATE_LABEL, approvalState, saleBlock, todayIST, isDate, holdFor } from './core/gates.js';
 
 const router = new Router();
@@ -181,7 +182,8 @@ router.get('/api/auth/me', async (req, env) => {
   if (!user) return json({ ok: false, error: 'Please log in.' }, 401);
   if (!user.active || user.deactivated_at) return json({ ok: false, error: 'Account deactivated.' }, 403);
   const mfaRoles = await mfaRequiredRoles(env);
-  return json({ ok: true, data: { user: safeUser(user), must_change_password: !!user.must_change_password, mfa_enrolled: !!user.mfa_enabled_at, mfa_enroll_required: mfaRoles.includes(user.role) && !user.mfa_enabled_at } });
+  const needsProjectChoice = !!(user.can_choose_projects && user.role !== 'owner' && Number(user.project_count || 0) === 0);
+  return json({ ok: true, data: { user: safeUser(user), must_change_password: !!user.must_change_password, mfa_enrolled: !!user.mfa_enabled_at, mfa_enroll_required: mfaRoles.includes(user.role) && !user.mfa_enabled_at, needs_project_choice: needsProjectChoice } });
 });
 
 router.post('/api/auth/change-password', async (req, env) => {
@@ -2594,6 +2596,7 @@ registerM3Gaps(router, { withAuth, json, serverError, visibleProjectIds, getSett
 registerM2Step3(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
 registerM2Step2(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, checkRateLimit, clientIp, printBrand });
 registerSales3(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, encryptSetting, decryptSetting, csvBom, printBrand, shared: salesShared });
+registerSignup(router, { withAuth, json, serverError, nowStr, getCurrentUser, authFailure, mfaRequiredRoles, sendMail, escHtml, publicBase, clientIp, checkRateLimit });
 
 // ---------- Branding routes ----------
 router.get('/api/branding', async (req, env) => {
@@ -3596,11 +3599,14 @@ function roleLabel(role) {
 }
 
 function safeUser(u) {
+  const needsChoice = !!(u.can_choose_projects && u.role !== 'owner' && Number(u.project_count || 0) === 0);
   return {
-    id: u.user_id, name: u.name, email: u.email, phone: u.phone, role: u.role,
+    id: u.user_id ?? u.id, name: u.name, email: u.email, phone: u.phone, role: u.role,
     lang: u.lang, active: !!u.active, extra_roles: u.extra_roles,
     must_change_password: !!u.must_change_password,
     is_primary_owner: !!u.is_primary_owner,
+    can_choose_projects: !!u.can_choose_projects,
+    needs_project_choice: needsChoice,
     position: u.position || '', about: u.about || '', has_avatar: !!u.avatar_blob_id, avatar_v: u.avatar_updated_at || '',
   };
 }
@@ -3732,6 +3738,7 @@ async function runCron(cron, env) {
     // 02:00 IST: housekeeping — expired sessions, OTP codes and rate-limit rows
     await env.DB.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
     await env.DB.prepare("DELETE FROM otp_codes WHERE expires_at < datetime('now')").run();
+    await env.DB.prepare("DELETE FROM signup_requests WHERE status = 'verifying' AND created_at < datetime('now', '-7 days')").run();
     await nightlyBackup(env);
   }
 }

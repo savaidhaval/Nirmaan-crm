@@ -36,3 +36,9 @@
 
 /hv
   Cache-Control: no-store
+
+/signup-review.html
+  Cache-Control: no-store
+
+/signup-review
+  Cache-Control: no-store
