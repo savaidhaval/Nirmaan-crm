@@ -1,6 +1,6 @@
 // routes/projectplus.js — project profile, AutoDCR link, approval sub-steps and file movement, tasks with a person in charge, project quick view.
 import { gateOf, GATE_LABEL, todayIST } from '../core/gates.js';
-import { buildWorkQueue, summarizeQueue } from '../core/workqueue.js';
+import { buildWorkQueue, summarizeQueue, escalationMap, applyEscalations } from '../core/workqueue.js';
 // Every route checks the module permission and the project the person may see. Every write is audited.
 
 const str = (v, n = 300) => String(v == null ? '' : v).trim().slice(0, n);
@@ -281,7 +281,9 @@ export function registerProjectPlus(router, h) {
       if (pid && !ids.includes(pid)) return json({ ok: false, error: 'Not allowed.' }, 403);
       const tasks = await openTasks(env, req.user, ids, pid, q.get('mine') ? req.user.user_id : 0);
       const summary = summarizeQueue(tasks);
-      return json({ ok: true, data: { tasks: tasks.slice(0, 300), groups: summary.groups, total: summary.total, oldest_days: summary.oldest_days } });
+      const esc = await escalationMap(env);
+      applyEscalations(summary.groups, esc);
+      return json({ ok: true, data: { tasks: tasks.slice(0, 300), groups: summary.groups, total: summary.total, oldest_days: summary.oldest_days, escalate_after_days: esc.after_days } });
     } catch (e) { return serverError(e, 'pp-tasks'); }
   }));
 

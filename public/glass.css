@@ -1,81 +1,95 @@
-/* glass.css — Apple-style glass materials for Nirmaan.
-   Loaded last, after app.css and the brand kit. Presentation only: no layout or logic change.
-   The look: a calm tinted page, soft ambient colour, and frosted translucent surfaces
-   with a bright top edge. Solid fallbacks, high-contrast mode and reduced-transparency
-   are all kept (the field-facing app must stay readable in sunlight). */
+/* glass.css — Apple-style "liquid glass" for Nirmaan.
+   Loaded last, after app.css and the brand kit. Presentation only: no layout or app-logic change.
+   Layers: an ambient colour ground, frosted floating chrome, translucent cards with a
+   bright specular rim, and spring-like motion. High-contrast (sunlight) mode, reduced
+   transparency and reduced motion all fall back to solid, still surfaces. */
 
 :root {
-  --glass-blur: 22px;
-  --glass-sat: 180%;
-  --glass-bg: linear-gradient(145deg, rgba(255, 255, 255, .74), rgba(255, 255, 255, .52));
-  --glass-bg-soft: rgba(255, 255, 255, .46);
-  --glass-edge: rgba(255, 255, 255, .72);
-  --glass-line: rgba(15, 37, 55, .08);
-  --glass-shadow: 0 1px 0 rgba(255, 255, 255, .75) inset, 0 10px 34px rgba(15, 37, 55, .09), 0 1px 3px rgba(15, 37, 55, .05);
-  --glass-shadow-hover: 0 1px 0 rgba(255, 255, 255, .85) inset, 0 18px 44px rgba(15, 37, 55, .13), 0 2px 6px rgba(15, 37, 55, .06);
+  --glass-blur: 26px;
+  --glass-sat: 190%;
+  --glass-tint: 255, 255, 255;
+  --glass-line: rgba(15, 37, 55, .09);
+  --glass-rim: rgba(255, 255, 255, .78);
+  --glass-shadow: 0 1px 0 rgba(255, 255, 255, .82) inset, 0 12px 36px rgba(15, 37, 55, .10), 0 2px 6px rgba(15, 37, 55, .05);
+  --glass-shadow-hover: 0 1px 0 rgba(255, 255, 255, .95) inset, 0 22px 54px rgba(15, 37, 55, .16), 0 2px 8px rgba(15, 37, 55, .07);
   --ease-spring: cubic-bezier(.22, 1, .36, 1);
+  --ease-press: cubic-bezier(.3, .7, .3, 1);
   --text: #101828;
-  --muted: #566173; /* a little deeper than flat grey so it stays legible through glass */
+  --muted: #525d6e; /* deeper than flat grey so it stays legible through glass */
 }
 
-/* ---------- ambient page ground: a quiet wash of light behind the glass ---------- */
+/* =====================================================================
+   1. Ambient colour ground — soft light the glass can refract
+   ===================================================================== */
 body {
-  background: #eef1f6;
+  background: #edf0f6;
   isolation: isolate;
 }
 body::before {
   content: "";
   position: fixed;
-  inset: 0;
+  inset: -20%;
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(56rem 34rem at 88% -8%, rgba(232, 111, 44, .16), transparent 62%),
-    radial-gradient(48rem 32rem at -10% -4%, rgba(15, 37, 55, .16), transparent 64%),
-    radial-gradient(46rem 40rem at 104% 78%, rgba(44, 110, 180, .13), transparent 62%),
-    radial-gradient(40rem 30rem at 4% 96%, rgba(232, 111, 44, .08), transparent 66%);
+    radial-gradient(42rem 30rem at 84% 4%, rgba(232, 111, 44, .22), transparent 62%),
+    radial-gradient(40rem 30rem at 4% 0%, rgba(15, 37, 55, .20), transparent 62%),
+    radial-gradient(38rem 34rem at 96% 72%, rgba(56, 130, 196, .18), transparent 62%),
+    radial-gradient(34rem 26rem at 0% 92%, rgba(232, 111, 44, .12), transparent 64%);
+  animation: ambient-drift 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes ambient-drift {
+  from { transform: translate3d(-1.5%, -1%, 0) scale(1); }
+  to   { transform: translate3d(1.5%, 1%, 0) scale(1.06); }
 }
 
-/* ---------- shared glass material ---------- */
+/* =====================================================================
+   2. The glass material
+   ===================================================================== */
+.topbar,
+.sidebar,
+.bottom-nav,
+.sub-nav,
 .card,
 .dashboard-tile,
 .stat,
 .empty-state,
 .install-card,
 .menu-groups,
-.quote-banner,
-.modal,
 .user-menu,
-.sidebar,
-.topbar,
-.bottom-nav,
-.sub-nav,
+.modal,
+.login-card,
 #settings-list,
-#email-box,
-.login-card {
-  background: var(--glass-bg);
+#email-box {
+  background:
+    linear-gradient(150deg, rgba(var(--glass-tint), .78), rgba(var(--glass-tint), .50)) padding-box,
+    linear-gradient(150deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .28) 42%, rgba(15, 37, 55, .12)) border-box;
+  border: 1px solid transparent;
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  border: 1px solid var(--glass-line);
   box-shadow: var(--glass-shadow);
 }
 
-/* ---------- app chrome: floats above the content ---------- */
+/* =====================================================================
+   3. Floating chrome: top bar, sidebar, bottom tabs, section strip
+   ===================================================================== */
 .topbar {
-  background: rgba(250, 251, 253, .62);
   border: 0;
-  border-bottom: 1px solid var(--glass-edge);
-  box-shadow: 0 1px 0 rgba(15, 37, 55, .04), 0 8px 28px rgba(15, 37, 55, .04);
+  border-bottom: 1px solid var(--glass-line);
+  background: rgba(248, 250, 253, .58);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .65) inset, 0 10px 30px rgba(15, 37, 55, .05);
 }
 .sidebar {
-  background: rgba(250, 251, 253, .6);
+  background: rgba(248, 250, 253, .55);
   border: 0;
-  border-right: 1px solid var(--glass-edge);
-  box-shadow: 1px 0 0 rgba(15, 37, 55, .03);
+  border-right: 1px solid var(--glass-line);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, .5) inset;
 }
 .sub-nav {
-  background: rgba(250, 251, 253, .66);
-  border-bottom: 1px solid var(--glass-edge);
+  background: rgba(248, 250, 253, .6);
+  border: 0;
+  border-bottom: 1px solid var(--glass-line);
   box-shadow: none;
 }
 .bottom-nav {
@@ -83,95 +97,125 @@ body::before {
   right: 12px;
   bottom: calc(10px + env(safe-area-inset-bottom));
   padding: 6px;
-  border: 1px solid var(--glass-edge);
-  border-radius: 26px;
-  background: rgba(250, 251, 253, .72);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .8) inset, 0 16px 44px rgba(15, 37, 55, .18);
+  border-radius: 28px;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, .82), rgba(255, 255, 255, .58)) padding-box,
+    linear-gradient(160deg, rgba(255, 255, 255, .95), rgba(15, 37, 55, .14)) border-box;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 18px 48px rgba(15, 37, 55, .22);
 }
-.nav-item { min-height: 52px; border-radius: 20px; transition: background .18s var(--ease-spring), color .18s; }
-.nav-item:active { background: rgba(15, 37, 55, .06); }
-.nav-item.active { background: rgba(232, 111, 44, .13); color: var(--navy); }
+.nav-item {
+  min-height: 52px;
+  border-radius: 22px;
+  transition: background .2s var(--ease-spring), color .2s, transform .18s var(--ease-press);
+}
+.nav-item:active { transform: scale(.92); }
+.nav-item.active { background: rgba(232, 111, 44, .14); color: var(--navy); }
 .nav-item.active svg { color: var(--amber); }
 
-/* ---------- cards and tiles ---------- */
-.card { border-radius: 22px; }
+.side-link { border-radius: 14px; transition: background .18s, transform .18s var(--ease-press); }
+.side-link:active, .side-head:active { transform: scale(.97); }
+.side-link:hover, .side-head:hover, .menu-item:hover { background: rgba(255, 255, 255, .55); }
+.side-link.active {
+  background: linear-gradient(120deg, rgba(232, 111, 44, .16), rgba(255, 255, 255, .42));
+  color: var(--navy);
+  box-shadow: inset 0 0 0 1px rgba(232, 111, 44, .2), 0 4px 14px rgba(232, 111, 44, .1);
+}
+.side-sub .side-link.active { background: rgba(232, 111, 44, .12); box-shadow: none; }
+
+.icon-btn { transition: background .16s, transform .16s var(--ease-press); }
+.icon-btn:hover { background: rgba(255, 255, 255, .65); }
+.icon-btn:active { transform: scale(.88); }
+
+/* =====================================================================
+   4. Cards and tiles — translucent panes with depth
+   ===================================================================== */
+.card { border-radius: 24px; }
+.card.clickable,
+.dashboard-tile,
+.proj-card {
+  transition: transform .3s var(--ease-spring), box-shadow .3s var(--ease-spring), background .25s;
+}
 .card.clickable:hover,
 .dashboard-tile:hover {
-  background: linear-gradient(145deg, rgba(255, 255, 255, .86), rgba(255, 255, 255, .62));
-  border-color: rgba(232, 111, 44, .28);
+  background:
+    linear-gradient(150deg, rgba(var(--glass-tint), .9), rgba(var(--glass-tint), .64)) padding-box,
+    linear-gradient(150deg, rgba(255, 255, 255, 1), rgba(232, 111, 44, .34)) border-box;
   box-shadow: var(--glass-shadow-hover);
-  transform: translateY(-2px);
+  transform: translateY(-3px);
 }
 .card.clickable:active,
 .dashboard-tile:active,
-.proj-card:active {
-  transform: translateY(0) scale(.99);
-}
-.card.clickable,
+.proj-card:active { transform: translateY(0) scale(.985); }
+
 .dashboard-tile {
-  transition: transform .28s var(--ease-spring), box-shadow .28s var(--ease-spring), border-color .2s, background .2s;
-}
-.dashboard-tile {
-  border-radius: 24px;
-  background: linear-gradient(150deg, rgba(255, 255, 255, .8), rgba(255, 255, 255, .48) 60%, rgba(255, 255, 255, .38));
+  border-radius: 26px;
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, .84), rgba(255, 255, 255, .44) 62%, rgba(255, 255, 255, .34)) padding-box,
+    linear-gradient(155deg, rgba(255, 255, 255, .98), rgba(255, 255, 255, .3) 45%, rgba(15, 37, 55, .14)) border-box;
 }
 .dashboard-tile .ico { opacity: .9; }
-.tile-value { font-size: 2rem; letter-spacing: -.03em; }
-.empty-state { border-style: solid; }
-.install-card { border-radius: 22px; }
-.menu-groups { border-radius: 22px; }
-.quote-banner {
-  background: linear-gradient(135deg, rgba(15, 37, 55, .92), rgba(24, 54, 79, .82));
-  border: 1px solid rgba(255, 255, 255, .18);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .22) inset, 0 16px 40px rgba(15, 37, 55, .2);
-}
-.quote-banner .qtext, .quote-banner .qhi { color: #fff; }
-.quote-banner .qhi { opacity: .72; }
-.quote-banner .pf-photo { border-color: rgba(255, 255, 255, .45); }
-
-/* ---------- controls: tactile glass, pill actions ---------- */
-.btn {
-  background: rgba(255, 255, 255, .6);
-  border: 1px solid var(--glass-line);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .8) inset, 0 1px 2px rgba(15, 37, 55, .05);
-  transition: transform .16s var(--ease-spring), background .16s, box-shadow .16s;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-}
-.btn:hover { background: rgba(255, 255, 255, .88); border-color: rgba(15, 37, 55, .12); }
-.btn:active { transform: scale(.965); }
-.btn-primary {
-  background: linear-gradient(180deg, #efa274 0%, var(--amber) 42%, #df6522 100%);
-  border: 1px solid rgba(207, 91, 27, .45);
-  color: var(--navy);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .55) inset, 0 6px 18px rgba(232, 111, 44, .26);
-}
-.btn-primary:hover { background: linear-gradient(180deg, var(--amber) 0%, var(--amber-dark) 100%); color: #fff; border-color: transparent; }
-.tab { background: rgba(255, 255, 255, .52); border: 1px solid var(--glass-line); }
-.tab.on { background: var(--navy); border-color: var(--navy); box-shadow: 0 4px 14px rgba(15, 37, 55, .18); }
-.sub-link {
+.tile-value { font-size: 2rem; letter-spacing: -.035em; }
+.proj-card { text-align: left; }
+.empty-state { border-radius: 24px; }
+.install-card, .menu-groups { border-radius: 24px; }
+.menu-group > button { min-height: 58px; }
+.menu-group .pills a {
   background: rgba(255, 255, 255, .55);
   border: 1px solid var(--glass-line);
   box-shadow: 0 1px 0 rgba(255, 255, 255, .7) inset;
 }
-.sub-link.active {
-  background: linear-gradient(180deg, #1c3a52, #0F2537);
-  border-color: rgba(15, 37, 55, .8);
-  box-shadow: 0 4px 14px rgba(15, 37, 55, .2);
-}
-.icon-btn { transition: background .15s, transform .16s var(--ease-spring); }
-.icon-btn:active { transform: scale(.9); }
-.icon-btn:hover { background: rgba(255, 255, 255, .7); }
-.user-menu {
-  background: rgba(250, 251, 253, .86);
-  border: 1px solid var(--glass-edge);
-  border-radius: 20px;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .8) inset, 0 24px 70px rgba(15, 37, 55, .24);
-}
-.menu-item { border-radius: 13px; }
-.menu-item:hover { background: rgba(15, 37, 55, .06); }
+.menu-group .pills a:active { background: rgba(255, 255, 255, .85); transform: scale(.96); }
 
-/* inputs stay quiet but pick up a glass rim on focus */
+/* The daily line becomes a deep navy glass panel, like a widget */
+.quote-banner {
+  background:
+    linear-gradient(135deg, rgba(15, 37, 55, .94), rgba(27, 59, 85, .82)) padding-box,
+    linear-gradient(135deg, rgba(255, 255, 255, .38), rgba(255, 255, 255, .06)) border-box;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .24) inset, 0 20px 50px rgba(15, 37, 55, .24);
+}
+.quote-banner .qtext, .quote-banner .qhi { color: #fff; }
+.quote-banner .qhi { opacity: .7; }
+.quote-banner .pf-photo { border-color: rgba(255, 255, 255, .45); }
+
+/* =====================================================================
+   5. Controls — glass pills, amber primary with a liquid sheen
+   ===================================================================== */
+.btn {
+  background: rgba(255, 255, 255, .58);
+  border: 1px solid var(--glass-line);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .85) inset, 0 1px 2px rgba(15, 37, 55, .05);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  transition: transform .16s var(--ease-press), background .18s, box-shadow .18s;
+}
+.btn:hover { background: rgba(255, 255, 255, .9); border-color: rgba(15, 37, 55, .14); box-shadow: 0 1px 0 #fff inset, 0 6px 16px rgba(15, 37, 55, .08); }
+.btn:active { transform: scale(.95); }
+.btn-primary {
+  background: linear-gradient(180deg, #f3aa7d 0%, var(--amber) 44%, #de611d 100%);
+  border: 1px solid rgba(207, 91, 27, .45);
+  color: var(--navy);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 8px 22px rgba(232, 111, 44, .3);
+}
+.btn-primary:hover { background: linear-gradient(180deg, var(--amber) 0%, var(--amber-dark) 100%); color: #fff; border-color: transparent; box-shadow: 0 1px 0 rgba(255, 255, 255, .35) inset, 0 10px 26px rgba(232, 111, 44, .36); }
+.tab { background: rgba(255, 255, 255, .5); border: 1px solid var(--glass-line); transition: transform .16s var(--ease-press), background .18s; }
+.tab:active { transform: scale(.95); }
+.tab.on { background: var(--navy); border-color: var(--navy); box-shadow: 0 6px 16px rgba(15, 37, 55, .2); }
+.sub-link { background: rgba(255, 255, 255, .5); border: 1px solid var(--glass-line); box-shadow: 0 1px 0 rgba(255, 255, 255, .7) inset; }
+.sub-link.active {
+  background: linear-gradient(180deg, #1d3d56, #0F2537);
+  border-color: rgba(15, 37, 55, .85);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .2) inset, 0 6px 16px rgba(15, 37, 55, .22);
+}
+.user-menu {
+  background: rgba(250, 252, 255, .86);
+  border-radius: 22px;
+  box-shadow: 0 1px 0 #fff inset, 0 26px 74px rgba(15, 37, 55, .26);
+}
+.menu-item { border-radius: 14px; }
+
+/* =====================================================================
+   6. Inputs — quiet glass wells
+   ===================================================================== */
 .field input, .field select, .field textarea, .modal select, .modal textarea,
 .modal input[type=text], .modal input[type=date], .modal input[type=email], .modal input[type=tel],
 .modal input[type=number], .modal input[type=url], .modal input[type=datetime-local],
@@ -180,129 +224,142 @@ select[data-cs], .brandbar select {
   background: rgba(255, 255, 255, .5);
   border: 1px solid var(--glass-line);
   box-shadow: 0 1px 0 rgba(255, 255, 255, .8) inset;
+  transition: box-shadow .18s, background .18s;
 }
 .field input:focus, .field select:focus, .field textarea:focus,
 .modal input:focus, .modal select:focus, .modal textarea:focus {
-  background: rgba(255, 255, 255, .94);
+  background: rgba(255, 255, 255, .95);
   border-color: rgba(232, 111, 44, .45);
   box-shadow: inset 0 0 0 2px var(--amber);
 }
-.chip { border: 1px solid rgba(15, 37, 55, .06); }
 
-/* ---------- sheets and dialogs: the deepest material ---------- */
+/* =====================================================================
+   7. Sheets and dialogs — deepest material, spring arrival
+   ===================================================================== */
 .modal-overlay {
-  background: rgba(15, 37, 55, .3);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  backdrop-filter: blur(14px) saturate(140%);
+  background: rgba(15, 37, 55, .32);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
 }
 .modal {
-  background: linear-gradient(160deg, rgba(255, 255, 255, .92), rgba(255, 255, 255, .82));
-  border: 1px solid var(--glass-edge);
-  border-radius: 28px 28px 0 0;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 -10px 60px rgba(15, 37, 55, .22);
-  animation: glass-sheet .42s var(--ease-spring);
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, .94), rgba(255, 255, 255, .82)) padding-box,
+    linear-gradient(160deg, rgba(255, 255, 255, .98), rgba(15, 37, 55, .16)) border-box;
+  border-radius: 30px 30px 0 0;
+  box-shadow: 0 1px 0 #fff inset, 0 -12px 70px rgba(15, 37, 55, .24);
+  animation: glass-sheet .46s var(--ease-spring);
 }
 @keyframes glass-sheet {
-  from { transform: translateY(40px) scale(.98); opacity: .5; }
-  to { transform: none; opacity: 1; }
+  from { transform: translateY(48px) scale(.985); opacity: .45; }
+  to   { transform: none; opacity: 1; }
 }
 @media (min-width: 700px) {
-  .modal { border-radius: 28px; animation: glass-dialog .38s var(--ease-spring); box-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 30px 90px rgba(15, 37, 55, .28); }
+  .modal {
+    border-radius: 30px;
+    animation: glass-dialog .4s var(--ease-spring);
+    box-shadow: 0 1px 0 #fff inset, 0 34px 100px rgba(15, 37, 55, .3);
+  }
 }
 @keyframes glass-dialog {
-  from { transform: translateY(14px) scale(.96); opacity: .3; }
-  to { transform: none; opacity: 1; }
+  from { transform: translateY(16px) scale(.95); opacity: .25; }
+  to   { transform: none; opacity: 1; }
 }
 
-/* ---------- toast: a dark glass capsule ---------- */
+/* =====================================================================
+   8. Toast — dark glass capsule
+   ===================================================================== */
 .toast {
   background: rgba(15, 37, 55, .82);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, .18);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, .2);
   border-radius: 980px;
-  box-shadow: 0 12px 36px rgba(15, 37, 55, .3);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .18) inset, 0 14px 40px rgba(15, 37, 55, .34);
   padding: 13px 22px;
 }
 
-/* ---------- sign-in / public pages ---------- */
+/* =====================================================================
+   9. Sign-in and public pages — a luminous glass panel
+   ===================================================================== */
 .auth-bg {
   background:
-    radial-gradient(46rem 30rem at 85% -10%, rgba(232, 111, 44, .2), transparent 62%),
-    radial-gradient(44rem 32rem at -8% 0%, rgba(15, 37, 55, .22), transparent 64%),
-    linear-gradient(165deg, #f2f5f9, #eef1f6 55%, #f6efe9);
+    radial-gradient(46rem 30rem at 86% -8%, rgba(232, 111, 44, .26), transparent 62%),
+    radial-gradient(44rem 32rem at -8% 0%, rgba(15, 37, 55, .26), transparent 64%),
+    linear-gradient(165deg, #f1f5fa, #edf0f6 55%, #f7efe8);
 }
 .login-card {
   margin-top: 6vh;
-  padding: 32px 28px;
-  border-radius: 30px;
-  background: linear-gradient(155deg, rgba(255, 255, 255, .78), rgba(255, 255, 255, .56));
-  border: 1px solid rgba(255, 255, 255, .75);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 30px 80px rgba(15, 37, 55, .18);
+  padding: 34px 30px;
+  border-radius: 32px;
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, .82), rgba(255, 255, 255, .58)) padding-box,
+    linear-gradient(155deg, rgba(255, 255, 255, .98), rgba(255, 255, 255, .3) 45%, rgba(15, 37, 55, .16)) border-box;
+  box-shadow: 0 1px 0 #fff inset, 0 34px 90px rgba(15, 37, 55, .2);
 }
 
-/* ---------- type and gentle entrance ---------- */
-h1 { letter-spacing: -.03em; }
-h2 { letter-spacing: -.018em; }
-.card { animation: glass-rise .5s var(--ease-spring) both; }
+/* =====================================================================
+   10. Type and entrance motion
+   ===================================================================== */
+h1 { letter-spacing: -.032em; }
+h2 { letter-spacing: -.02em; }
+.card { animation: glass-rise .55s var(--ease-spring) both; }
 @keyframes glass-rise {
-  from { opacity: 0; transform: translateY(10px) scale(.992); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translateY(12px) scale(.985); }
+  to   { opacity: 1; transform: none; }
 }
 
-/* ---------- fallbacks and accessibility ---------- */
-/* no backdrop-filter: use a nearly solid surface instead */
+/* =====================================================================
+   11. Accessibility and fallbacks
+   ===================================================================== */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .card, .dashboard-tile, .stat, .empty-state, .install-card, .menu-groups, .modal,
-  .user-menu, .sidebar, .topbar, .bottom-nav, .sub-nav, #settings-list, #email-box, .login-card {
+  .topbar, .sidebar, .bottom-nav, .sub-nav, .card, .dashboard-tile, .stat, .empty-state,
+  .install-card, .menu-groups, .user-menu, .modal, .login-card, #settings-list, #email-box {
     background: rgba(255, 255, 255, .97);
   }
   .quote-banner { background: rgba(15, 37, 55, .96); }
 }
-/* a person who asks for less transparency gets a nearly solid surface */
 @media (prefers-reduced-transparency: reduce) {
-  .card, .dashboard-tile, .stat, .empty-state, .install-card, .menu-groups, .modal,
-  .user-menu, .sidebar, .topbar, .bottom-nav, .sub-nav, #settings-list, #email-box, .login-card,
-  .btn, .tab, .sub-link {
+  .topbar, .sidebar, .bottom-nav, .sub-nav, .card, .dashboard-tile, .stat, .empty-state,
+  .install-card, .menu-groups, .user-menu, .modal, .login-card, #settings-list, #email-box,
+  .btn, .tab, .sub-link, .modal-overlay {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .card, .dashboard-tile, .stat, .empty-state, .install-card, .menu-groups, .user-menu,
-  .sidebar, .topbar, .bottom-nav, .sub-nav, #settings-list, #email-box {
+  .topbar, .sidebar, .bottom-nav, .sub-nav, .card, .dashboard-tile, .stat, .empty-state,
+  .install-card, .menu-groups, .user-menu, #settings-list, #email-box {
     background: rgba(255, 255, 255, .97);
   }
 }
-/* a person who asks for more contrast gets clear edges */
 @media (prefers-contrast: more) {
   .card, .dashboard-tile, .stat, .empty-state, .install-card, .menu-groups, .modal,
-  .user-menu, .sidebar, .topbar, .bottom-nav, .sub-nav, #settings-list, #email-box, .login-card {
-    border-color: rgba(15, 37, 55, .35);
+  .user-menu, .sidebar, .topbar, .bottom-nav, .sub-nav, .login-card {
+    border-color: rgba(15, 37, 55, .4);
     box-shadow: 0 0 0 1px rgba(15, 37, 55, .12);
   }
-  :root { --muted: #3b4657; }
+  :root { --muted: #374357; }
 }
 @media (prefers-reduced-motion: reduce) {
+  body::before { animation: none; }
   .card { animation: none; }
   .card.clickable:hover, .dashboard-tile:hover { transform: none; }
-  .btn:active, .icon-btn:active, .card.clickable:active, .dashboard-tile:active { transform: none; }
+  .btn:active, .icon-btn:active, .nav-item:active, .tab:active, .menu-group .pills a:active,
+  .card.clickable:active, .dashboard-tile:active, .proj-card:active { transform: none; }
   .modal { animation: none; }
 }
 
-/* sunlight high-contrast mode wins over glass: solid white, black edges, no blur */
+/* Sunlight high-contrast mode always wins: solid white, black edges, no blur */
 body.hc::before { display: none; }
-body.hc .topbar, body.hc .bottom-nav, body.hc .sub-nav,
-body.hc .sidebar, body.hc .modal, body.hc .user-menu, body.hc .login-card,
-body.hc .quote-banner { -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.hc .topbar, body.hc .bottom-nav, body.hc .sub-nav, body.hc .sidebar, body.hc .modal,
+body.hc .user-menu, body.hc .login-card, body.hc .quote-banner, body.hc .card,
+body.hc .dashboard-tile, body.hc .stat, body.hc .empty-state, body.hc .install-card,
+body.hc .menu-groups, body.hc .btn, body.hc .tab, body.hc .sub-link, body.hc .modal-overlay {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 body.hc .sidebar, body.hc .modal, body.hc .user-menu, body.hc .login-card, body.hc .quote-banner {
   background: #fff !important;
   color: #000 !important;
 }
-body.hc .card, body.hc .dashboard-tile, body.hc .stat, body.hc .empty-state,
-body.hc .install-card, body.hc .menu-groups {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-body.hc .btn, body.hc .tab, body.hc .sub-link { -webkit-backdrop-filter: none; backdrop-filter: none; }
 body.hc .bottom-nav { border-radius: 0; }
 body.hc .quote-banner .qtext, body.hc .quote-banner .qhi { color: #000 !important; }
 

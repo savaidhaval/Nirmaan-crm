@@ -5,6 +5,7 @@
 // on many projects does not hit the bound-parameter cap.
 import { userCan as defaultUserCan } from './permissions.js';
 import { todayIST } from './gates.js';
+import { getSetting } from './settings.js';
 
 const GROUPS = {
   approvals: 'Approvals & compliance',
@@ -263,6 +264,34 @@ export async function buildWorkQueue(env, user, ids, onlyPid = 0, mine = 0, can 
     return String(a.title || '').localeCompare(String(b.title || ''));
   });
   return rows;
+}
+
+// Escalation owners (Phase 2F). One named person per group in Settings; the primary Owner is the
+// fallback, so a group is never left without someone to escalate to. Only the group and the threshold
+// are stored - the queue itself stays derived and read-only.
+export async function escalationMap(env) {
+  const owners = (await getSetting(env, 'wf.escalation_owners')) || {};
+  const raw = await getSetting(env, 'wf.escalate_after_days');
+  const after = Number.isFinite(Number(raw)) ? Math.max(0, Number(raw)) : 7;
+  const rows = await env.DB.prepare("SELECT id, name, role, is_primary_owner FROM users WHERE deleted_at IS NULL AND active = 1 ORDER BY name").all();
+  const byId = new Map(rows.results.map((u) => [Number(u.id), u]));
+  const fallback = rows.results.find((u) => Number(u.is_primary_owner) === 1) || rows.results.find((u) => u.role === 'owner') || null;
+  const byGroup = {};
+  for (const key of Object.keys(GROUPS)) {
+    const u = (owners && typeof owners === 'object' ? byId.get(Number(owners[key])) : null) || fallback;
+    if (u) byGroup[key] = { user_id: Number(u.id), name: u.name, role: u.role };
+  }
+  return { after_days: after, by_group: byGroup };
+}
+
+// Marks a group for escalation once its oldest item has waited at least the threshold.
+export function applyEscalations(groups, map) {
+  if (!map || !Array.isArray(groups)) return groups;
+  for (const g of groups) {
+    const e = map.by_group && map.by_group[g.key];
+    if (e && g.oldest_days != null && g.oldest_days >= map.after_days) g.escalation = e;
+  }
+  return groups;
 }
 
 // Role-aware groups for My Work: full count, oldest age, and the oldest five items in each group.

@@ -653,6 +653,7 @@ function renderShareLinks(main) {
 }
 
 const SETTING_LABELS = {
+  'wf.escalate_after_days': ['Escalate open work after this many days (default 7)', 'number'],
   'po.pm_approval_limit_paise': ['PM approval limit for purchase orders (₹)', 'money'],
   'pro.quote_min_paise': ['Purchase orders at or above this amount need quotes (₹, default 1,00,000)', 'money'],
   'pro.min_quotes': ['Quotes needed from different suppliers for a purchase order at or above that amount (default 3)', 'number'],
@@ -702,10 +703,17 @@ const SETTING_LABELS = {
   'files.brochure_max_mb': ['Biggest upload allowed (MB)', 'number'],
 };
 
+const ESC_GROUPS = [['approvals', 'Approvals & compliance'], ['site', 'Site & quality'], ['procurement', 'Procurement'], ['contractors', 'Contractors'], ['collections', 'Collections'], ['possession', 'Possession'], ['meetings', 'Society meetings']];
+
 function renderSettings(main) {
   main.innerHTML = '<h1>Settings</h1><div id="settings-list">Loading...</div>';
-  api('/api/settings').then((d) => {
+  Promise.all([api('/api/settings'), api('/api/users').catch(() => ({ data: { users: [] } }))]).then(([d, u]) => {
     const s = d.data.settings;
+    const owners = s['wf.escalation_owners'] && typeof s['wf.escalation_owners'] === 'object' ? s['wf.escalation_owners'] : {};
+    const active = (u.data.users || []).filter((x) => x.active);
+    const escHtml = `<h3 style="margin-top:24px">Escalation owners</h3><p class="muted">Who the Tasks page and the morning digest name when a group's oldest item passes the escalation days. Leave a group on Primary Owner to use the Owner.</p>`
+      + ESC_GROUPS.map(([k, label]) => `<div class="field"><label>${esc(label)}</label><select data-esc="${k}"><option value="">Primary Owner</option>${active.map((x) => `<option value="${x.id}"${Number(owners[k]) === Number(x.id) ? ' selected' : ''}>${esc(x.name)} (${esc(x.role)})</option>`).join('')}</select></div>`).join('')
+      + '<button class="btn" id="esc-save">Save escalation owners</button>';
     $('settings-list').innerHTML = Object.entries(SETTING_LABELS).map(([k, [label, kind]]) => {
       const v = s[k];
       const shown = kind === 'money' ? ((Number(v) || 0) / 100) : (v == null ? '' : v);
@@ -715,7 +723,7 @@ function renderSettings(main) {
         ? `<select data-key="${k}" data-kind="${kind}"><option value="off"${v !== 'on' ? ' selected' : ''}>Off</option><option value="on"${v === 'on' ? ' selected' : ''}>On</option></select>`
         : `<input data-key="${k}" data-kind="${kind}" inputmode="decimal" value="${esc(shown)}">`;
       return `<div class="field"><label>${esc(label)}</label>${input}</div>`;
-    }).join('') + '<button class="btn btn-primary" id="settings-save">Save settings</button>';
+    }).join('') + '<button class="btn btn-primary" id="settings-save">Save settings</button>' + escHtml;
     $('settings-save').onclick = async () => {
       for (const el of $('settings-list').querySelectorAll('[data-key]')) {
         let v = el.value;
@@ -724,6 +732,11 @@ function renderSettings(main) {
         if (!ok) return;
       }
       toast('Settings saved');
+    };
+    $('esc-save').onclick = async () => {
+      const value = {};
+      for (const el of $('settings-list').querySelectorAll('[data-esc]')) if (el.value) value[el.dataset.esc] = Number(el.value);
+      if (await act(api('/api/settings/wf.escalation_owners', { method: 'POST', body: { value } }), 'Escalation owners saved')) renderSettings(main);
     };
   }).catch((e) => { $('settings-list').innerHTML = `<div class="error">${esc(e.message)}</div>`; });
 }
