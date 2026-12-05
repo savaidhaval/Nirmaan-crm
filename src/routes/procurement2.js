@@ -1,5 +1,6 @@
 import { ccFloorBlock } from '../core/gates.js';
 import { indentBoqFlags } from './m3gaps.js';
+import { procurementChain } from '../core/handoffs.js';
 
 // routes/procurement2.js — WP-4 procurement addendum: indents, multi-line RFQ + per-line quotes,
 // GRN by PO line, bill part-payments (reversed, never deleted), and procurement reports.
@@ -208,6 +209,31 @@ export function registerProcurement2(router, h) {
     } catch (e) { return serverError(e, 'indent-get'); }
   }));
 
+  // The handoff chain for one indent: indent -> approval -> RFQ -> quotes -> chosen quote -> PO -> GRN -> bill -> payment.
+  // Read-only and derived from the records themselves; nothing is written.
+  router.get('/api/procurement/indents/:id/chain', async (req, env) => viewOrCreate(req, env, async (req, env) => {
+    try {
+      const { ind, err } = await loadIndent(env, req); if (err) return err;
+      const row = await env.DB.prepare(`SELECT i.id, i.indent_no, i.status AS indent_status, i.created_at,
+          (SELECT COUNT(*) FROM pro_indent_items x WHERE x.indent_id = i.id) AS item_count,
+          r.id AS rfq_id, r.status AS rfq_status,
+          (SELECT COUNT(*) FROM pro_quotes q WHERE q.rfq_id = r.id AND q.deleted_at IS NULL) AS quote_count,
+          (SELECT COUNT(*) FROM pro_quotes q WHERE q.rfq_id = r.id AND q.selected = 1 AND q.deleted_at IS NULL) AS selected_count,
+          p.id AS po_id, p.po_no, p.status AS po_status, p.total_paise,
+          (SELECT COUNT(*) FROM pro_grns g WHERE g.po_id = p.id AND g.deleted_at IS NULL) AS grn_count,
+          (SELECT COUNT(*) FROM pro_bills b WHERE b.po_id = p.id) AS bill_count,
+          (SELECT COUNT(*) FROM pro_bills b WHERE b.po_id = p.id AND b.status <> 'paid') AS unpaid_bills,
+          (SELECT COALESCE(SUM(b.amount_paise), 0) FROM pro_bills b WHERE b.po_id = p.id) AS billed_paise,
+          (SELECT COALESCE(SUM(x.amount_paise), 0) FROM pro_payments x JOIN pro_bills b ON b.id = x.bill_id WHERE b.po_id = p.id AND x.reversed_at IS NULL) AS paid_paise
+        FROM pro_indents i
+        LEFT JOIN pro_rfqs r ON r.id = COALESCE(i.rfq_id, (SELECT r2.id FROM pro_rfqs r2 WHERE r2.indent_id = i.id AND r2.deleted_at IS NULL ORDER BY r2.id DESC LIMIT 1))
+        LEFT JOIN pro_pos p ON p.rfq_id = r.id AND p.deleted_at IS NULL
+        WHERE i.id = ?
+        ORDER BY p.id DESC LIMIT 1`).bind(ind.id).first();
+      return json({ ok: true, data: procurementChain(row) });
+    } catch (e) { return serverError(e, 'indent-chain'); }
+  }));
+
   const decide = (decision) => (req, env) => withAuth(req, env, 'procurement', 'A', async (req, env) => {
     try {
       const { ind, err } = await loadIndent(env, req); if (err) return err;
@@ -319,6 +345,60 @@ export function registerProcurement2(router, h) {
         WHERE p.deleted_at IS NULL AND p.status IN ('approved', 'part_received') AND p.project_id IN (${ids.map(() => '?').join(',')}) ORDER BY p.id DESC LIMIT 50`).bind(...ids).all();
       return json({ ok: true, data: { pos: rows.results } });
     } catch (e) { return serverError(e, 'pos-to-receive'); }
+  }));
+
+  // ---------- vendor scorecard and expediting queue (Phase 2E) ----------
+  // Read-only. On-time = the first gate receipt on or before the PO's delivery date. Quote win rate is
+  // chosen quotes over quotes received. Payment days run from the bill's date to its last payment.
+  // NCRs are linked to contractors, not vendors, so they are not shown here (see docs/WORKFLOW_REVIEW.md).
+  router.get('/api/procurement/scorecard', async (req, env) => viewOrCreate(req, env, async (req, env) => {
+    try {
+      const ids = await visibleProjectIds(env, req.user);
+      const money = MONEY_ROLES.includes(req.user.role);
+      if (!ids.length) return json({ ok: true, data: { vendors: [], expediting: [], can_see_scorecard: money } });
+      const q = new URL(req.url).searchParams;
+      const picked = Number(q.get('project_id')) || 0;
+      const scope = picked && ids.includes(picked) ? [picked] : ids;
+      const scopeJson = JSON.stringify(scope);
+      const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+      const [vendors, exp] = await Promise.all([
+        money ? env.DB.prepare(`SELECT v.id, v.name, v.category,
+            (SELECT COUNT(*) FROM pro_quotes q JOIN pro_rfqs r ON r.id = q.rfq_id WHERE q.vendor_id = v.id AND q.deleted_at IS NULL AND r.project_id IN (SELECT value FROM json_each(?1))) AS quotes,
+            (SELECT COUNT(*) FROM pro_quotes q JOIN pro_rfqs r ON r.id = q.rfq_id WHERE q.vendor_id = v.id AND q.selected = 1 AND q.deleted_at IS NULL AND r.project_id IN (SELECT value FROM json_each(?1))) AS wins,
+            (SELECT COUNT(*) FROM pro_pos p WHERE p.vendor_id = v.id AND p.deleted_at IS NULL AND p.project_id IN (SELECT value FROM json_each(?1)) AND p.status IN ('approved', 'part_received', 'received', 'closed')) AS pos,
+            (SELECT COUNT(*) FROM pro_pos p WHERE p.vendor_id = v.id AND p.deleted_at IS NULL AND p.project_id IN (SELECT value FROM json_each(?1)) AND p.delivery_date IS NOT NULL AND p.status IN ('received', 'closed')) AS delivered,
+            (SELECT COUNT(*) FROM pro_pos p WHERE p.vendor_id = v.id AND p.deleted_at IS NULL AND p.project_id IN (SELECT value FROM json_each(?1)) AND p.delivery_date IS NOT NULL AND p.status IN ('received', 'closed')
+              AND EXISTS (SELECT 1 FROM pro_grns g WHERE g.po_id = p.id AND g.deleted_at IS NULL AND g.received_on <= p.delivery_date)) AS on_time,
+            (SELECT COUNT(*) FROM pro_bills b WHERE b.vendor_id = v.id AND b.project_id IN (SELECT value FROM json_each(?1)) AND b.status <> 'cancelled' AND b.hold_reason IS NOT NULL AND b.released_at IS NULL) AS bills_held,
+            (SELECT AVG(julianday(b.paid_on) - julianday(date(b.created_at))) FROM pro_bills b WHERE b.vendor_id = v.id AND b.project_id IN (SELECT value FROM json_each(?1)) AND b.status = 'paid' AND b.paid_on IS NOT NULL) AS avg_pay_days
+          FROM pro_vendors v WHERE v.deleted_at IS NULL ORDER BY v.name LIMIT 200`).bind(scopeJson).all() : { results: [] },
+        env.DB.prepare(`SELECT p.id, p.po_no, p.status, p.delivery_date, p.total_paise, v.name AS vendor_name,
+            (SELECT COUNT(*) FROM pro_grns g WHERE g.po_id = p.id AND g.deleted_at IS NULL) AS grn_count,
+            (SELECT MAX(g.received_on) FROM pro_grns g WHERE g.po_id = p.id AND g.deleted_at IS NULL) AS last_received,
+            (SELECT COUNT(*) FROM pro_po_items i WHERE i.po_id = p.id) AS line_count,
+            (SELECT COUNT(*) FROM pro_po_items i WHERE i.po_id = p.id
+              AND (SELECT COALESCE(SUM(gi.qty_received), 0) FROM pro_grn_items gi JOIN pro_grns g ON g.id = gi.grn_id WHERE gi.po_item_id = i.id AND g.deleted_at IS NULL) >= i.qty) AS lines_done,
+            (SELECT COUNT(*) FROM pro_po_items i WHERE i.po_id = p.id
+              AND (SELECT COALESCE(SUM(gi.qty_received), 0) FROM pro_grn_items gi JOIN pro_grns g ON g.id = gi.grn_id WHERE gi.po_item_id = i.id AND g.deleted_at IS NULL) > 0
+              AND (SELECT COALESCE(SUM(gi.qty_received), 0) FROM pro_grn_items gi JOIN pro_grns g ON g.id = gi.grn_id WHERE gi.po_item_id = i.id AND g.deleted_at IS NULL) < i.qty) AS lines_partial
+          FROM pro_pos p JOIN pro_vendors v ON v.id = p.vendor_id
+          WHERE p.deleted_at IS NULL AND p.project_id IN (SELECT value FROM json_each(?1)) AND p.status IN ('approved', 'part_received')
+            AND (p.status = 'part_received' OR (p.delivery_date IS NOT NULL AND p.delivery_date < ?2))
+          ORDER BY p.delivery_date IS NULL, p.delivery_date LIMIT 100`).bind(scopeJson, today).all(),
+      ]);
+      const pct = (n, d) => (d ? Math.round((Number(n) * 100) / Number(d)) : null);
+      const day = 86400000;
+      return json({ ok: true, data: {
+        today,
+        can_see_scorecard: money,
+        vendors: vendors.results.map((v) => ({ ...v, on_time_pct: pct(v.on_time, v.delivered), quote_win_pct: pct(v.wins, v.quotes), avg_pay_days: v.avg_pay_days == null ? null : Math.round(v.avg_pay_days) })),
+        expediting: exp.results.map((p) => {
+          const late = !!(p.delivery_date && p.delivery_date < today);
+          return { ...p, late, partly_received: p.status === 'part_received',
+            days_late: late ? Math.max(0, Math.round((Date.parse(today + 'T00:00:00Z') - Date.parse(p.delivery_date + 'T00:00:00Z')) / day)) : null };
+        }),
+      } });
+    } catch (e) { return serverError(e, 'procurement-scorecard'); }
   }));
 
   // ---------- GRN by PO line ----------

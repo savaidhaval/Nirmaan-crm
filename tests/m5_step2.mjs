@@ -53,6 +53,8 @@ await o.call('POST', `/api/site/milestones/${ms.id}/done`, { actual_date: iso(-1
 sql(`UPDATE sal_bookings SET agreement_date = '${iso(-30)}', afs_reg_no = 'BDR-2/${run}' WHERE id = ${bk}`);
 sql(`INSERT INTO apr_items (project_id, name, gate_key, status, wing) VALUES (${pid}, 'Occupancy Certificate', 'oc', 'approved', 'A')`);
 ok('the handover is opened', (await pm.call('POST', `/api/sales/bookings/${bk}/handover`, {})).status === 200);
+const hc0 = (await o.call('GET', `/api/sales/bookings/${bk}/handover-chain`)).data;
+ok('possession chain starts at the no-dues check', hc0 && hc0.done === 0 && hc0.next === 'no_dues' && hc0.steps.length === 6, JSON.stringify(hc0));
 sql(`DELETE FROM settings WHERE key = 'sales.nodues_strict'`);
 const nd0 = (await o.call('GET', `/api/sales/bookings/${bk}/no-dues`)).data;
 ok('with nothing set, the lock is ON by default', nd0.strict === true);
@@ -132,6 +134,10 @@ ok('an expired link says so', (await anon.call('GET', hv(tokOf(lx.url)))).data.s
 // ---------- possession, then fit-out ----------
 const done = await pm.call('POST', `/api/sales/bookings/${bk}/handover/complete`, {});
 ok('all six green: possession is released', done.status === 200, JSON.stringify(done));
+const hc1 = (await o.call('GET', `/api/sales/bookings/${bk}/handover-chain`)).data;
+ok('possession chain: no-dues, notice and keys are done', ['no_dues', 'notice', 'possession'].every((k) => hc1.steps.find((s) => s.key === k).done) && hc1.next === 'certificate', JSON.stringify(hc1));
+const pcr = await acc.call('GET', `/api/print/possession/${bk}`);
+ok('the possession certificate prints after keys are handed over', pcr.status === 200 && /^PC-/.test(pcr.data.pc_no || ''), JSON.stringify(pcr));
 ok('the NOC is refused until the buyer signs the baseline', (await pm.call('POST', `/api/sales/bookings/${bk}/fitout-noc`, {})).code === 'no_baseline');
 const ho = (await o.call('GET', `/api/sales/bookings/${bk}/fitout`)).data.handover;
 ok('a baseline link needs photographs first', (await pm.call('POST', `/api/sales/bookings/${bk}/hv-link`, { kind: 'baseline' })).status === 409);
@@ -149,6 +155,8 @@ ok('the buyer signs the baseline', sb2.status === 200 && (await o.call('GET', `/
 ok('Accounts cannot issue the NOC', (await acc.call('POST', `/api/sales/bookings/${bk}/fitout-noc`, {})).status === 403);
 const noc = await pm.call('POST', `/api/sales/bookings/${bk}/fitout-noc`, { valid_till: iso(120), note: 'Working hours 9 to 6' });
 ok('the PM issues the NOC (deposit received, baseline signed)', noc.status === 200 && /^NOC-M5B/.test(noc.data.noc_no), JSON.stringify(noc));
+const hc2 = (await o.call('GET', `/api/sales/bookings/${bk}/handover-chain`)).data;
+ok('possession chain: the fit-out NOC is done, society is next', hc2.steps.find((s) => s.key === 'fitout').done && hc2.next === 'society', JSON.stringify(hc2));
 ok('only one NOC per flat', (await pm.call('POST', `/api/sales/bookings/${bk}/fitout-noc`, {})).status === 409);
 const np = (await acc.call('GET', `/api/print/fitoutnoc/${bk}`)).data;
 ok('the NOC prints with the deposit held', np.noc_no === noc.data.noc_no && np.deposit_paise === 500000 && np.draft === false);
@@ -221,6 +229,8 @@ ok('then registration', (await sv(pm, { stage: 'registered', registration_no: 'M
 ok('then the conveyance', (await sv(pm, { conveyance_on: iso(-1), conveyance_ref: 'BDR-9/2026/7788' })).status === 200);
 const so = (await o.call('GET', `/api/chs/society?project_id=${pid}`)).data.society;
 ok('the record keeps everything', so.stage === 'registered' && so.share_cert_count === 36 && so.conveyance_ref === 'BDR-9/2026/7788' && so.society_name === 'Sai Heights CHS');
+const hc3 = (await o.call('GET', `/api/sales/bookings/${bk}/handover-chain`)).data;
+ok('possession chain: society done, revoked NOC shown as such', hc3.steps.find((s) => s.key === 'society').done && !hc3.steps.find((s) => s.key === 'fitout').done && /revoked/i.test(hc3.steps.find((s) => s.key === 'fitout').detail), JSON.stringify(hc3));
 const cm = (b) => pm.call('POST', '/api/chs/committee', { project_id: pid, ...b });
 ok('the committee needs a role and a name', (await cm({ role: 'king', name: 'Mr X' })).status === 400 && (await cm({ role: 'chairman', name: 'A' })).status === 400);
 const c1 = await cm({ role: 'chairman', name: 'Mr Kulkarni', phone: '9820011223', since: iso(-9) });

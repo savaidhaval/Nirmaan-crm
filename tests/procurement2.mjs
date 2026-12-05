@@ -6,6 +6,7 @@ class C { constructor() { this.cookie = ''; }
   async call(m, p, b, raw) { const h = { 'X-NirmaanCRM': '1' }; if (this.cookie) h.cookie = this.cookie; let body = b; if (b) { h['Content-Type'] = 'application/json'; body = JSON.stringify(b); }
     const r = await fetch(BASE + p, { method: m, headers: h, body, redirect: 'manual' }); const sc = r.headers.get('set-cookie'); if (sc) this.cookie = sc.split(';')[0]; if (raw) return r; let d = null; try { d = await r.json(); } catch (e) { /* */ } return { status: r.status, data: d && d.data, err: d && d.error, code: d && d.code }; } }
 const run = Date.now().toString(36); const digits = String(Date.now()).slice(-8);
+const iso = (d) => new Date(Date.now() + 19800000 + d * 86400000).toISOString().slice(0, 10);
 const o = new C(); await o.call('POST', '/api/auth/login', { email: process.env.OWNER_EMAIL, password: process.env.OWNER_PASSWORD });
 await o.call('POST', '/api/settings/pro.quote_min_paise', { value: 10000000 });   // Rs 1,00,000: this suite checks quote control
 await o.call('POST', '/api/settings/pro.min_quotes', { value: 3 });
@@ -85,6 +86,17 @@ ok('the PO keeps the reason and shows no quotes', /mix design/.test(noRow.quote_
 const exAudit = (await o.call('GET', `/api/audit?entity=pro_pos&entity_id=${bigNo.data.id}`)).data.audit;
 ok('the single-source reason is in the audit log', exAudit.some((a) => /single-source/.test(a.summary) && /mix design/.test(a.summary)));
 
+// ---------- handoff chain (Phase 2D) ----------
+const ch1 = (await pur.call('GET', `/api/procurement/indents/${i1.data.id}/chain`)).data;
+ok('handoff chain: indent, approval, RFQ and quotes are done', ['indent', 'approval', 'rfq', 'quotes'].every((k) => ch1.steps.find((s) => s.key === k).done) && ch1.next === 'selected', JSON.stringify(ch1));
+ok('site can read the handoff chain', (await site.call('GET', `/api/procurement/indents/${i1.data.id}/chain`)).status === 200);
+await pur.call('POST', `/api/procurement/quotes/${q1.data.id}/select`, {});
+const chPo = await pur.call('POST', '/api/procurement/pos', { project_id: pid, vendor_id: v1, rfq_id: rfqId, gst_bp: 0, items: [{ description: 'Cement', qty: 100, unit: 'bags', rate_paise: 40000 }, { description: 'Sand', qty: 5, unit: 'brass', rate_paise: 500000 }] });
+await pur.call('POST', `/api/procurement/pos/${chPo.data.id}/submit`, {});
+await o.call('POST', `/api/procurement/pos/${chPo.data.id}/approve`, {});
+const ch2 = (await pur.call('GET', `/api/procurement/indents/${i1.data.id}/chain`)).data;
+ok('handoff chain: chosen quote and approved PO are done, material is next', ch2.steps.find((s) => s.key === 'selected').done && ch2.steps.find((s) => s.key === 'po').done && ch2.next === 'grn', JSON.stringify(ch2));
+
 // ---------- GRN by line ----------
 const po = await pur.call('POST', '/api/procurement/pos', { project_id: pid, vendor_id: v1, gst_bp: 1800, items: [{ description: 'Cement', qty: 100, unit: 'bags', rate_paise: 40000 }, { description: 'Sand', qty: 5, unit: 'brass', rate_paise: 500000 }] });
 const sub = await pur.call('POST', `/api/procurement/pos/${po.data.id}/submit`, {}); const apr = await o.call('POST', `/api/procurement/pos/${po.data.id}/approve`, {});
@@ -95,12 +107,22 @@ const [pc, ps] = pl.items;
 const gu = 'grn-' + run;
 const g1 = await site.call('POST', `/api/procurement/pos/${po.data.id}/grn-lines`, { challan_no: 'CH' + Math.random().toString(36).slice(2, 10), photo_doc_id: await gatePhoto(pid), client_uuid: gu, lines: [{ po_item_id: pc.id, qty_received: 90 }] });
 ok('90 of 100 bags received: PO part_received', g1.status === 200 && g1.data.po_status === 'part_received', JSON.stringify(g1));
+const sc1 = (await pur.call('GET', `/api/procurement/scorecard?project_id=${pid}`)).data;
+const ex1 = sc1.expediting.find((p) => p.id === po.data.id);
+ok('expediting shows the partly received PO with 1 of 2 lines part received', ex1 && ex1.partly_received && ex1.line_count === 2 && ex1.lines_done === 0 && ex1.lines_partial === 1, JSON.stringify(ex1));
 const g1b = await site.call('POST', `/api/procurement/pos/${po.data.id}/grn-lines`, { challan_no: 'CH' + Math.random().toString(36).slice(2, 10), photo_doc_id: await gatePhoto(pid), client_uuid: gu, lines: [{ po_item_id: pc.id, qty_received: 90 }] });
 ok('offline retry does not duplicate', g1b.data.duplicate === true);
 ok('received total stays 90 after retry', (await site.call('GET', `/api/procurement/pos/${po.data.id}/lines`)).data.items.find((i) => i.id === pc.id).received === 90);
 ok('item from another PO refused', (await site.call('POST', `/api/procurement/pos/${po.data.id}/grn-lines`, { challan_no: 'CH' + Math.random().toString(36).slice(2, 10), photo_doc_id: await gatePhoto(pid), lines: [{ po_item_id: 99999999, qty_received: 1 }] })).status === 400);
 await site.call('POST', `/api/procurement/pos/${po.data.id}/grn-lines`, { challan_no: 'CH' + Math.random().toString(36).slice(2, 10), photo_doc_id: await gatePhoto(pid), lines: [{ po_item_id: pc.id, qty_received: 10 }, { po_item_id: ps.id, qty_received: 5 }] });
 ok('everything received: PO received', (await o.call('GET', '/api/procurement/pos')).data.pos.find((p) => p.id === po.data.id).status === 'received');
+const latePo = await pur.call('POST', '/api/procurement/pos', { project_id: pid, vendor_id: v1, gst_bp: 0, items: [{ description: 'Late cement', qty: 10, unit: 'bags', rate_paise: 40000 }] });
+await pur.call('PUT', `/api/procurement/pos/${latePo.data.id}/terms`, { delivery_date: iso(-3) });
+await pur.call('POST', `/api/procurement/pos/${latePo.data.id}/submit`, {});
+await o.call('POST', `/api/procurement/pos/${latePo.data.id}/approve`, {});
+const sc2 = (await pur.call('GET', `/api/procurement/scorecard?project_id=${pid}`)).data;
+const ex2 = sc2.expediting.find((p) => p.id === latePo.data.id);
+ok('a PO past its delivery date is in expediting', ex2 && ex2.late && ex2.days_late >= 3, JSON.stringify(ex2));
 const rep = (await o.call('GET', '/api/procurement/reports/po-vs-received')).data.rows.filter((r) => r.po_no === po.data.po_no);
 ok('PO vs received report is exact', rep.length === 2 && rep.every((r) => r.received === r.ordered));
 
@@ -125,6 +147,11 @@ ok('vendor ledger shows exact balance payable', sb.paid_paise === 400000 && sb.b
 ok('site cannot read the vendor ledger', (await site.call('GET', `/api/procurement/vendors/${v1}/statement`)).status === 403);
 const pay = await acc.call('POST', `/api/procurement/bills/${bid}/pay`, { payment_ref: 'FULL' });
 ok('legacy one-tap pay settles the balance as a payment row', pay.status === 200 && (await o.call('GET', '/api/procurement/bills')).data.bills.find((b) => b.id === bid).status === 'paid');
+const sc3 = (await pur.call('GET', `/api/procurement/scorecard?project_id=${pid}`)).data;
+const v1row = sc3.vendors.find((v) => v.id === v1);
+ok('vendor scorecard counts quotes and wins', v1row && v1row.quotes >= 1 && v1row.wins >= 1 && v1row.quote_win_pct === Math.round((v1row.wins * 100) / v1row.quotes), JSON.stringify(v1row));
+ok('vendor scorecard shows the payment days', v1row && v1row.avg_pay_days !== null, JSON.stringify(v1row));
+ok('site sees expediting but not the scorecard', (await site.call('GET', `/api/procurement/scorecard?project_id=${pid}`)).data.can_see_scorecard === false);
 const fin = (await o.call('GET', `/api/reports/project-financials?project_id=${pid}`)).data;
 ok('project financials count payments', JSON.stringify(fin).includes('1000000'), JSON.stringify(fin).slice(0, 300));
 ok('requests without the header are refused', (await fetch(BASE + '/api/procurement/indents', { method: 'POST', headers: { cookie: o.cookie, 'Content-Type': 'application/json' }, body: '{}' })).status === 403);
