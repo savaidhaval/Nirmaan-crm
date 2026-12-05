@@ -212,7 +212,7 @@ export function registerM4Letters(router, h) {
 
   router.delete('/api/sales/letter-templates/:id', async (req, env) => withAuth(req, env, 'sales', 'E', async (req, env) => {
     try {
-      if (!MANAGE.includes(req.user.role)) return bad('Not allowed.', 403);
+      if (req.user.role !== 'owner') return bad('Only the Owner can reset a letter template.', 403);
       const t = await env.DB.prepare('SELECT id, project_id, kind FROM sal_letter_templates WHERE id = ?').bind(Number(req.params.id)).first();
       if (!t || !(await visibleProjectIds(env, req.user)).includes(t.project_id)) return bad('Not found.', 404);
       await env.DB.prepare('DELETE FROM sal_letter_templates WHERE id = ?').bind(t.id).run();

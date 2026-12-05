@@ -91,7 +91,7 @@ async function renderLetterTemplates(main) {
       const row = (label, kind, stage) => {
         const t = find(kind, stage);
         return `<div class="card"><div class="row"><div><b>${esc(label)}</b><p class="muted">${t ? (t.doc_id ? 'Your Word template is used' : 'Your own text is used') + ' · changed ' + esc(dateIST(t.updated_at).substring(0, 10)) : (stage ? 'Uses the general demand letter' : 'Built-in wording')}</p></div></div>
-          <div class="row-btns"><button class="btn small btn-primary" data-ed="${kind}:${stage || 0}">${t ? 'Change' : 'Write your own'}</button>${t ? `<button class="btn small" data-rm="${t.id}">Back to ${stage ? 'the general letter' : 'the built-in wording'}</button>` : ''}</div></div>`;
+          <div class="row-btns"><button class="btn small btn-primary" data-ed="${kind}:${stage || 0}">${t ? 'Change' : 'Write your own'}</button>${t && currentUser.role === 'owner' ? `<button class="btn small" data-rm="${t.id}">Back to ${stage ? 'the general letter' : 'the built-in wording'}</button>` : ''}</div></div>`;
       };
       $('lt-out').innerHTML = `<h3>Demand letter (all stages)</h3>${row('General demand letter', 'demand', 0)}<h3>Demand letter for one stage</h3>${d.stages.map((s) => row(s.stage_name, 'demand', s.id)).join('') || '<p class="muted">No payment stages yet.</p>'}
         <h3>Allotment letter</h3>${row('Allotment letter', 'allotment', 0)}

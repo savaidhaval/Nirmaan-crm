@@ -19,7 +19,7 @@ export async function cubeSweep(env) {
   await env.DB.prepare(`INSERT INTO notifications (user_id, title, body, link, created_at)
     SELECT u.id, 'Cube test due: ' || p.name, COUNT(*) || ' cube test(s) are due or overdue. Enter the lab results.', 'quality', datetime('now')
     FROM qa_cubes c JOIN projects p ON p.id = c.project_id AND p.deleted_at IS NULL JOIN users u ON u.role IN ('pm', 'owner') AND u.active = 1 AND u.deleted_at IS NULL
-    WHERE c.status = 'pending' AND c.due_date <= date('now', '+5 hours', '+30 minutes')
+    WHERE c.deleted_at IS NULL AND c.status = 'pending' AND c.due_date <= date('now', '+5 hours', '+30 minutes')
       AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.title = 'Cube test due: ' || p.name AND date(n.created_at) = date('now'))
     GROUP BY u.id, p.id`).run();
 }
@@ -37,7 +37,7 @@ export function registerQuality(router, h) {
   const fck = (grade) => { const m = String(grade || '').match(/M\s*(\d+)/i); return m ? Number(m[1]) : null; };
   const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
   async function loadPour(env, req) {
-    const p = await env.DB.prepare('SELECT * FROM qa_pours WHERE id = ?').bind(Number(req.params.id)).first();
+    const p = await env.DB.prepare('SELECT * FROM qa_pours WHERE id = ? AND deleted_at IS NULL').bind(Number(req.params.id)).first();
     return p && (await canSee(env, req, p.project_id)) ? p : null;
   }
 
@@ -54,8 +54,8 @@ export function registerQuality(router, h) {
       if (!(await canSee(env, req, pid))) return json({ ok: false, error: 'Pick a project.' }, 400);
       const [pours, cubes] = await env.DB.batch([
         env.DB.prepare(`SELECT p.*, u.name AS requested_by_name, a.name AS approved_by_name FROM qa_pours p LEFT JOIN users u ON u.id = p.requested_by LEFT JOIN users a ON a.id = p.approved_by
-          WHERE p.project_id = ? ORDER BY CASE p.status WHEN 'requested' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, COALESCE(p.poured_on, p.planned_date) DESC, p.id DESC LIMIT 100`).bind(pid),
-        env.DB.prepare('SELECT * FROM qa_cubes WHERE project_id = ? ORDER BY due_date LIMIT 400').bind(pid),
+          WHERE p.project_id = ? AND p.deleted_at IS NULL ORDER BY CASE p.status WHEN 'requested' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, COALESCE(p.poured_on, p.planned_date) DESC, p.id DESC LIMIT 100`).bind(pid),
+        env.DB.prepare('SELECT * FROM qa_cubes WHERE project_id = ? AND deleted_at IS NULL ORDER BY due_date LIMIT 400').bind(pid),
       ]);
       const by = {}; for (const c of cubes.results) (by[c.pour_id] = by[c.pour_id] || []).push(c);
       for (const p of pours.results) { p.cubes = by[p.id] || []; try { p.checklist = JSON.parse(p.checklist || '{}'); } catch (e) { p.checklist = {}; } }
@@ -171,7 +171,7 @@ export function registerQuality(router, h) {
   // ----- cube results: a fail raises an NCR by itself -----
   router.post('/api/qa/cubes/:id/result', async (req, env) => withAuth(req, env, 'site', 'E', async (req, env) => {
     try {
-      const c = await env.DB.prepare('SELECT c.*, p.wing, p.floor, p.element, p.grade, p.poured_on FROM qa_cubes c JOIN qa_pours p ON p.id = c.pour_id WHERE c.id = ?').bind(Number(req.params.id)).first();
+      const c = await env.DB.prepare('SELECT c.*, p.wing, p.floor, p.element, p.grade, p.poured_on FROM qa_cubes c JOIN qa_pours p ON p.id = c.pour_id WHERE c.id = ? AND c.deleted_at IS NULL AND p.deleted_at IS NULL').bind(Number(req.params.id)).first();
       if (!c || !(await canSee(env, req, c.project_id))) return json({ ok: false, error: 'Cube test not found.' }, 404);
       if (c.status !== 'pending') return json({ ok: false, error: 'The result is already entered.' }, 409);
       const b = await req.json().catch(() => ({}));
@@ -203,7 +203,7 @@ export function registerQuality(router, h) {
       const q = new URL(req.url).searchParams; const pid = Number(q.get('project_id'));
       if (!(await canSee(env, req, pid))) return json({ ok: false, error: 'Pick a project.' }, 400);
       const rows = (await env.DB.prepare(`SELECT n.*, u.name AS assigned_name, c.name AS created_by_name, x.name AS closed_by_name FROM qa_ncrs n LEFT JOIN users u ON u.id = n.assigned_to LEFT JOIN users c ON c.id = n.created_by LEFT JOIN users x ON x.id = n.closed_by
-        WHERE n.project_id = ? AND (? = '' OR n.status = ?) ORDER BY n.status = 'closed', n.id DESC LIMIT 200`).bind(pid, q.get('status') || '', q.get('status') || '').all()).results;
+        WHERE n.project_id = ? AND n.deleted_at IS NULL AND (? = '' OR n.status = ?) ORDER BY n.status = 'closed', n.id DESC LIMIT 200`).bind(pid, q.get('status') || '', q.get('status') || '').all()).results;
       return json({ ok: true, data: { ncrs: rows } });
     } catch (e) { return serverError(e, 'qa-ncrs'); }
   }));
@@ -232,7 +232,7 @@ export function registerQuality(router, h) {
 
   router.post('/api/qa/ncrs/:id/close', async (req, env) => withAuth(req, env, 'site', 'A', async (req, env) => {
     try {
-      const n = await env.DB.prepare('SELECT * FROM qa_ncrs WHERE id = ?').bind(Number(req.params.id)).first();
+      const n = await env.DB.prepare('SELECT * FROM qa_ncrs WHERE id = ? AND deleted_at IS NULL').bind(Number(req.params.id)).first();
       if (!n || !(await canSee(env, req, n.project_id))) return json({ ok: false, error: 'NCR not found.' }, 404);
       const b = await req.json().catch(() => ({}));
       const corr = String(b.correction || '').trim().slice(0, 1000);

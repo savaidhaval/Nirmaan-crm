@@ -23,7 +23,7 @@ export async function bdSweep(env) {
   await env.DB.prepare(`INSERT INTO notifications (user_id, title, body, link, created_at)
     SELECT o.owner_user_id, 'Follow up: ' || o.name, 'A follow-up was due on ' || o.next_followup || '. Call or meet, then record it in Business Development.', 'bd', datetime('now')
     FROM bd_opportunities o JOIN users u ON u.id = o.owner_user_id AND u.active = 1 AND u.deleted_at IS NULL
-    WHERE o.status = 'open' AND o.next_followup IS NOT NULL AND o.next_followup <= date('now', '+5 hours', '+30 minutes')
+    WHERE o.deleted_at IS NULL AND o.status = 'open' AND o.next_followup IS NOT NULL AND o.next_followup <= date('now', '+5 hours', '+30 minutes')
       AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = o.owner_user_id AND n.title = 'Follow up: ' || o.name AND date(n.created_at) = date('now'))
     LIMIT 200`).run();
 }
@@ -33,7 +33,7 @@ export function registerBd(router, h) {
   const audit = (env, user, action, id, summary) => env.DB.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(user.user_id, action, 'bd_opportunities', id || 0, String(summary).slice(0, 300), nowStr());
   const bad = (m, s = 400, code) => json({ ok: false, error: m, ...(code ? { code } : {}) }, s);
   async function steps79a(env) { const l = String((await getSetting(env, 'bd.steps_79a')) || '').split(/\n|;/).map((x) => x.trim()).filter(Boolean); return l.length ? l : DEFAULT_79A; }
-  async function load(env, id) { return env.DB.prepare('SELECT * FROM bd_opportunities WHERE id = ?').bind(Number(id)).first(); }
+  async function load(env, id) { return env.DB.prepare('SELECT * FROM bd_opportunities WHERE id = ? AND deleted_at IS NULL').bind(Number(id)).first(); }
   const userOk = async (env, uid) => !uid || !!(await env.DB.prepare('SELECT 1 AS x FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(uid).first());
   const docOk = async (env, id) => !id || !!(await env.DB.prepare('SELECT 1 AS x FROM documents WHERE id = ? AND deleted_at IS NULL').bind(id).first());
   const phone = (p) => { const d = String(p || '').replace(/\D/g, '').slice(-10); return d.length === 10 ? '+91' + d : null; };
@@ -54,7 +54,7 @@ export function registerBd(router, h) {
           (SELECT MAX(version) FROM bd_studies s WHERE s.opportunity_id = o.id) AS study_version,
           (SELECT COUNT(*) FROM bd_steps s WHERE s.opportunity_id = o.id AND s.done_on IS NOT NULL) AS steps_done
         FROM bd_opportunities o LEFT JOIN users u ON u.id = o.owner_user_id LEFT JOIN projects p ON p.id = o.project_id
-        WHERE o.status = ? ORDER BY CASE o.stage WHEN 'da_registered' THEN 0 WHEN 'da_signed' THEN 1 WHEN 'process_79a' THEN 2 WHEN 'feasibility' THEN 3 WHEN 'follow_up' THEN 4 ELSE 5 END, o.next_followup IS NULL, o.next_followup LIMIT 300`).bind(status).all()).results;
+        WHERE o.deleted_at IS NULL AND o.status = ? ORDER BY CASE o.stage WHEN 'da_registered' THEN 0 WHEN 'da_signed' THEN 1 WHEN 'process_79a' THEN 2 WHEN 'feasibility' THEN 3 WHEN 'follow_up' THEN 4 ELSE 5 END, o.next_followup IS NULL, o.next_followup LIMIT 300`).bind(status).all()).results;
       const today = todayIST();
       for (const r of rows) r.followup_late = !!(r.status === 'open' && r.next_followup && r.next_followup < today);
       return json({ ok: true, data: { opportunities: rows, steps_total: (await steps79a(env)).length } });

@@ -93,13 +93,13 @@ export async function buildWorkQueue(env, user, ids, onlyPid = 0, mine = 0, can 
       q.assigned_to AS user_id, u.name AS in_charge, q.source AS detail,
       q.created_at AS since, COUNT(*) OVER () AS kind_total
       FROM qa_ncrs q LEFT JOIN users u ON u.id = q.assigned_to
-      WHERE q.project_id ${projects} AND q.status = 'open'${m('q.assigned_to')}
+      WHERE q.deleted_at IS NULL AND q.project_id ${projects} AND q.status = 'open'${m('q.assigned_to')}
       ORDER BY since IS NULL, since, due IS NULL, due LIMIT 50`);
     if (!mine) add('cube', `SELECT 'cube' AS kind, c.id, c.project_id, 'Cube test · ' || c.age_days || '-day' AS title, c.status,
       c.due_date AS due, NULL AS user_id, NULL AS in_charge, 'Pour #' || c.pour_id AS detail,
       c.due_date AS since, COUNT(*) OVER () AS kind_total
       FROM qa_cubes c
-      WHERE c.project_id ${projects} AND c.status = 'pending'
+      WHERE c.deleted_at IS NULL AND c.project_id ${projects} AND c.status = 'pending'
       ORDER BY since IS NULL, since LIMIT 50`);
     add('dlp', `SELECT 'dlp' AS kind, t.id, t.project_id, t.title, t.status, t.sla_due_on AS due,
       t.created_by AS user_id, u.name AS in_charge, t.category AS detail,
@@ -158,7 +158,7 @@ export async function buildWorkQueue(env, user, ids, onlyPid = 0, mine = 0, can 
       NULL AS due, w.created_by AS user_id, u.name AS in_charge, w.scope AS detail,
       w.created_at AS since, COUNT(*) OVER () AS kind_total
       FROM con_work_orders w LEFT JOIN users u ON u.id = w.created_by
-      WHERE w.project_id ${projects} AND w.status = 'pending_approval'${m('w.created_by')}
+      WHERE w.deleted_at IS NULL AND w.project_id ${projects} AND w.status = 'pending_approval'${m('w.created_by')}
       ORDER BY since IS NULL, since LIMIT 50`);
     add('variation', `SELECT 'variation' AS kind, v.id, w.project_id, 'Variation · ' || v.description AS title, v.status,
       NULL AS due, v.created_by AS user_id, u.name AS in_charge, w.wo_no AS detail,

@@ -11,7 +11,7 @@ export async function feasibilitySweep(env, getSetting) {
   const days = Math.max(7, Math.round(Number(await getSetting(env, 'fea.review_days')) || 90));
   await env.DB.prepare(`INSERT INTO notifications (user_id, title, body, link, created_at)
     SELECT u.id, 'Feasibility review due: ' || p.name, 'The latest version (v' || x.v || ') is from ' || substr(x.last_at, 1, 10) || '. Add an updated version when the numbers have been reviewed.', 'feasibility', datetime('now')
-    FROM (SELECT project_id, MAX(version) AS v, MAX(created_at) AS last_at FROM fea_versions GROUP BY project_id) x
+    FROM (SELECT project_id, MAX(version) AS v, MAX(created_at) AS last_at FROM fea_versions WHERE deleted_at IS NULL GROUP BY project_id) x
     JOIN projects p ON p.id = x.project_id AND p.deleted_at IS NULL AND COALESCE(p.status, '') != 'archived'
     JOIN users u ON u.role IN ('owner', 'pm') AND u.active = 1 AND u.deleted_at IS NULL
     WHERE x.last_at < datetime('now', '-' || ?1 || ' days')
@@ -34,7 +34,7 @@ export function registerFeasibility(router, h) {
       const pid = Number(new URL(req.url).searchParams.get('project_id'));
       if (!(await projectOk(env, req, pid))) return json({ ok: false, error: 'Pick a project.' }, 400);
       const rows = (await env.DB.prepare(`SELECT v.*, u.name AS by_name, d.title AS file_title, d.mime AS file_mime, d.size_bytes AS file_size FROM fea_versions v LEFT JOIN users u ON u.id = v.created_by LEFT JOIN documents d ON d.id = v.document_id AND d.deleted_at IS NULL
-        WHERE v.project_id = ? ORDER BY v.version DESC`).bind(pid).all()).results;
+        WHERE v.project_id = ? AND v.deleted_at IS NULL ORDER BY v.version DESC`).bind(pid).all()).results;
       for (const r of rows) { r.is_latest = r.version === rows[0].version; r.margin_paise = r.est_cost_paise != null && r.est_revenue_paise != null ? r.est_revenue_paise - r.est_cost_paise : null; r.margin_pct = r.margin_paise != null && r.est_revenue_paise > 0 ? Math.round((r.margin_paise * 1000) / r.est_revenue_paise) / 10 : null; }
       return json({ ok: true, data: { versions: rows } });
     } catch (e) { return serverError(e, 'fea-list'); }
