@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Phase 2D (second slice) of the workflow review: the procurement and possession handoff chains.
+  - **Procurement:** opening a material request now shows the whole chain - request raised, approved, RFQ sent, quotes received, quote chosen, PO approved, material received, supplier bill, payment - with the desk that owns each step and a short detail (quote count, PO number, bills still open). It is read-only and worked out from the indent, RFQ, quote, PO, GRN, bill and payment rows themselves, so it cannot drift from the data. No migration and no new task row.
+  - **Possession:** the booking's Handover and possession section shows the same kind of chain - all six no-dues points green, possession notice issued, keys handed over, possession certificate printed, fit-out NOC issued, society registered - each with its owning desk and state (including a revoked NOC). Read-only and derived from the existing no-dues, handover, NOC and society records.
+  - The two new read-only routes are `GET /api/procurement/indents/:id/chain` and `GET /api/sales/bookings/:id/handover-chain`. The possession chain uses 19 statements at its busiest (well under the free plan's 50); the procurement chain 6. No change to money, approvals or the five existing crons. Service-worker cache v45.
+  - Tests: 3 checks in `tests/procurement2.mjs` (steps done, site can read it, chosen quote and approved PO advance the chain) and 5 in `tests/m5_step2.mjs` (start, no-dues/notice/keys, certificate print, NOC, revoked NOC plus society).
 - Phase 2D (first slice) of the workflow review: the booking file checklist.
   - A booking now shows a **Booking file** section with nine items: KYC, signed cost sheet, token receipt, booking form, AFS draft, AFS registered + Index-II, home loan (optional), parking, and possession documents. Each item names the desk that owns it, and the bar counts the eight required items.
   - Anyone who can see the booking can read it; Sales, Accounts, the PM and the Owner can tick or reopen an item. Every change records the person and date and goes to the audit log as `checklist_done` / `checklist_reopen`.
