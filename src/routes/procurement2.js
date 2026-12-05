@@ -375,8 +375,12 @@ export function registerProcurement2(router, h) {
         env.DB.prepare(`SELECT p.id, p.po_no, p.status, p.delivery_date, p.total_paise, v.name AS vendor_name,
             (SELECT COUNT(*) FROM pro_grns g WHERE g.po_id = p.id AND g.deleted_at IS NULL) AS grn_count,
             (SELECT MAX(g.received_on) FROM pro_grns g WHERE g.po_id = p.id AND g.deleted_at IS NULL) AS last_received,
-            (SELECT COALESCE(SUM(i.qty), 0) FROM pro_po_items i WHERE i.po_id = p.id) AS ordered_qty,
-            (SELECT COALESCE(SUM(gi.qty_received), 0) FROM pro_grn_items gi JOIN pro_grns g ON g.id = gi.grn_id WHERE g.po_id = p.id AND g.deleted_at IS NULL) AS received_qty
+            (SELECT COUNT(*) FROM pro_po_items i WHERE i.po_id = p.id) AS line_count,
+            (SELECT COUNT(*) FROM pro_po_items i WHERE i.po_id = p.id
+              AND (SELECT COALESCE(SUM(gi.qty_received), 0) FROM pro_grn_items gi JOIN pro_grns g ON g.id = gi.grn_id WHERE gi.po_item_id = i.id AND g.deleted_at IS NULL) >= i.qty) AS lines_done,
+            (SELECT COUNT(*) FROM pro_po_items i WHERE i.po_id = p.id
+              AND (SELECT COALESCE(SUM(gi.qty_received), 0) FROM pro_grn_items gi JOIN pro_grns g ON g.id = gi.grn_id WHERE gi.po_item_id = i.id AND g.deleted_at IS NULL) > 0
+              AND (SELECT COALESCE(SUM(gi.qty_received), 0) FROM pro_grn_items gi JOIN pro_grns g ON g.id = gi.grn_id WHERE gi.po_item_id = i.id AND g.deleted_at IS NULL) < i.qty) AS lines_partial
           FROM pro_pos p JOIN pro_vendors v ON v.id = p.vendor_id
           WHERE p.deleted_at IS NULL AND p.project_id IN (SELECT value FROM json_each(?1)) AND p.status IN ('approved', 'part_received')
             AND (p.status = 'part_received' OR (p.delivery_date IS NOT NULL AND p.delivery_date < ?2))

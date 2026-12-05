@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Phase 2E of the workflow review: the vendor scorecard and the expediting queue.
+  - The Procurement screen now shows an **Expediting** list: approved POs that are past their delivery date (with the days late) or partly received, with the vendor, how many lines are complete and how many are part received, and the last receipt. Site engineers see it too, since they chase the material.
+  - The money roles (Owner, PM, Accounts, Purchase) also see a **Vendor scorecard**: POs, on-time delivery (the first gate receipt on or before the PO's delivery date), quote win rate, bills held and average payment days. It is read-only and worked out from the existing PO, GRN, quote and bill rows, so it cannot drift.
+  - `GET /api/procurement/scorecard` uses two statements. No migration, no new cron, no change to money or approvals. Service-worker cache v46. NCRs are left out because quality links them to contractors, not vendors; that needs a schema change.
+  - Tests: 4 checks in `tests/procurement2.mjs` (partly received, past its delivery date, quote win rate and payment days, and a site user seeing the queue but not the scorecard).
 - Phase 2D (second slice) of the workflow review: the procurement and possession handoff chains.
   - **Procurement:** opening a material request now shows the whole chain - request raised, approved, RFQ sent, quotes received, quote chosen, PO approved, material received, supplier bill, payment - with the desk that owns each step and a short detail (quote count, PO number, bills still open). It is read-only and worked out from the indent, RFQ, quote, PO, GRN, bill and payment rows themselves, so it cannot drift from the data. No migration and no new task row.
   - **Possession:** the booking's Handover and possession section shows the same kind of chain - all six no-dues points green, possession notice issued, keys handed over, possession certificate printed, fit-out NOC issued, society registered - each with its owning desk and state (including a revoked NOC). Read-only and derived from the existing no-dues, handover, NOC and society records.
