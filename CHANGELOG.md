@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Architectural Limestone & Brushed Brass UI theme + copyright-free module imagery.
+  - Applied Mock Sample 2 (**Limestone & Brass**) via `public/limestone.css` (warm travertine `#FAF8F4` ground, charcoal granite `#1C1917` typography, sandstone `#E7E2D8` dividers, brushed brass `#9E6D1F` / `#B48232` CTAs and active accents across `index.html`, `login.html`, and `signup-review.html`).
+  - Added `public/pages46.js` and 10 custom copyright-free construction & architectural photographs under `public/img/modules/*.jpg`, rendering contextual module & submodule visual hero banners (with clickable submodule switcher chips) across all CRM modules plus thumbnails on Home & Projects cards. Service-worker cache v53.
+  - Tests: `tests/limestone_ui.mjs`.
 - Team self-signup, verification, Owner approval, and project selection (0060).
   - The Sign In screen now offers **New to the team? Sign up** (`public/pages44.js`, linked from `/login.html` too). Applicants enter their name, email, 10-digit mobile number (`+91`), requested role (non-owner), and password (10+ characters).
   - Both email and mobile are verified with 6-digit OTPs before the request is submitted (`POST /api/public/signup/start`, `/verify`, `/resend`). Email codes are sent via the configured mail provider (never stored in `email_log`); mobile numbers are validated as `+91` 10-digit numbers and verified via a test/manual OTP step until a paid SMS gateway is connected.
