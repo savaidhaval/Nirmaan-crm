@@ -1,5 +1,6 @@
 import { ccFloorBlock } from '../core/gates.js';
 import { indentBoqFlags } from './m3gaps.js';
+import { procurementChain } from '../core/handoffs.js';
 
 // routes/procurement2.js — WP-4 procurement addendum: indents, multi-line RFQ + per-line quotes,
 // GRN by PO line, bill part-payments (reversed, never deleted), and procurement reports.
@@ -206,6 +207,31 @@ export function registerProcurement2(router, h) {
       const items = await env.DB.prepare('SELECT * FROM pro_indent_items WHERE indent_id = ? ORDER BY id').bind(ind.id).all();
       return json({ ok: true, data: { indent: ind, items: items.results } });
     } catch (e) { return serverError(e, 'indent-get'); }
+  }));
+
+  // The handoff chain for one indent: indent -> approval -> RFQ -> quotes -> chosen quote -> PO -> GRN -> bill -> payment.
+  // Read-only and derived from the records themselves; nothing is written.
+  router.get('/api/procurement/indents/:id/chain', async (req, env) => viewOrCreate(req, env, async (req, env) => {
+    try {
+      const { ind, err } = await loadIndent(env, req); if (err) return err;
+      const row = await env.DB.prepare(`SELECT i.id, i.indent_no, i.status AS indent_status, i.created_at,
+          (SELECT COUNT(*) FROM pro_indent_items x WHERE x.indent_id = i.id) AS item_count,
+          r.id AS rfq_id, r.status AS rfq_status,
+          (SELECT COUNT(*) FROM pro_quotes q WHERE q.rfq_id = r.id AND q.deleted_at IS NULL) AS quote_count,
+          (SELECT COUNT(*) FROM pro_quotes q WHERE q.rfq_id = r.id AND q.selected = 1 AND q.deleted_at IS NULL) AS selected_count,
+          p.id AS po_id, p.po_no, p.status AS po_status, p.total_paise,
+          (SELECT COUNT(*) FROM pro_grns g WHERE g.po_id = p.id AND g.deleted_at IS NULL) AS grn_count,
+          (SELECT COUNT(*) FROM pro_bills b WHERE b.po_id = p.id) AS bill_count,
+          (SELECT COUNT(*) FROM pro_bills b WHERE b.po_id = p.id AND b.status <> 'paid') AS unpaid_bills,
+          (SELECT COALESCE(SUM(b.amount_paise), 0) FROM pro_bills b WHERE b.po_id = p.id) AS billed_paise,
+          (SELECT COALESCE(SUM(x.amount_paise), 0) FROM pro_payments x JOIN pro_bills b ON b.id = x.bill_id WHERE b.po_id = p.id AND x.reversed_at IS NULL) AS paid_paise
+        FROM pro_indents i
+        LEFT JOIN pro_rfqs r ON r.id = COALESCE(i.rfq_id, (SELECT r2.id FROM pro_rfqs r2 WHERE r2.indent_id = i.id AND r2.deleted_at IS NULL ORDER BY r2.id DESC LIMIT 1))
+        LEFT JOIN pro_pos p ON p.rfq_id = r.id AND p.deleted_at IS NULL
+        WHERE i.id = ?
+        ORDER BY p.id DESC LIMIT 1`).bind(ind.id).first();
+      return json({ ok: true, data: procurementChain(row) });
+    } catch (e) { return serverError(e, 'indent-chain'); }
   }));
 
   const decide = (decision) => (req, env) => withAuth(req, env, 'procurement', 'A', async (req, env) => {

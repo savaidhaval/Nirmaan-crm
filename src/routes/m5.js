@@ -3,6 +3,7 @@
 // the possession certificate / key receipt, the defect-liability helpdesk, and the society (CHS) handover vault.
 // Every rate, period and limit is a Setting (confirm with your CA / advocate); nothing legal is hard-coded.
 import { computeInterest } from './finance.js';
+import { possessionChain } from '../core/handoffs.js';
 
 const rupees = (p) => '₹' + (Number(p) / 100).toLocaleString('en-IN');
 const todayIST = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
@@ -105,6 +106,22 @@ export function registerM5(router, h) {
       const r = await noDuesPoints(env, getSetting, b);
       return json({ ok: true, data: { ...r, strict: (await getSetting(env, 'sales.nodues_strict')) !== 'off', customer: b.customer_name } });
     } catch (e) { return serverError(e, 'no-dues'); }
+  }));
+
+  // The possession handoff chain for one booking: no-dues -> notice -> keys -> certificate -> fit-out NOC -> society.
+  // Read-only and derived from the existing records; nothing is written.
+  router.get('/api/sales/bookings/:id/handover-chain', async (req, env) => withAuth(req, env, 'sales', 'V', async (req, env) => {
+    try {
+      if (![...MONEY, 'sales'].includes(req.user.role)) return bad('Not allowed.', 403);
+      const { b, err } = await bookingOf(env, req, req.params.id); if (err) return err;
+      const [nd, ho, fit, soc] = await Promise.all([
+        noDuesPoints(env, getSetting, b),
+        env.DB.prepare('SELECT * FROM sal_handover WHERE booking_id = ?').bind(b.id).first(),
+        env.DB.prepare('SELECT * FROM sal_fitout_noc WHERE booking_id = ?').bind(b.id).first(),
+        env.DB.prepare('SELECT * FROM chs_society WHERE project_id = ?').bind(b.project_id).first(),
+      ]);
+      return json({ ok: true, data: possessionChain({ points: nd.points, handover: ho, fitout: fit, society: soc }) });
+    } catch (e) { return serverError(e, 'handover-chain'); }
   }));
 
   router.post('/api/sales/bookings/:id/handover/docs', async (req, env) => withAuth(req, env, 'sales', 'E', async (req, env) => {

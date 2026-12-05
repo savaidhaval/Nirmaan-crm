@@ -109,3 +109,16 @@ function compressFile(file, maxWidth = 1600, quality = 0.85) {
     img.src = URL.createObjectURL(file);
   });
 }
+// A handoff chain (Phase 2D): indent -> ... -> payment, or no-dues -> ... -> society.
+// Derived on the server from the records themselves, so it always matches the data.
+function handoffChainHtml(chain, title) {
+  if (!chain || !Array.isArray(chain.steps) || !chain.steps.length) return '';
+  const pct = chain.total ? Math.round((chain.done * 100) / chain.total) : 0;
+  const rows = chain.steps.map((s) => `<div style="display:flex;gap:10px;align-items:flex-start;padding:5px 0">
+      <span style="flex:0 0 18px;text-align:center;font-weight:700;color:${s.done ? '#16a34a' : '#9ca3af'}">${s.done ? '&#10003;' : '&#9675;'}</span>
+      <span style="flex:1"><b style="${s.done ? '' : 'color:#6b7280'}">${esc(s.label)}</b><br><span class="muted" style="font-size:.82rem">${esc(s.owner)}${s.detail ? ' - ' + esc(s.detail) : ''}</span></span>
+    </div>`).join('');
+  return `<h3>${esc(title || 'Handoff')} <span class="muted" style="font-size:.85rem;font-weight:400">${chain.done} of ${chain.total} done</span></h3>
+    <div style="height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin:6px 0 10px"><div style="height:100%;width:${pct}%;background:${pct === 100 ? '#16a34a' : '#f59e0b'}"></div></div>
+    <div class="card" style="padding:4px 12px">${rows}</div>`;
+}

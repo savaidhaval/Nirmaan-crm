@@ -85,6 +85,17 @@ ok('the PO keeps the reason and shows no quotes', /mix design/.test(noRow.quote_
 const exAudit = (await o.call('GET', `/api/audit?entity=pro_pos&entity_id=${bigNo.data.id}`)).data.audit;
 ok('the single-source reason is in the audit log', exAudit.some((a) => /single-source/.test(a.summary) && /mix design/.test(a.summary)));
 
+// ---------- handoff chain (Phase 2D) ----------
+const ch1 = (await pur.call('GET', `/api/procurement/indents/${i1.data.id}/chain`)).data;
+ok('handoff chain: indent, approval, RFQ and quotes are done', ['indent', 'approval', 'rfq', 'quotes'].every((k) => ch1.steps.find((s) => s.key === k).done) && ch1.next === 'selected', JSON.stringify(ch1));
+ok('site can read the handoff chain', (await site.call('GET', `/api/procurement/indents/${i1.data.id}/chain`)).status === 200);
+await pur.call('POST', `/api/procurement/quotes/${q1.data.id}/select`, {});
+const chPo = await pur.call('POST', '/api/procurement/pos', { project_id: pid, vendor_id: v1, rfq_id: rfqId, gst_bp: 0, items: [{ description: 'Cement', qty: 100, unit: 'bags', rate_paise: 40000 }, { description: 'Sand', qty: 5, unit: 'brass', rate_paise: 500000 }] });
+await pur.call('POST', `/api/procurement/pos/${chPo.data.id}/submit`, {});
+await o.call('POST', `/api/procurement/pos/${chPo.data.id}/approve`, {});
+const ch2 = (await pur.call('GET', `/api/procurement/indents/${i1.data.id}/chain`)).data;
+ok('handoff chain: chosen quote and approved PO are done, material is next', ch2.steps.find((s) => s.key === 'selected').done && ch2.steps.find((s) => s.key === 'po').done && ch2.next === 'grn', JSON.stringify(ch2));
+
 // ---------- GRN by line ----------
 const po = await pur.call('POST', '/api/procurement/pos', { project_id: pid, vendor_id: v1, gst_bp: 1800, items: [{ description: 'Cement', qty: 100, unit: 'bags', rate_paise: 40000 }, { description: 'Sand', qty: 5, unit: 'brass', rate_paise: 500000 }] });
 const sub = await pur.call('POST', `/api/procurement/pos/${po.data.id}/submit`, {}); const apr = await o.call('POST', `/api/procurement/pos/${po.data.id}/approve`, {});

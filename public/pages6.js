@@ -48,9 +48,10 @@ function indentsHtml(list) {
 
 function wireIndents(el) {
   el.querySelectorAll('[data-ind-view]').forEach((b) => { b.onclick = async () => {
-    const d = (await api(`/api/procurement/indents/${b.dataset.indView}`)).data;
+    const [dRes, chRes] = await Promise.all([api(`/api/procurement/indents/${b.dataset.indView}`), api(`/api/procurement/indents/${b.dataset.indView}/chain`).catch(() => null)]);
+    const d = dRes.data;
     const ov = document.createElement('div'); ov.className = 'modal-overlay';
-    ov.innerHTML = `<div class="modal"><h2>${esc(d.indent.indent_no)}</h2>${d.indent.note ? `<p>${esc(d.indent.note)}</p>` : ''}${d.items.map((i) => `<p>${esc(i.description)} — <b>${esc(i.qty)} ${esc(i.unit || '')}</b></p>`).join('')}<div class="modal-actions"><button class="btn btn-primary" id="iv-close">Close</button></div></div>`;
+    ov.innerHTML = `<div class="modal"><h2>${esc(d.indent.indent_no)}</h2>${d.indent.note ? `<p>${esc(d.indent.note)}</p>` : ''}${d.items.map((i) => `<p>${esc(i.description)} - <b>${esc(i.qty)} ${esc(i.unit || '')}</b></p>`).join('')}${handoffChainHtml(chRes && chRes.data, 'Procurement handoff')}<div class="modal-actions"><button class="btn btn-primary" id="iv-close">Close</button></div></div>`;
     document.body.appendChild(ov); $('iv-close').onclick = () => ov.remove();
   }; });
   el.querySelectorAll('[data-ind-again]').forEach((b) => { b.onclick = async () => {

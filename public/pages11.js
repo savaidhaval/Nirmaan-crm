@@ -90,9 +90,9 @@ bookingDetail = async function (id) {
   const money = SALES_MONEY.includes(currentUser.role), sellers = ['owner', 'pm', 'accounts', 'sales'].includes(currentUser.role);
   let d; try { d = (await api('/api/sales/bookings/' + id)).data; } catch (e) { return; }
   const safe = (p, dflt) => p.catch(() => ({ data: dflt }));
-  const [rq, adj, parties, ho, fcRes] = await Promise.all([money ? safe(api(`/api/sales/receipt-requests?booking_id=${id}`), { requests: [] }) : { data: { requests: [] } }, money ? safe(api(`/api/sales/bookings/${id}/adjustments`), { adjustments: [] }) : { data: { adjustments: [] } },
+  const [rq, adj, parties, ho, fcRes, hcRes] = await Promise.all([money ? safe(api(`/api/sales/receipt-requests?booking_id=${id}`), { requests: [] }) : { data: { requests: [] } }, money ? safe(api(`/api/sales/bookings/${id}/adjustments`), { adjustments: [] }) : { data: { adjustments: [] } },
     safe(api(`/api/sales/bookings/${id}/parties`), { parties: [] }), safe(api(`/api/sales/bookings/${id}/handover`), { handover: null, items: [], loans: [], snags: [], can_open: false }),
-    safe(api(`/api/sales/bookings/${id}/file-checklist`), null)]);
+    safe(api(`/api/sales/bookings/${id}/file-checklist`), null), sellers ? safe(api(`/api/sales/bookings/${id}/handover-chain`), null) : { data: null }]);
   const box = document.createElement('div'); const H = ho.data;
   const fc = fcRes.data || { items: [], done: 0, total: 0, percent: 0 };
   const canFile = userCanClient('sales', 'E');
@@ -115,7 +115,7 @@ bookingDetail = async function (id) {
     ${sellers ? '<div class="row-btns"><button class="btn small" id="party-new">+ Add co-applicant</button></div>' : ''}
     <h3>Home loan</h3>${H.loans.map((l) => `<div class="card"><b>${esc(l.bank)}</b><p class="muted">Sanctioned ${moneyP(l.sanction_paise)}${l.sanction_date ? ' on ' + esc(l.sanction_date) : ''} · disbursed ${moneyP(l.disbursed_paise)}</p>${sellers ? `<button class="btn small" data-loan="${l.id}" data-san="${l.sanction_paise}" data-dis="${l.disbursed_paise}">Update disbursed</button>` : ''}</div>`).join('') || '<p class="muted">No loan recorded.</p>'}
     ${sellers ? '<div class="row-btns"><button class="btn small" id="loan-new">+ Add home loan</button></div>' : ''}
-    <h3>Handover and possession</h3>${renderHandover(H, d)}`;
+    <h3>Handover and possession</h3>${handoffChainHtml(hcRes.data, 'Possession handoff')}${renderHandover(H, d)}`;
   ov.querySelector('.modal-actions').before(box);
   const again = () => { ov.remove(); bookingDetail(id); };
   const call = async (path, method, body, msg) => { const r = await act(api(path, { method, body: body || {} }), msg); if (r) again(); return r; };
