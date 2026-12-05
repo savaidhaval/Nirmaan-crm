@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Team self-signup, verification, Owner approval, and project selection (0060).
+  - The Sign In screen now offers **New to the team? Sign up** (`public/pages44.js`, linked from `/login.html` too). Applicants enter their name, email, 10-digit mobile number (`+91`), requested role (non-owner), and password (10+ characters).
+  - Both email and mobile are verified with 6-digit OTPs before the request is submitted (`POST /api/public/signup/start`, `/verify`, `/resend`). Email codes are sent via the configured mail provider (never stored in `email_log`); mobile numbers are validated as `+91` 10-digit numbers and verified via a test/manual OTP step until a paid SMS gateway is connected.
+  - Once both codes verify, the request becomes `pending_approval` and emails the active Owner(s) with secure one-time review links (`/signup-review.html?token=...`) plus an in-app notification and a **Pending team signups** queue in **Users & access**. The Owner confirms the role (or rejects with an optional reason) and the applicant is emailed a link to sign in (`/#choose-project`).
+  - Accepted users land directly on the **Choose your project** page (`GET /api/access/available-projects`, `POST /api/access/choose-project`) where they pick which active project to work for; choosing joins them to that project (`project_members`), clears the one-time chooser flag, and opens the project so they can work on it immediately.
+  - Migration `0060_signup.sql` adds `signup_requests` (excluded from backups in `scripts/check-tables.mjs` because it holds password/OTP/token hashes) and `users.can_choose_projects`. Service-worker cache v47.
+  - Tests: `tests/signup.mjs` covers validation, email + mobile OTP verification, resend, Owner email-link approval, in-app approval, rejection, project chooser, and post-selection project access.
 - Phase 2E of the workflow review: the vendor scorecard and the expediting queue.
   - The Procurement screen now shows an **Expediting** list: approved POs that are past their delivery date (with the days late) or partly received, with the vendor, how many lines are complete and how many are part received, and the last receipt. Site engineers see it too, since they chase the material.
   - The money roles (Owner, PM, Accounts, Purchase) also see a **Vendor scorecard**: POs, on-time delivery (the first gate receipt on or before the PO's delivery date), quote win rate, bills held and average payment days. It is read-only and worked out from the existing PO, GRN, quote and bill rows, so it cannot drift.

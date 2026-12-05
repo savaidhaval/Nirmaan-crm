@@ -80,7 +80,9 @@ export async function getSession(env, tokenHash) {
     SELECT s.id AS session_id, s.user_id, s.expires_at, s.user_agent, s.created_at,
            u.name, u.email, u.phone, u.role, u.lang, u.active, u.extra_roles,
            u.must_change_password, u.is_primary_owner, u.deactivated_at, u.position, u.about, u.avatar_blob_id, u.avatar_updated_at,
-           (SELECT enabled_at FROM user_totp t WHERE t.user_id = u.id) AS mfa_enabled_at
+           u.can_choose_projects,
+           (SELECT enabled_at FROM user_totp t WHERE t.user_id = u.id) AS mfa_enabled_at,
+           (SELECT COUNT(*) FROM project_members pm JOIN projects p ON p.id = pm.project_id WHERE pm.user_id = u.id AND pm.removed_at IS NULL AND p.deleted_at IS NULL AND COALESCE(p.status, '') != 'archived') AS project_count
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     WHERE s.id = ? AND s.expires_at > datetime('now') AND u.deleted_at IS NULL
@@ -207,21 +209,33 @@ export async function getCurrentUser(env, cookieHeader) {
   return getSession(env, tokenHash);
 }
 
-// ---------- Email one-time codes (login without a password) ----------
-// code_hash = HMAC-SHA256(SESSION_SECRET, email|code); 6 digits, 10 minutes, 5 attempts.
-async function otpHash(env, email, code) {
+// ---------- Email / signup one-time codes ----------
+// code_hash = HMAC-SHA256(SESSION_SECRET, subject|code); 6 digits, 10 minutes, 5 attempts.
+export async function hmacOtpHash(env, subject, code) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.SESSION_SECRET || env.APP_KEY || 'nirmaan'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${email.toLowerCase()}|${code}`));
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${String(subject).toLowerCase()}|${code}`));
   return bytesToBase64(new Uint8Array(sig));
 }
 
-export async function createOtpCode(env, email) {
+export function randomSixDigits() {
   const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
-  const code = String(n).padStart(6, '0');
+  return String(n).padStart(6, '0');
+}
+
+export async function verifyHmacOtp(env, subject, code, expectedHash) {
+  if (!expectedHash) return false;
+  const expected = await hmacOtpHash(env, subject, String(code || '').trim());
+  let diff = expected.length ^ expectedHash.length;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ (expectedHash.charCodeAt(i) || 0);
+  return diff === 0;
+}
+
+export async function createOtpCode(env, email) {
+  const code = randomSixDigits();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString().replace('T', ' ').substring(0, 19);
   const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
   await env.DB.prepare('DELETE FROM otp_codes WHERE email = ?').bind(email).run();
-  await env.DB.prepare('INSERT INTO otp_codes (email, code_hash, expires_at, attempts, created_at) VALUES (?, ?, ?, 0, ?)').bind(email, await otpHash(env, email, code), expiresAt, now).run();
+  await env.DB.prepare('INSERT INTO otp_codes (email, code_hash, expires_at, attempts, created_at) VALUES (?, ?, ?, 0, ?)').bind(email, await hmacOtpHash(env, email, code), expiresAt, now).run();
   return code;
 }
 
@@ -229,10 +243,7 @@ export async function verifyOtpCode(env, email, code) {
   const row = await env.DB.prepare("SELECT * FROM otp_codes WHERE email = ? AND expires_at > datetime('now') ORDER BY id DESC LIMIT 1").bind(email).first();
   if (!row) return { ok: false, error: 'That code has expired. Ask for a new one.' };
   if (Number(row.attempts) >= 5) return { ok: false, error: 'Too many wrong tries. Ask for a new code.' };
-  const expected = await otpHash(env, email, String(code).trim());
-  let diff = expected.length ^ row.code_hash.length;
-  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ (row.code_hash.charCodeAt(i) || 0);
-  if (diff !== 0) {
+  if (!(await verifyHmacOtp(env, email, code, row.code_hash))) {
     await env.DB.prepare('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?').bind(row.id).run();
     return { ok: false, error: 'That code is not right.' };
   }
