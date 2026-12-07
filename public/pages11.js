@@ -82,6 +82,33 @@ async function costSheetsModal(u) {
   };
 }
 
+// ---------- Buyer 360 (Phase 2F): one staff-only read of the whole booking ----------
+async function buyer360(id) {
+  let d;
+  try { d = (await api(`/api/sales/bookings/${id}/360`)).data; } catch (e) { toast(e.message, 4000); return; }
+  const b = d.booking, m = d.money, tl = d.timeline || [];
+  const tick = (ok) => ok ? '✓' : '○';
+  const ov = document.createElement('div'); ov.className = 'modal-overlay';
+  ov.innerHTML = `<div class="modal"><h2>Buyer 360 — ${esc(b.customer_name)}</h2>
+    <p class="muted">${esc(b.wing || '')}-${esc(b.unit_no)} · ${esc(String(b.status || '').replace(/_/g, ' '))} · booked ${esc(b.booking_date || '—')}</p>
+    <h3>Money</h3><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div class="card"><b>${moneyP(m.demanded_paise)}</b><p class="muted">Demanded</p></div>
+      <div class="card"><b>${moneyP(m.received_paise)}</b><p class="muted">Received</p></div>
+      <div class="card"><b>${moneyP(m.outstanding_paise)}</b><p class="muted">Outstanding</p></div>
+      <div class="card"><b>${moneyP(m.overdue_paise)}</b><p class="muted">Overdue</p></div></div>
+    <h3>Booking file <span class="muted" style="font-size:.85rem;font-weight:400">${d.file.done} of ${d.file.total} done</span></h3>
+    <div style="height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin:6px 0 12px"><div style="height:100%;width:${d.file.percent}%;background:${d.file.percent === 100 ? '#16a34a' : '#f59e0b'}"></div></div>
+    ${d.file.items.map((i) => `<p>${tick(i.done)} ${esc(i.label)}${i.optional ? ' <span class="muted">(optional)</span>' : ''}${i.done && i.by_name ? ` <span class="muted">· ${esc(i.by_name)}</span>` : ''}</p>`).join('')}
+    <h3>Possession <span class="muted" style="font-size:.85rem;font-weight:400">${d.possession.done} of ${d.possession.total} done</span></h3>
+    ${d.possession.steps.map((s) => `<p>${tick(s.done)} ${esc(s.label)} <span class="muted">· ${esc(s.detail)}</span></p>`).join('')}
+    <h3>Home loan</h3>${d.loan ? `<p><b>${esc(d.loan.bank)}</b> · sanctioned ${moneyP(d.loan.sanction_paise)} · disbursed ${moneyP(d.loan.disbursed_paise)}</p>` : '<p class="muted">No loan recorded.</p>'}
+    <h3>Activity</h3>${tl.map((x) => `<p><span class="muted">${esc(x.date)}</span> — ${esc(x.label)}${x.by ? ` <span class="muted">· ${esc(x.by)}</span>` : ''}</p>`).join('') || '<p class="muted">Nothing recorded yet.</p>'}
+    <div class="modal-actions"><button class="btn btn-primary" id="b360-close">Close</button></div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('#b360-close').onclick = () => ov.remove();
+  ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+}
+
 // ---------- Booking detail: approvals, notes, co-applicants, loans, handover ----------
 const _bookingDetailWP11 = bookingDetail;
 bookingDetail = async function (id) {
@@ -104,6 +131,7 @@ bookingDetail = async function (id) {
       <span class="muted">Owner: ${esc(i.owner)}${i.done && i.by_name ? ` · closed by ${esc(i.by_name)}${i.at ? ' on ' + esc(String(i.at).slice(0, 10)) : ''}` : ''}</span></span></label>`).join('')}`;
   const adjTone = { approved: 'good', pending: 'warn', rejected: 'bad', reversed: '' };
   box.innerHTML = `
+    <div class="row-btns"><button class="btn small btn-primary" id="b360-open">Buyer 360</button></div>
     ${rq.data.requests.length ? `<h3>Receipts waiting for approval</h3>${rq.data.requests.map((r) => `<div class="card"><div class="row"><div><b>${moneyP(r.amount_paise)}</b>${r.tds_paise ? ' + TDS ' + moneyP(r.tds_paise) : ''} · ${esc(r.mode || '')} ${esc(r.ref_no || '')}<p class="muted">Recorded by ${esc(r.requested_by_name || '')}</p></div>${chip('Waiting', 'warn')}</div>
       ${SALES_APPROVERS.includes(currentUser.role) && (r.requested_by !== currentUser.id || currentUser.role === 'owner') ? `<div class="row-btns"><button class="btn small btn-primary" data-rq="approve" data-id="${r.id}">Approve</button><button class="btn small" data-rq="reject" data-id="${r.id}">Reject</button></div>` : ''}</div>`).join('')}` : ''}
     ${money ? `<h3>Credit and debit notes</h3>${adj.data.adjustments.map((a) => `<div class="card"><div class="row"><div><b>${esc(a.adj_no || String(a.kind).replace('_', ' '))}</b> · ${a.kind === 'debit_note' ? '+' : '−'}${moneyP(a.amount_paise + a.gst_paise)}<p class="muted">${esc(a.demand_label)} · ${esc(a.reason)}</p></div>${chip(a.status, adjTone[a.status])}</div>
@@ -119,6 +147,7 @@ bookingDetail = async function (id) {
   ov.querySelector('.modal-actions').before(box);
   const again = () => { ov.remove(); bookingDetail(id); };
   const call = async (path, method, body, msg) => { const r = await act(api(path, { method, body: body || {} }), msg); if (r) again(); return r; };
+  box.querySelector('#b360-open').onclick = () => buyer360(id);
   box.querySelectorAll('[data-file-key]').forEach((c) => { c.onchange = async () => {
     const r = await act(api(`/api/sales/bookings/${id}/file-checklist`, { method: 'POST', body: { key: c.dataset.fileKey, done: c.checked } }), c.checked ? 'Marked done' : 'Reopened');
     if (r) again();

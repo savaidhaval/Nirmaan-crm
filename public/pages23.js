@@ -115,7 +115,7 @@ function taskRows(tasks, mgr, names, summary) {
     const s = summary && summary.get(g.key);
     const count = s ? s.count : g.tasks.length;
     const oldest = s ? s.oldest_days : (g.tasks[0] && g.tasks[0].age_days);
-    return `<h2 style="margin-top:18px">${esc(g.label)} <span class="muted" style="font-size:.85rem;font-weight:400">${count} open${oldest != null ? ` · oldest ${oldest === 0 ? 'today' : oldest + ' days'}` : ''}</span></h2>
+    return `<h2 style="margin-top:18px">${esc(g.label)} <span class="muted" style="font-size:.85rem;font-weight:400">${count} open${oldest != null ? ` · oldest ${oldest === 0 ? 'today' : oldest + ' days'}` : ''}${s && s.escalation ? ` · escalate to ${esc(s.escalation.name)}` : ''}</span></h2>
       ${g.tasks.map((t) => `<div class="card task-row${t.late ? ' late' : ''}"><div class="row"><div><span class="muted">${esc(t.label || KIND_LABEL[t.kind] || t.kind)}${names && names[t.project_id] ? ' · ' + esc(names[t.project_id]) : ''}</span><br><b class="${t.kind === 'approval' || t.kind === 'step' ? 'caps' : ''}">${esc(t.title || '')}</b>
         <p class="muted">In charge: <b>${esc(t.in_charge || 'not set')}</b> · Expected: ${esc(t.due || 'not set')}${t.detail ? ' · ' + esc(t.detail) : ''}</p></div><div>${t.late ? chip('Late', 'bad') : ageChip23(t.age_days)}${t.kind === 'grn' ? chip('No gate photo', 'warn') : ''}</div></div>
         <div class="row-btns">${t.assignable && (mgr || (t.kind === 'snag' && currentUser.role !== 'viewer')) ? `<button class="btn small" data-assign="${t.kind}:${t.id}" data-uid="${t.user_id || ''}" data-due="${esc(t.due || '')}">Set in charge</button>` : ''}

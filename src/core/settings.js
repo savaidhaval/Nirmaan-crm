@@ -121,6 +121,8 @@ export const DEFAULTS = {
   'pro.min_quotes': 3,
   'sales.share_all_leads': 'off',
   'con.compliance_gate': 'off',
+  'wf.escalation_owners': {},
+  'wf.escalate_after_days': 7,
   'demand.due_days_after_milestone': 7,
   'rer.a_quarterly_reminder_days': 15,
 };

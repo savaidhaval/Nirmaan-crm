@@ -2,7 +2,7 @@
 // Pure Node test (no Worker needed): the database is a stub that returns one row per kind named in the SQL.
 // Exported as runWorkQueue() so tests/units.mjs (which CI runs) also runs it; `node tests/workqueue.mjs` still works alone.
 import { pathToFileURL } from 'node:url';
-import { buildWorkQueue, summarizeQueue } from '../src/core/workqueue.js';
+import { buildWorkQueue, summarizeQueue, applyEscalations } from '../src/core/workqueue.js';
 
 export async function runWorkQueue() {
   let pass = 0, fail = 0;
@@ -108,6 +108,15 @@ export async function runWorkQueue() {
     ok('summary totals every open item, not just the shown five', s.total === 9, String(s.total));
     ok('summary keeps the oldest five in each group', s.groups.find((g) => g.key === 'approvals').tasks.length === 5 && s.groups.find((g) => g.key === 'site').tasks.length === 3);
     ok('summary reports the oldest age', s.oldest_days === 61, String(s.oldest_days));
+  }
+
+  {
+    const groups = [{ key: 'approvals', oldest_days: 9 }, { key: 'site', oldest_days: 2 }];
+    const map = { after_days: 7, by_group: { approvals: { name: 'Asha' }, site: { name: 'Bala' } } };
+    applyEscalations(groups, map);
+    ok('a group past the escalation days names its owner', groups[0].escalation && groups[0].escalation.name === 'Asha');
+    ok('a younger group is not escalated', !groups[1].escalation);
+    ok('no map leaves the groups unchanged', !applyEscalations([{ key: 'approvals', oldest_days: 9 }], null)[0].escalation);
   }
 
   return { pass, fail };
