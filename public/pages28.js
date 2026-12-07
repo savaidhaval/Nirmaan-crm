@@ -5,7 +5,10 @@ Object.assign(SETTING_LABELS, {
   'bd.vacate_to_plinth_months': ['Usual months from vacating to plinth CC (6 to 8 is usual; used for the target date)', 'number'],
   'bd.completion_months': ['Usual months from plinth CC to completion / OC (36 is usual; used for the target date)', 'number'],
   'bd.steps_79a': ['79A process steps for a society (separate them with ; ). Leave empty for the built-in list. Confirm the steps with your advocate', 'text'],
+  'wf.escalate_after_days': ['Escalate open work after this many days (default 7)', 'number'],
 });
+// The queue groups an escalation owner can be named for. Keys match src/core/workqueue.js GROUPS.
+const ESC_GROUPS = [['approvals', 'Approvals & compliance'], ['site', 'Site & quality'], ['procurement', 'Procurement'], ['contractors', 'Contractors'], ['collections', 'Collections'], ['possession', 'Possession'], ['meetings', 'Society meetings']];
 // [category, short note, test(key)] in the order shown. The first match wins; anything else falls into "Files, AI and other".
 const SETTING_GROUPS = [
   ['Business development', 'New projects, feasibility and project time targets', (k) => /^(bd|fea)\./.test(k)],
@@ -18,6 +21,7 @@ const SETTING_GROUPS = [
   ['Redevelopment', 'Society members and transit rent', (k) => /^red\./.test(k)],
   ['Money and banking', 'Petty cash and bank statements', (k) => /^(petty|bank)\./.test(k)],
   ['Access and security', 'Who may see what, second Owner, two-step sign-in', (k) => /^(access|security)\./.test(k)],
+  ['Work queue and escalation', 'When open work is escalated and to whom', (k) => /^wf\./.test(k)],
   ['Files, AI and other', 'Upload size, AI assistant and everything else', () => true],
 ];
 function settingInput(k, kind, v) {
@@ -30,15 +34,20 @@ function settingInput(k, kind, v) {
 renderSettings = PAGES.settings = function (main) {
   main.innerHTML = `<h1>Settings</h1><p class="help">Grouped by area. Tap a group to open it. Only what you change is saved.</p>
     <div class="field"><label for="set-q">Find a setting</label><input id="set-q" placeholder="e.g. GST, discount, retention"></div><div id="settings-list">Loading...</div>`;
-  api('/api/settings').then((d) => {
+  Promise.all([api('/api/settings'), api('/api/users').catch(() => ({ data: { users: [] } }))]).then(([d, u]) => {
     const s = d.data.settings; const placed = new Set();
+    const owners = s['wf.escalation_owners'] && typeof s['wf.escalation_owners'] === 'object' ? s['wf.escalation_owners'] : {};
+    const active = (u.data.users || []).filter((x) => x.active);
+    const escHtml = `<details class="card set-group" open><summary><b>Escalation owners</b><p class="muted" style="margin:2px 0 0">Who the Tasks page and the morning digest name when a group's oldest item passes the escalation days. Leave a group on Primary Owner to use the Owner.</p></summary>
+      ${ESC_GROUPS.map(([k, label]) => `<div class="field"><label>${esc(label)}</label><select data-esc="${k}"><option value="">Primary Owner</option>${active.map((x) => `<option value="${x.id}"${Number(owners[k]) === Number(x.id) ? ' selected' : ''}>${esc(x.name)} (${esc(x.role)})</option>`).join('')}</select></div>`).join('')}
+      <button class="btn" id="esc-save">Save escalation owners</button></details>`;
     const groups = SETTING_GROUPS.map(([name, note, test]) => {
       const keys = Object.keys(SETTING_LABELS).filter((k) => !placed.has(k) && test(k)); keys.forEach((k) => placed.add(k));
       return [name, note, keys];
     }).filter((g) => g[2].length);
     $('settings-list').innerHTML = groups.map(([name, note, keys], i) => `<details class="card set-group"${i === 0 ? ' open' : ''}><summary><b>${esc(name)}</b> <span class="muted">(${keys.length})</span><p class="muted" style="margin:2px 0 0">${esc(note)}</p></summary>
       ${keys.map((k) => { const [label, kind] = SETTING_LABELS[k]; return `<div class="field" data-label="${esc(label.toLowerCase())}"><label>${esc(label)}</label>${settingInput(k, kind, s[k])}</div>`; }).join('')}</details>`).join('')
-      + '<button class="btn btn-primary" id="settings-save">Save settings</button>';
+      + '<button class="btn btn-primary" id="settings-save">Save settings</button>' + escHtml;
     const before = {}; $('settings-list').querySelectorAll('[data-key]').forEach((el) => { before[el.dataset.key] = el.value; });
     $('set-q').oninput = () => {
       const q = $('set-q').value.trim().toLowerCase();
@@ -58,6 +67,11 @@ renderSettings = PAGES.settings = function (main) {
         before[el.dataset.key] = el.value; n++;
       }
       toast(n ? `Settings saved (${n} changed)` : 'Nothing was changed');
+    };
+    $('esc-save').onclick = async () => {
+      const value = {};
+      for (const el of $('settings-list').querySelectorAll('[data-esc]')) if (el.value) value[el.dataset.esc] = Number(el.value);
+      if (await act(api('/api/settings/wf.escalation_owners', { method: 'POST', body: { value } }), 'Escalation owners saved')) renderSettings(main);
     };
   }).catch((e) => { $('settings-list').innerHTML = `<div class="error">${esc(e.message)}</div>`; });
 };

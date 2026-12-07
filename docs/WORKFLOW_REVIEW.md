@@ -131,7 +131,9 @@ Recommendation: keep the queue derived at first. A `wf_tasks` table is justified
 
 For every queue item, compute `days_waiting` from the earliest submitted/created date and bucket it: 0–2, 3–7, 8–15, 16+ days. Show the oldest first. Extend the existing 08:00 digest (today it goes to Owners only) with the oldest ten items, and add PMs as recipients. Add an escalation owner per type in Settings. No new cron trigger; all five free-plan slots are already used (`wrangler.toml`).
 
-**Implemented (Phase 1):** the 08:00 digest now lists the oldest ten open items and goes to every active Owner and PM as one message with several recipients, so the run stays at about 27 statements however many people receive it. The queue's age buckets are 0–2, 3–7, 8–30 and 30+ days. Escalation owners are not implemented yet.
+**Implemented (Phase 1):** the 08:00 digest now lists the oldest ten open items and goes to every active Owner and PM as one message with several recipients, so the run stays at about 27 statements however many people receive it. The queue's age buckets are 0-2, 3-7, 8-30 and 30+ days.
+
+**Implemented (Phase 2F):** Settings has an **Escalation owners** card with one person per queue group - approvals, site, procurement, contractors, collections, possession and meetings. A group left on **Primary Owner** falls back to the Owner, so no group is ever left without a name. The threshold is `wf.escalate_after_days` (default 7). Once a group's oldest item passes it, the Tasks page header and the 08:00 digest say **escalate to &lt;name&gt;**. Only the map and the threshold are stored; the queue and its ages stay derived, so there is no new table, no new cron and no drift.
 
 ### D. Handoff checklists (P1/P2)
 
@@ -202,6 +204,8 @@ Add an audited `approval_delegates` table: from user, to user, module/type, star
 
 A booking 360 with a timeline and checklist. If buyer-facing links are allowed, use the existing expiring, revocable link pattern for KYC (PAN and address proof only, no Aadhaar image), payment schedule, receipts, AFS status, and possession steps. This needs a decision because the current rule is staff-entered KYC.
 
+**Implemented (Phase 2F, staff side only):** the booking has a **Buyer 360** view for Sales, Accounts, the PM and the Owner. One read shows the money (demanded, received, outstanding, overdue), the booking-file checklist, the possession chain, the home loan and a dated activity timeline (`GET /api/sales/bookings/:id/360`, 6 statements, read-only). It never returns the PAN or the masked Aadhaar. There is no buyer-facing link: KYC stays staff-entered, and a buyer link remains a Phase 3 decision (if built, PAN and address proof only, no Aadhaar image).
+
 ### L. Mobile approvals (P3)
 
 A notification should open the exact item with one-tap approve/reject and a reason field. Keep the screen readable on a 390 px phone. Web push can come later; the in-app notification and WhatsApp link are enough for the first version.
@@ -226,6 +230,7 @@ G (party master), I (process KPIs), J (delegation), K (buyer links), L (mobile a
 5. What are the booking checklist items, and who owns each one?
 6. Can approvals be delegated? Which types, and can the Owner PIN ever be delegated?
 7. Are buyer-facing KYC links allowed, or does KYC stay staff-entered?
+   **Decided:** KYC stays staff-entered. Phase 2F ships a staff-only Buyer 360 with no buyer-facing link. A buyer link is deferred to Phase 3; if it is ever built, it carries PAN and address proof only, never an Aadhaar image.
 8. What are the target cycle times for lead response, approval turnaround, RA cycle, and snag closure?
 
 ## 8. Phase 1 acceptance criteria

@@ -139,6 +139,10 @@ const hc1 = (await o.call('GET', `/api/sales/bookings/${bk}/handover-chain`)).da
 ok('possession chain: no-dues, notice and keys are done', ['no_dues', 'notice', 'possession'].every((k) => hc1.steps.find((s) => s.key === k).done) && hc1.next === 'certificate', JSON.stringify(hc1));
 const pcr = await acc.call('GET', `/api/print/possession/${bk}`);
 ok('the possession certificate prints after keys are handed over', pcr.status === 200 && /^PC-/.test(pcr.data.pc_no || ''), JSON.stringify(pcr));
+const b360 = (await o.call('GET', `/api/sales/bookings/${bk}/360`)).data;
+ok('Buyer 360 gives money, the file, possession and a timeline', b360 && b360.booking.id === bk && typeof b360.money.outstanding_paise === 'number' && b360.file.total === 8 && b360.possession.total === 6 && Array.isArray(b360.timeline) && b360.timeline.length > 0, JSON.stringify(b360 && { file: b360.file && b360.file.total, pos: b360.possession && b360.possession.total }));
+ok('Buyer 360 never exposes the PAN', b360 && !('pan' in b360.booking) && !('aadhaar_masked' in b360.booking));
+ok('Buyer 360 is closed to a viewer', (await viewer.call('GET', `/api/sales/bookings/${bk}/360`)).status === 403);
 ok('the NOC is refused until the buyer signs the baseline', (await pm.call('POST', `/api/sales/bookings/${bk}/fitout-noc`, {})).code === 'no_baseline');
 const ho = (await o.call('GET', `/api/sales/bookings/${bk}/fitout`)).data.handover;
 ok('a baseline link needs photographs first', (await pm.call('POST', `/api/sales/bookings/${bk}/hv-link`, { kind: 'baseline' })).status === 409);
