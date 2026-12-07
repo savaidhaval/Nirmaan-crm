@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nirmaan — Mock Sample 3: Site Command Dark &amp; Glass</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body {
+      background-color: #090E14;
+      background-image:
+        radial-gradient(600px 360px at 85% 0%, rgba(245, 158, 11, 0.14), transparent 70%),
+        radial-gradient(520px 320px at 10% 10%, rgba(16, 185, 129, 0.10), transparent 70%),
+        linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+      background-size: auto, auto, 28px 28px, 28px 28px;
+      color: #F1F5F9;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+    .glass {
+      background: rgba(17, 25, 36, 0.78);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .tab-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Top War-Room Telemetry Bar -->
+  <header class="sticky top-0 z-30 glass border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-[#F59E0B] text-slate-950 font-black grid place-items-center text-base shadow-lg shadow-amber-500/20">N</div>
+        <div>
+          <div class="font-extrabold text-sm tracking-wide uppercase text-white">Nirmaan Field Command</div>
+          <div class="text-xs text-slate-400">Real-Time Site · Cost · Escrow Telemetry</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span class="px-2.5 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-xs font-bold">MOCK 3 · DARK COMMAND</span>
+        <button onclick="filterMod('all')" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700">All 6 Modules</button>
+        <button onclick="openCmd('Emergency Site Hold / Cube Lock')" class="px-3.5 py-1.5 rounded bg-[#F59E0B] hover:bg-amber-400 text-slate-950 text-xs font-extrabold">+ Quick Dispatch</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 lg:px-8 py-6 space-y-8">
+    <!-- Hero Bento Control Strip -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div class="lg:col-span-8 relative rounded-2xl overflow-hidden border border-slate-800 min-h-[300px]">
+        <img id="cmd-hero" src="assets/hero.jpg" alt="Tower construction sunset control view" class="w-full h-full object-cover opacity-50">
+        <div class="absolute inset-0 bg-gradient-to-t from-[#090E14] via-[#090E14]/70 to-transparent p-6 lg:p-8 flex flex-col justify-between">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold">● CC CLEAR · SLAB 14</span>
+            <span class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold">3 POUR CARDS ACTIVE</span>
+          </div>
+          <div class="space-y-2 max-w-2xl">
+            <div class="text-xs font-bold uppercase tracking-widest text-amber-400">Proposal 03 · Site Command &amp; Control</div>
+            <h1 id="cmd-h1" class="text-2xl lg:text-4xl font-black text-white tracking-tight">High-Contrast Construction Field War-Room</h1>
+            <p id="cmd-p" class="text-xs lg:text-sm text-slate-300 leading-relaxed">
+              Engineered for director TV walls, outdoor site-engineer tablets, and rapid night-shift reviews — pairing frosted dark carbon surfaces with safety-yellow telemetry and authentic site imagery across every CRM submodule.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Field Bento Readout Column -->
+      <div class="lg:col-span-4 grid grid-cols-2 lg:grid-cols-1 gap-4">
+        <div class="glass rounded-2xl p-4 flex items-center gap-3.5">
+          <img src="assets/m3-site.jpg" alt="Site engineers inspecting steel rebar" class="w-20 h-20 rounded-xl object-cover shrink-0 border border-slate-700">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-amber-400 uppercase">Site Telemetry</div>
+            <div class="text-lg font-extrabold text-white tab-nums">34.8 N/mm²</div>
+            <div class="text-xs text-slate-400 truncate">28-Day Concrete Passed</div>
+          </div>
+        </div>
+        <div class="glass rounded-2xl p-4 flex items-center gap-3.5">
+          <img src="assets/m3-stores.jpg" alt="Construction gate delivery truck" class="w-20 h-20 rounded-xl object-cover shrink-0 border border-slate-700">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-emerald-400 uppercase">Gate &amp; Stores</div>
+            <div class="text-lg font-extrabold text-white tab-nums">12 GRNs Logged</div>
+            <div class="text-xs text-slate-400 truncate">Weighbridge &amp; Plate OK</div>
+          </div>
+        </div>
+        <div class="col-span-2 lg:col-span-1 glass rounded-2xl p-4 flex items-center justify-between gap-3">
+          <div>
+            <div class="text-xs text-slate-400">RERA 70% Escrow Ledger</div>
+            <div class="text-xl font-black text-white tab-nums">₹ 100.5 Cr Secured</div>
+          </div>
+          <span class="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold border border-emerald-500/30">Compliant</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module Selector Bar -->
+    <section class="glass rounded-2xl p-3 flex flex-wrap gap-1.5" id="mod-bar"></section>
+
+    <!-- Complete Submodule Photography & Action Cards -->
+    <section class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="grid-title" class="text-lg lg:text-xl font-extrabold text-white">All CRM Modules &amp; Field Submodules</h2>
+        <span class="text-xs text-slate-400" id="grid-meta">18 Submodules Mapped</span>
+      </div>
+      <div id="grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+    </section>
+
+    <!-- Theme Architecture Spec Footer -->
+    <section class="glass rounded-2xl p-6 grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+      <img src="assets/people-team.jpg" alt="Site leadership team at table" class="w-full h-36 object-cover rounded-xl border border-slate-700">
+      <div class="md:col-span-2 space-y-2">
+        <div class="text-xs font-bold uppercase tracking-widest text-amber-400">Mock Sample 3 Specification</div>
+        <h3 class="text-lg font-extrabold text-white">Modern Industrial Telemetry Without Noise</h3>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Maintains strict visual continuity across Modules 1–5 + People &amp; Controls. Deep Slate-950 backdrop reduces screen eye strain during long engineering reviews while Amber-500 &amp; Emerald-400 status badges immediately call attention to pending approvals, cube tests, overdue demands, and handover slots.
+        </p>
+        <div class="flex flex-wrap gap-3 pt-1 text-xs font-mono text-slate-400">
+          <span>Canvas: #090E14</span>
+          <span>Glass: rgba(17,25,36,.78)</span>
+          <span>Accent: #F59E0B</span>
+          <span>Clear: #10B981</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="cmd-modal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-md w-full p-5 space-y-3 border border-slate-700 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold uppercase tracking-wider text-amber-400">Module Inspector</span>
+        <button onclick="closeCmd()" class="text-slate-400 hover:text-white font-bold px-2">✕</button>
+      </div>
+      <h3 id="cm-title" class="text-lg font-extrabold text-white">Action</h3>
+      <p id="cm-text" class="text-xs text-slate-300 leading-relaxed"></p>
+      <div class="flex justify-end pt-2"><button onclick="closeCmd()" class="px-4 py-2 rounded-lg bg-[#F59E0B] text-slate-950 text-xs font-extrabold">Close</button></div>
+    </div>
+  </div>
+
+  <script>
+    const SYSTEM = [
+      {
+        id: 'm1', label: '1. Land & Approvals', hero: 'assets/m1-land.jpg',
+        title: 'Land Origination, 79A Consent & Approvals',
+        desc: 'BD pipeline, feasibility version comparisons, municipal IOD/CC/OC approvals, inspection boards & redevelopment ledgers.',
+        subs: [
+          { name: 'BD & Feasibility Versions', img: 'assets/m1-land.jpg', tag: 'Land Pool', stat: '7 Sites · +21% IRR', detail: 'BD opportunities, follow-up alerts & versioned cost/revenue models.' },
+          { name: 'Projects, Tasks & Approvals', img: 'assets/hero.jpg', tag: 'CC Gate', stat: 'Flr 14 CC Active', detail: 'Start-paper verification, MoEF/CFO NOCs & consultant checklists.' },
+          { name: 'Redevelopment & Inspection Board', img: 'assets/m5-snags.jpg', tag: '79A & Rehab', stat: '74.2% Consent', detail: 'Member consent meters, rehab allotment, transit rent & corpus payout.' }
+        ]
+      },
+      {
+        id: 'm2', label: '2. Pre-Sales & Inventory', hero: 'assets/m2-presales.jpg',
+        title: 'Inventory Stacking, Reception & Bookings',
+        desc: 'Wing × floor matrix, phone collision check, 48h token holds, all-in cost sheets, brochures & customer updates.',
+        subs: [
+          { name: 'Stacking Plan & Token Holds', img: 'assets/m2-presales.jpg', tag: 'Inventory', stat: '64 Sold · 18 Free', detail: 'Wing/floor status grid with rehab separation and hold countdowns.' },
+          { name: 'Sales, Reception & Enquiry Form', img: 'assets/people-team.jpg', tag: 'CRM Leads', stat: '142 Leads Active', detail: 'Channel partner KYC lock, site-visit checkins & SLA reminders.' },
+          { name: 'Pricing, Brochures & Updates', img: 'assets/m4-finance.jpg', tag: 'Buyer Pack', stat: 'Stamp + GST Auto', detail: 'Rate-card cost sheets, shareable PDF links & milestone digests.' }
+        ]
+      },
+      {
+        id: 'm3', label: '3. Site & Contractors', hero: 'assets/m3-site.jpg',
+        title: 'Site Engineering, Quality, Stores & RA Bills',
+        desc: 'IFC drawing locks, labour DPRs, 7/28d concrete cubes, gate-photo GRNs, 3-quote POs, BOQ cost meter & contractor compliance.',
+        subs: [
+          { name: 'Site DPR, Milestones & Quality QA', img: 'assets/m3-site.jpg', tag: 'Pour Gate', stat: '34.8 MPa Avg', detail: 'Pre-pour checklists, dual slab sign-off & 28-day cube NCR lock.' },
+          { name: 'Stores, Procurement & Gate Photos', img: 'assets/m3-stores.jpg', tag: '3-Quote RFQ', stat: '100% Plate GRN', detail: 'Cement/steel stock ledger, single-source guard & truck intake photos.' },
+          { name: 'Drawings, Contractors & BOQ Meter', img: 'assets/m3-drawings.jpg', tag: 'Cost Control', stat: 'Within BOQ Cap', detail: 'Superseded drawing alerts, BOCW compliance & RA bill retention.' }
+        ]
+      },
+      {
+        id: 'm4', label: '4. Collections & RERA', hero: 'assets/m4-finance.jpg',
+        title: 'Demand Runs, TDS & 70/30 RERA Escrow',
+        desc: 'Bulk slab demands, buyer receipts, 194-IA TDS matching, bank statement reconciliation, Tally XML & RERA Form 1-3 filings.',
+        subs: [
+          { name: 'Demand Letters & Bulk Schedule', img: 'assets/m4-finance.jpg', tag: 'Billing', stat: '₹ 18.6 Cr Due', detail: 'Milestone-ready demands, custom Word templates & dispatch logs.' },
+          { name: 'Collections, Bank & Tally XML', img: 'assets/m2-presales.jpg', tag: 'Treasury', stat: '96.2% Collected', detail: 'Auto-matched receipts, cancellation waterfall & voucher sync.' },
+          { name: 'RERA Escrow & MIS Analytics', img: 'assets/m1-land.jpg', tag: 'Compliance', stat: '70.4% Separate Acct', detail: 'Protected 70/30 splits, aging, velocity & cashflow statements.' }
+        ]
+      },
+      {
+        id: 'm5', label: '5. Possession & Society', hero: 'assets/m5-possession.jpg',
+        title: 'Handover Chain, DLP Helpdesk & CHS Binder',
+        desc: 'Six-gate no-dues clearance, online handover time slots, fit-out NOC, flat snag pins, QR resident portal & ZIP society binder.',
+        subs: [
+          { name: 'Possession Chain & Key Slots', img: 'assets/m5-possession.jpg', tag: '6-Gate Lock', stat: '12 Keys Ready', detail: 'Strict no-dues gate, notice timers, buyer slot link & fit-out NOC.' },
+          { name: 'Snags & 5-Year DLP Helpdesk', img: 'assets/m5-snags.jpg', tag: 'QR Tickets', stat: '1.8d Avg SLA', detail: 'Pin defects on flat plan, assign WO & raise contractor back-charge.' },
+          { name: 'Society Formation & Handover Binder', img: 'assets/people-team.jpg', tag: 'CHS Vault', stat: 'ZIP Ready', detail: 'Managing committee, CA common-area ledger & downloadable vault.' }
+        ]
+      },
+      {
+        id: 'm6', label: 'People & Controls', hero: 'assets/people-team.jpg',
+        title: 'OTP Signup Onboarding, Vault & Owner Safety',
+        desc: 'Email+mobile verified signups with project chooser, professional retainer docs, multi-brand skins & Owner-only deletes.',
+        subs: [
+          { name: 'People, Signups & Hiring', img: 'assets/people-team.jpg', tag: 'Team Auth', stat: '2 Pending Approval', detail: 'Self-signup OTP verification, Owner approval & post-login chooser.' },
+          { name: 'Professionals & Expiry Radar', img: 'assets/m1-land.jpg', tag: 'Consultants', stat: 'Docs Verified', detail: 'Architect, engineer & legal documents with automated digest alerts.' },
+          { name: 'Multi-Brand & Owner Delete Lock', img: 'assets/hero.jpg', tag: 'Security', stat: 'Owner-Only Delete', detail: 'Per-project brand themes, MFA enforcement & full audit logging.' }
+        ]
+      }
+    ];
+
+    let cur = 'all';
+    function render() {
+      document.getElementById('mod-bar').innerHTML =
+        `<button onclick="filterMod('all')" class="px-3.5 py-2 rounded-xl text-xs font-bold transition ${cur === 'all' ? 'bg-[#F59E0B] text-slate-950' : 'text-slate-300 hover:bg-slate-800'}">All Modules</button>` +
+        SYSTEM.map(m => `<button onclick="filterMod('${m.id}')" class="px-3.5 py-2 rounded-xl text-xs font-bold transition ${cur === m.id ? 'bg-[#F59E0B] text-slate-950' : 'text-slate-300 hover:bg-slate-800'}">${m.label}</button>`).join('');
+
+      const active = SYSTEM.find(m => m.id === cur);
+      if (active) {
+        document.getElementById('cmd-hero').src = active.hero;
+        document.getElementById('cmd-h1').textContent = active.title;
+        document.getElementById('cmd-p').textContent = active.desc;
+        document.getElementById('grid-title').textContent = `${active.label} · Submodules`;
+      } else {
+        document.getElementById('cmd-hero').src = 'assets/hero.jpg';
+        document.getElementById('cmd-h1').textContent = 'High-Contrast Construction Field War-Room';
+        document.getElementById('cmd-p').textContent = 'Engineered for director TV walls, outdoor site-engineer tablets, and rapid night-shift reviews — pairing frosted dark carbon surfaces with safety-yellow telemetry and authentic site imagery across every CRM submodule.';
+        document.getElementById('grid-title').textContent = 'All CRM Modules & Field Submodules';
+      }
+
+      const cards = active ? active.subs.map(s => ({ ...s, mod: active.label })) : SYSTEM.flatMap(m => m.subs.map(s => ({ ...s, mod: m.label })));
+      document.getElementById('grid-meta').textContent = `${cards.length} Submodule Cards Live`;
+      document.getElementById('grid').innerHTML = cards.map(c => `
+        <div class="glass rounded-2xl overflow-hidden flex flex-col hover:border-amber-500/50 transition">
+          <div class="relative h-44 bg-slate-950">
+            <img src="${c.img}" alt="${c.name}" class="w-full h-full object-cover opacity-90">
+            <div class="absolute inset-0 bg-gradient-to-t from-[#090E14] via-transparent to-transparent"></div>
+            <span class="absolute top-3 left-3 px-2.5 py-1 rounded bg-slate-950/85 text-amber-300 border border-amber-500/30 text-xs font-bold">${c.tag}</span>
+            <span class="absolute bottom-3 right-3 px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold tab-nums">${c.stat}</span>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between space-y-3">
+            <div>
+              <div class="text-xs text-slate-400 font-semibold">${c.mod}</div>
+              <h3 class="text-base font-extrabold text-white mt-0.5">${c.name}</h3>
+              <p class="text-xs text-slate-300 mt-1.5 leading-relaxed">${c.detail}</p>
+            </div>
+            <button onclick="openCmd('${c.name.replace(/'/g, "\\'")}')" class="w-full py-2 rounded-lg bg-slate-800/90 hover:bg-[#F59E0B] hover:text-slate-950 text-xs font-bold text-slate-100 border border-slate-700 transition">Launch Command View →</button>
+          </div>
+        </div>
+      `).join('');
+    }
+    function filterMod(id) { cur = id; render(); }
+    function openCmd(title) {
+      document.getElementById('cm-title').textContent = title;
+      document.getElementById('cm-text').textContent = `Proposed dark command-center surface for “${title}”, featuring direct field-tablet legibility, gate status badges, and bespoke copyright-free construction visuals.`;
+      const m = document.getElementById('cmd-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+    }
+    function closeCmd() { const m = document.getElementById('cmd-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+    render();
+  </script>
+</body>
+</html>

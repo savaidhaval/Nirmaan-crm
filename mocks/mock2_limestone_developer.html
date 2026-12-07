@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nirmaan — Mock Sample 2: Architectural Limestone &amp; Brass Developer</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body {
+      background: #FAF8F4;
+      color: #1C1917;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+    .editorial-serif { font-family: Georgia, 'Times New Roman', serif; }
+    .tab-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Editorial Luxury Real Estate Header -->
+  <header class="sticky top-0 z-30 bg-[#FAF8F4]/95 backdrop-blur border-b border-[#E7E2D8]">
+    <div class="max-w-7xl mx-auto px-4 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-full bg-[#1C1917] text-[#D4A853] grid place-items-center font-bold text-sm border border-[#B48232]">N</div>
+        <div>
+          <div class="editorial-serif text-lg font-bold tracking-tight text-[#1C1917] leading-none">Nirmaan Atelier</div>
+          <div class="text-xs text-[#78716C]">Developer Workspace · Mumbai</div>
+        </div>
+      </div>
+
+      <nav id="top-tabs" class="flex flex-wrap items-center gap-1.5"></nav>
+
+      <div class="flex items-center gap-2">
+        <span class="px-2.5 py-1 rounded-full bg-[#EFECE6] text-[#8A611C] text-xs font-bold border border-[#DFD8CB]">MOCK 2</span>
+        <button onclick="openDialog('Interactive Stacking Plan')" class="px-4 py-2 rounded-full bg-[#1C1917] hover:bg-[#B48232] text-white text-xs font-semibold transition">Open Stacking</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 lg:px-8 py-6 lg:py-10 space-y-10">
+    <!-- Magazine Split Hero Banner -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div class="lg:col-span-5 bg-white rounded-2xl p-6 lg:p-8 border border-[#E7E2D8] shadow-sm flex flex-col justify-between space-y-6">
+        <div class="space-y-4">
+          <div class="inline-block px-3 py-1 rounded-full bg-[#F5EFE4] text-[#8A611C] text-xs font-bold uppercase tracking-widest">
+            Proposal 02 · Architectural Stone &amp; Brass
+          </div>
+          <h1 id="hero-h1" class="editorial-serif text-3xl lg:text-4xl font-bold text-[#1C1917] leading-tight">
+            Craftsmanship Across Every Floor Plate &amp; Ledger
+          </h1>
+          <p id="hero-p" class="text-sm text-[#57534E] leading-relaxed">
+            Inspired by luxury residential developers — warm limestone surfaces, brushed brass CTAs, refined editorial photo frames for every submodule, and serene financial clarity.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3 pt-4 border-t border-[#EFECE6] tab-nums">
+          <div>
+            <div class="text-xs text-[#78716C]">Units Sold</div>
+            <div class="text-xl font-bold text-[#1C1917]">73%</div>
+          </div>
+          <div>
+            <div class="text-xs text-[#78716C]">Consent</div>
+            <div class="text-xl font-bold text-[#B48232]">74.2%</div>
+          </div>
+          <div>
+            <div class="text-xs text-[#78716C]">Escrow Match</div>
+            <div class="text-xl font-bold text-emerald-700">100%</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-7 relative rounded-2xl overflow-hidden border border-[#E7E2D8] shadow-sm min-h-[280px]">
+        <img id="hero-img" src="assets/m2-presales.jpg" alt="Architectural pavilion scale model" class="w-full h-full object-cover">
+        <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent flex items-end p-6">
+          <div class="text-white">
+            <div id="hero-cap-tag" class="text-xs uppercase tracking-widest text-[#FDE68A] font-semibold">Featured Experience</div>
+            <div id="hero-cap-title" class="editorial-serif text-xl font-bold mt-0.5">Shanti Heights · Experience Lounge &amp; Stacking</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Submodule Photo Gallery Strip -->
+    <section class="space-y-5">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <span class="text-xs uppercase tracking-widest text-[#8A611C] font-bold">Module Directory</span>
+          <h2 id="mod-title" class="editorial-serif text-2xl font-bold text-[#1C1917] mt-0.5">All Modules &amp; Curated Imagery</h2>
+        </div>
+        <div class="text-xs text-[#78716C]" id="sub-count">Showing all 18 operational workflows</div>
+      </div>
+
+      <div id="sub-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+    </section>
+
+    <!-- Architectural Stacking Plan + Society Consent Showcase -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-white rounded-2xl border border-[#E7E2D8] p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-xs uppercase tracking-widest text-[#8A611C] font-bold">Live Preview · Module 2</div>
+            <h3 class="editorial-serif text-lg font-bold text-[#1C1917]">Wing A Interactive Stacking Matrix</h3>
+          </div>
+          <span class="text-xs text-[#78716C]">CC Cleared ≤ Flr 14</span>
+        </div>
+        <div class="grid grid-cols-4 gap-2 text-xs font-bold text-center tab-nums">
+          <div class="p-2.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">1401 · Avail</div>
+          <div class="p-2.5 rounded-xl bg-[#1C1917] text-[#FDE68A]">1402 · Booked</div>
+          <div class="p-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">1403 · Hold</div>
+          <div class="p-2.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">1404 · Avail</div>
+          <div class="p-2.5 rounded-xl bg-[#1C1917] text-[#FDE68A]">1301 · Booked</div>
+          <div class="p-2.5 rounded-xl bg-[#1C1917] text-[#FDE68A]">1302 · Booked</div>
+          <div class="p-2.5 rounded-xl bg-stone-100 text-stone-600 border border-stone-200">1303 · Rehab</div>
+          <div class="p-2.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">1304 · Avail</div>
+        </div>
+        <div class="flex flex-wrap gap-3 text-xs text-[#57534E] pt-1">
+          <span>● Available (₹ 3.85 Cr)</span>
+          <span>● Booked</span>
+          <span>● 48h Token Lock</span>
+          <span>● Society Rehab Flat</span>
+        </div>
+      </div>
+
+      <div class="bg-[#1C1917] text-[#FAF8F4] rounded-2xl p-6 flex flex-col justify-between space-y-4">
+        <div class="flex items-start gap-4">
+          <img src="assets/m5-possession.jpg" alt="Brass apartment handover keys" class="w-24 h-24 rounded-xl object-cover shrink-0 border border-[#B48232]/40">
+          <div>
+            <div class="text-xs uppercase tracking-widest text-[#D4A853] font-bold">Design Essence · Mock 2</div>
+            <h3 class="editorial-serif text-lg font-bold mt-1">Hospitality-Grade Clarity</h3>
+            <p class="text-xs text-stone-300 mt-1.5 leading-relaxed">
+              Ideal when directors, channel partners, society members, and site PMs share the same platform — warm, trustworthy, and unmistakably high-craft real estate.
+            </p>
+          </div>
+        </div>
+        <div class="pt-3 border-t border-white/15 flex items-center justify-between text-xs">
+          <span class="text-stone-300">Palette: <strong class="text-[#FDE68A]">#FAF8F4 · #1C1917 · #B48232</strong></span>
+          <button onclick="openDialog('Society Conveyance Binder')" class="px-3 py-1.5 rounded-full bg-[#B48232] text-white font-semibold">Inspect Handover</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="dlg" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-[#FAF8F4] rounded-2xl max-w-md w-full p-6 border border-[#DFD8CB] shadow-xl space-y-3">
+      <div class="text-xs font-bold uppercase tracking-widest text-[#8A611C]">Editorial Module Preview</div>
+      <h3 id="d-title" class="editorial-serif text-xl font-bold text-[#1C1917]">Preview</h3>
+      <p id="d-desc" class="text-xs text-[#57534E] leading-relaxed"></p>
+      <div class="flex justify-end pt-2"><button onclick="closeDialog()" class="px-4 py-2 rounded-full bg-[#1C1917] text-white text-xs font-semibold">Done</button></div>
+    </div>
+  </div>
+
+  <script>
+    const MODS = [
+      {
+        id: 'all', label: 'All Modules', hero: 'assets/hero.jpg', tag: 'Portfolio View', h1: 'Craftsmanship Across Every Floor Plate & Ledger',
+        p: 'Inspired by luxury residential developers — warm limestone surfaces, brushed brass CTAs, refined editorial photo frames for every submodule, and serene financial clarity.'
+      },
+      {
+        id: 'land', label: '1. Land & Approvals', hero: 'assets/m1-land.jpg', tag: 'Module 01 · Land & Regulatory', h1: 'BD Feasibility, 79A Consent & Municipal Gates',
+        p: 'Structured land acquisition, urban society consent tracking, versioned financial feasibility, and locked IOD/CC/OC approvals.',
+        cards: [
+          { t: 'BD Opportunities & Feasibility Studies', d: 'Origination funnel, area metrics & v1/v2 margin tracking', img: 'assets/m1-land.jpg', s: '7 Active · 21% IRR' },
+          { t: 'Projects, Approvals & Inspection Board', d: 'IOD, CC floor cap checks & MoEF/CFO NOCs', img: 'assets/hero.jpg', s: 'Flr 14 CC Cleared' },
+          { t: 'Redevelopment Society, Rent & Corpus', d: 'Member consent meter, rehab flats & transit rent schedule', img: 'assets/m5-snags.jpg', s: '74.2% Consent' }
+        ]
+      },
+      {
+        id: 'sales', label: '2. Pre-Sales & Inventory', hero: 'assets/m2-presales.jpg', tag: 'Module 02 · Buyer Experience', h1: 'Experience Pavilion to Confirmed Allotment',
+        p: 'Interactive wing stacking matrix, receptionist caller checks, 48-hour token reservations, price sheets, and shareable brochures.',
+        cards: [
+          { t: 'Stacking Plan & Inventory Matrix', d: 'Wing × floor live status with rate card & rehab buckets', img: 'assets/m2-presales.jpg', s: '88 Total Flats' },
+          { t: 'Reception, Token Holds & Enquiries', d: 'Phone recognition, channel partner attribution & holds', img: 'assets/people-team.jpg', s: '6 Active Holds' },
+          { t: 'Pricing, Brochures & Updates', d: 'All-in buyer cost sheet, customer packs & site milestones', img: 'assets/m4-finance.jpg', s: 'WhatsApp Ready' }
+        ]
+      },
+      {
+        id: 'site', label: '3. Site & Contractors', hero: 'assets/m3-site.jpg', tag: 'Module 03 · Field Execution', h1: 'Drawings, Concrete Quality & Cost Discipline',
+        p: 'Enforced IFC drawing revisions, daily labour/safety DPRs, cube-fail floor locks, gate-photo stores intake, and BOQ-capped RA billing.',
+        cards: [
+          { t: 'Site DPRs, Milestones & QA Concrete', d: 'Pour card pre-checks, 7/28-day cube lab tracking & NCRs', img: 'assets/m3-site.jpg', s: '34.8 MPa Passed' },
+          { t: 'Stores, Procurement & Gate Photos', d: 'Stock balance, 3-quote matrix, PO expediting & weighbridge GRNs', img: 'assets/m3-stores.jpg', s: '100% Gate Verified' },
+          { t: 'Drawings, Contractors & BOQ Cost Meter', d: 'Compliant labour licences, measured RA bills & variance alerts', img: 'assets/m3-drawings.jpg', s: 'On Budget' }
+        ]
+      },
+      {
+        id: 'money', label: '4. Collections & RERA', hero: 'assets/m4-finance.jpg', tag: 'Module 04 · Treasury & Escrow', h1: 'Automated Demands, TDS & RERA 70/30',
+        p: 'Stage-triggered bulk demand runs, Section 194-IA challan credits, bank CSV reconciliation, Tally XML export, and escrow filings.',
+        cards: [
+          { t: 'Demand Letters & Bulk Scheduling', d: 'Customizable Word/HTML demand templates & sent logs', img: 'assets/m4-finance.jpg', s: '₹ 18.6 Cr Billed' },
+          { t: 'Collections, Bank Import & Tally XML', d: 'Receipt matching, cancellation waterfall & voucher export', img: 'assets/m2-presales.jpg', s: '96.2% Collected' },
+          { t: 'RERA 70/30 Ledger & MIS Reports', d: 'Form 1/2/3/CA escrow compliance, cashflow & aging', img: 'assets/m1-land.jpg', s: '70.4% Reserved' }
+        ]
+      },
+      {
+        id: 'handover', label: '5. Possession & Society', hero: 'assets/m5-possession.jpg', tag: 'Module 05 · Resident Handover', h1: 'Seamless Key Release & Society Formation',
+        p: 'Six-point no-dues lock, buyer slot booking link, fit-out NOCs, resident QR snag helpdesk, and ZIP handover binder.',
+        cards: [
+          { t: 'Possession Chain & Key Slots', d: 'No-dues verification, notices, buyer slot picker & fit-out NOC', img: 'assets/m5-possession.jpg', s: '12 Keys Ready' },
+          { t: 'Snags & 5-Year DLP Helpdesk', d: 'Pinned flat defects, contractor assignment & debit notes', img: 'assets/m5-snags.jpg', s: '1.8d Avg SLA' },
+          { t: 'Society Vault & Common Costs', d: 'Committee registry, CA-certified expenses & binder export', img: 'assets/people-team.jpg', s: 'Conveyance Ready' }
+        ]
+      },
+      {
+        id: 'people', label: 'People & Vault', hero: 'assets/people-team.jpg', tag: 'Enterprise Governance', h1: 'Verified Teams, Consultants & Owner Controls',
+        p: 'OTP-verified staff onboarding with Owner project assignment, professional document expiry tracking, multi-brand & Owner delete safety.',
+        cards: [
+          { t: 'People, Signups & Hiring Pipeline', d: 'Email + Mobile OTP signup queue, project picker & candidates', img: 'assets/people-team.jpg', s: '34 Active Team' },
+          { t: 'Professionals & Expiry Calendar', d: 'Architects, structural engineers & advocate retainers', img: 'assets/m1-land.jpg', s: '100% Validated' },
+          { t: 'Brand Profiles & Owner Audit Controls', d: 'Per-project branding, MFA & Owner-only delete guard', img: 'assets/hero.jpg', s: 'Audit Verified' }
+        ]
+      }
+    ];
+
+    let cur = 'all';
+    function draw() {
+      document.getElementById('top-tabs').innerHTML = MODS.map(m =>
+        `<button onclick="setTab('${m.id}')" class="px-3 py-1.5 rounded-full text-xs font-semibold transition ${cur === m.id ? 'bg-[#1C1917] text-[#FDE68A]' : 'text-[#57534E] hover:bg-[#EFECE6]'}">${m.label}</button>`
+      ).join('');
+
+      const active = MODS.find(m => m.id === cur);
+      document.getElementById('hero-img').src = active.hero;
+      document.getElementById('hero-cap-tag').textContent = active.tag;
+      document.getElementById('hero-h1').textContent = active.h1;
+      document.getElementById('hero-p').textContent = active.p;
+      document.getElementById('mod-title').textContent = cur === 'all' ? 'All Modules & Curated Imagery' : `${active.label} — Submodules`;
+
+      const list = cur === 'all' ? MODS.filter(m => m.cards).flatMap(m => m.cards.map(c => ({ ...c, group: m.label }))) : active.cards.map(c => ({ ...c, group: active.label }));
+      document.getElementById('sub-count').textContent = `Showing ${list.length} submodule cards`;
+      document.getElementById('sub-grid').innerHTML = list.map(c => `
+        <div class="bg-white rounded-2xl border border-[#E7E2D8] overflow-hidden shadow-sm hover:shadow-md transition flex flex-col">
+          <div class="p-3 pb-0">
+            <div class="relative h-44 rounded-xl overflow-hidden bg-stone-200">
+              <img src="${c.img}" alt="${c.t}" class="w-full h-full object-cover">
+              <span class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-white/95 text-[#1C1917] text-xs font-bold shadow-sm">${c.s}</span>
+            </div>
+          </div>
+          <div class="p-5 flex-1 flex flex-col justify-between space-y-3">
+            <div>
+              <div class="text-xs font-bold uppercase tracking-wider text-[#8A611C]">${c.group}</div>
+              <h3 class="editorial-serif text-lg font-bold text-[#1C1917] mt-1 leading-snug">${c.t}</h3>
+              <p class="text-xs text-[#57534E] mt-1.5 leading-relaxed">${c.d}</p>
+            </div>
+            <button onclick="openDialog('${c.t.replace(/'/g, "\\'")}')" class="w-full py-2 rounded-xl border border-[#DFD8CB] hover:bg-[#FAF8F4] text-xs font-semibold text-[#1C1917]">Explore Workspace →</button>
+          </div>
+        </div>
+      `).join('');
+    }
+    function setTab(id) { cur = id; draw(); }
+    function openDialog(t) {
+      document.getElementById('d-title').textContent = t;
+      document.getElementById('d-desc').textContent = `Mock Sample 2 pairs luxury architectural limestone surfaces with brushed brass controls and domain photography for “${t}”.`;
+      const d = document.getElementById('dlg'); d.classList.remove('hidden'); d.classList.add('flex');
+    }
+    function closeDialog() { const d = document.getElementById('dlg'); d.classList.add('hidden'); d.classList.remove('flex'); }
+    draw();
+  </script>
+</body>
+</html>

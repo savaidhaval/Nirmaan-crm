@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nirmaan — Mock Sample 1: Structural Steel EPC Enterprise</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --navy-950: #091724;
+      --navy-900: #0F2537;
+      --navy-800: #18364F;
+      --slate-600: #475569;
+      --amber-500: #E86F2C;
+      --amber-600: #CF5B1B;
+      --canvas: #F3F5F8;
+      --grid-line: rgba(15, 37, 55, 0.05);
+    }
+    body {
+      background-color: var(--canvas);
+      background-image:
+        linear-gradient(var(--grid-line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+      background-size: 32px 32px;
+      color: #0F172A;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+    .tab-nums { font-variant-numeric: tabular-nums; }
+    .img-zoom img { transition: transform .45s cubic-bezier(.22,1,.36,1); }
+    .img-zoom:hover img { transform: scale(1.04); }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <div class="flex min-h-screen flex-col lg:flex-row">
+    <!-- Left Construction Command Rail -->
+    <aside class="lg:w-72 shrink-0 bg-[#0F2537] text-white flex flex-col border-r border-slate-800">
+      <div class="p-5 border-b border-white/10 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded bg-[#E86F2C] text-[#0F2537] font-black text-lg grid place-items-center tracking-tight">N</div>
+          <div>
+            <div class="font-extrabold text-base tracking-tight leading-none">NIRMAAN EPC</div>
+            <div class="text-xs text-slate-300 mt-1">Construction Command Suite</div>
+          </div>
+        </div>
+        <span class="px-2 py-0.5 text-xs font-bold rounded bg-[#E86F2C]/20 text-[#FDBA74] border border-[#E86F2C]/40">MOCK 1</span>
+      </div>
+
+      <!-- Active Project Switcher -->
+      <div class="p-4 border-b border-white/10 bg-[#091724]/50">
+        <div class="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Active Site Scope</div>
+        <select id="proj-sel" class="w-full bg-[#18364F] border border-white/15 rounded px-3 py-2 text-xs font-semibold text-white">
+          <option>Shanti Heights Redevelopment (K/W)</option>
+          <option>Bandra Crown Commercial Tower</option>
+          <option>All 4 Active Mumbai Sites</option>
+        </select>
+        <div class="mt-2.5 flex items-center justify-between text-xs text-slate-300">
+          <span>CC Cap: <strong class="text-emerald-400">14th Slab</strong></span>
+          <span>RERA Escrow: <strong class="text-amber-400">70.4%</strong></span>
+        </div>
+      </div>
+
+      <!-- Module Nav -->
+      <nav id="side-nav" class="p-3 space-y-1 flex-1 overflow-y-auto"></nav>
+
+      <!-- Footer Safety Telemetry -->
+      <div class="p-4 border-t border-white/10 bg-[#091724] text-xs text-slate-300 space-y-1">
+        <div class="flex justify-between"><span>Design Language</span><span class="font-semibold text-white">Heavy EPC Steel</span></div>
+        <div class="flex justify-between"><span>Primary Palette</span><span class="font-mono text-[#FDBA74]">#0F2537 / #E86F2C</span></div>
+        <div class="flex justify-between"><span>Audit Protection</span><span class="text-emerald-400 font-semibold">Owner Delete Only</span></div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <!-- Top EPC Status Strip -->
+      <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Site Operations Live</span>
+          <span class="hidden sm:inline text-slate-300">|</span>
+          <span id="crumb" class="text-sm font-bold text-[#0F2537] truncate">Executive Overview · All Modules</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="selectMod('all')" class="px-3 py-1.5 text-xs font-bold rounded border border-slate-300 bg-white hover:bg-slate-50 text-[#0F2537]">All 6 Modules</button>
+          <button onclick="openPreview('Site Safety & Daily DPR')" class="px-3.5 py-1.5 text-xs font-bold rounded bg-[#E86F2C] hover:bg-[#CF5B1B] text-white shadow-sm">+ File Daily Report</button>
+        </div>
+      </header>
+
+      <main class="p-4 lg:p-8 max-w-7xl w-full mx-auto space-y-8">
+        <!-- Corporate Construction Hero Banner -->
+        <section class="relative rounded-lg overflow-hidden shadow-lg border border-slate-800 bg-[#0F2537]">
+          <img id="hero-img" src="assets/hero.jpg" alt="High-rise construction tower crane at golden hour" class="w-full h-64 lg:h-80 object-cover opacity-55">
+          <div class="absolute inset-0 bg-gradient-to-r from-[#091724] via-[#0F2537]/85 to-transparent flex flex-col justify-end p-6 lg:p-10">
+            <div class="max-w-2xl space-y-3">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded bg-[#E86F2C] text-[#091724] text-xs font-black uppercase tracking-wider">
+                Design Proposal 01 · Structural EPC Enterprise
+              </div>
+              <h1 id="hero-title" class="text-2xl lg:text-4xl font-black text-white tracking-tight leading-tight">
+                Engineered Control from Land Acquisition to Society Handover
+              </h1>
+              <p id="hero-desc" class="text-sm text-slate-200 leading-relaxed">
+                Built like flagship infrastructure portals — crisp drafting-grid geometry, high-contrast safety amber controls, tabular financial telemetry, and site-verified photography across every operational module.
+              </p>
+              <div class="flex flex-wrap gap-3 pt-1">
+                <div class="px-3.5 py-2 rounded bg-white/10 backdrop-blur border border-white/15 text-white">
+                  <div class="text-xs text-slate-300">Active Workforce</div>
+                  <div class="text-lg font-extrabold tab-nums">418 Skilled / Day</div>
+                </div>
+                <div class="px-3.5 py-2 rounded bg-white/10 backdrop-blur border border-white/15 text-white">
+                  <div class="text-xs text-slate-300">Inventory Booked</div>
+                  <div class="text-lg font-extrabold tab-nums">64 / 88 Flats</div>
+                </div>
+                <div class="px-3.5 py-2 rounded bg-white/10 backdrop-blur border border-white/15 text-white">
+                  <div class="text-xs text-slate-300">Collections YTD</div>
+                  <div class="text-lg font-extrabold tab-nums text-[#FDBA74]">₹ 142.8 Cr</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Submodule Visual Showcase Grid -->
+        <section class="space-y-4">
+          <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-300 pb-3">
+            <div>
+              <div class="text-xs font-bold uppercase tracking-wider text-[#E86F2C]">Interactive Module Architecture</div>
+              <h2 id="section-heading" class="text-xl lg:text-2xl font-extrabold text-[#0F2537]">All Modules &amp; Copyright-Free Visual System</h2>
+            </div>
+            <div id="pill-bar" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <div id="cards-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"></div>
+        </section>
+
+        <!-- Live Engineering Workflow Strip (Imitating Construction Company Field Sheet) -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div class="lg:col-span-2 bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 bg-[#0F2537] text-white flex items-center justify-between">
+              <div class="font-bold text-sm">Live Cross-Module Gate &amp; Approval Schedule</div>
+              <span class="text-xs text-[#FDBA74] font-semibold">Zero Paperwork Drift</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
+                  <tr>
+                    <th class="px-4 py-3 font-bold">Module</th>
+                    <th class="px-4 py-3 font-bold">Control Gate</th>
+                    <th class="px-4 py-3 font-bold">Metric</th>
+                    <th class="px-4 py-3 font-bold">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 tab-nums">
+                  <tr><td class="px-4 py-3 font-bold text-[#0F2537]">1. Land &amp; Approvals</td><td class="px-4 py-3">79A Society Consent &amp; Further CC</td><td class="px-4 py-3">74.2% (89 / 120 Members)</td><td class="px-4 py-3"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">CLEARED</span></td></tr>
+                  <tr><td class="px-4 py-3 font-bold text-[#0F2537]">2. Pre-Sales</td><td class="px-4 py-3">Token Lock &amp; MahaRERA Stacking</td><td class="px-4 py-3">6 Holds Expiring in 18h</td><td class="px-4 py-3"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">ACTIVE</span></td></tr>
+                  <tr><td class="px-4 py-3 font-bold text-[#0F2537]">3. Site &amp; Quality</td><td class="px-4 py-3">28-Day Cube Strength (Slab 11)</td><td class="px-4 py-3">34.8 N/mm² (Req 30)</td><td class="px-4 py-3"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">PASSED</span></td></tr>
+                  <tr><td class="px-4 py-3 font-bold text-[#0F2537]">3. Procurement</td><td class="px-4 py-3">Steel 16mm RFQ · 3 Vendor Quotes</td><td class="px-4 py-3">₹ 58,400 / MT Lowest</td><td class="px-4 py-3"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold">CHOSEN</span></td></tr>
+                  <tr><td class="px-4 py-3 font-bold text-[#0F2537]">4. RERA &amp; Cash</td><td class="px-4 py-3">70% Separate Account Deposit</td><td class="px-4 py-3">₹ 2.15 Cr Today</td><td class="px-4 py-3"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">SYNCED</span></td></tr>
+                  <tr><td class="px-4 py-3 font-bold text-[#0F2537]">5. Possession</td><td class="px-4 py-3">6-Point No-Dues &amp; Key Handover</td><td class="px-4 py-3">12 Buyers Scheduled</td><td class="px-4 py-3"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">READY</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="bg-[#0F2537] text-white rounded-lg p-5 flex flex-col justify-between shadow-sm">
+            <div>
+              <div class="text-xs uppercase tracking-wider text-[#FDBA74] font-bold">Why Choose Mock Sample 1</div>
+              <h3 class="text-lg font-extrabold mt-1">Infrastructure Authority</h3>
+              <ul class="mt-3 space-y-2 text-xs text-slate-300 leading-relaxed">
+                <li>• High-legibility navy &amp; amber system modeled directly on leading EPC contractors.</li>
+                <li>• Blueprint subtle background grid subtly reinforces engineering precision.</li>
+                <li>• Every submodule card carries clean photography + instant status badge &amp; action.</li>
+              </ul>
+            </div>
+            <img src="assets/people-team.jpg" alt="Construction management team reviewing drawings" class="w-full h-36 object-cover rounded mt-4 border border-white/15">
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Submodule Spotlight Modal -->
+  <div id="modal" class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-white rounded-lg max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200">
+      <div class="p-4 bg-[#0F2537] text-white flex items-center justify-between">
+        <span id="m-title" class="font-bold text-sm">Submodule Preview</span>
+        <button onclick="closePreview()" class="text-slate-300 hover:text-white text-sm font-bold px-2">✕</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs text-slate-600">
+        <p id="m-body" class="text-sm text-slate-800 font-medium"></p>
+        <div class="p-3 bg-slate-50 rounded border border-slate-200">Proposed UI Enhancement: Role-scoped hero strip, copyright-free domain imagery, tabular figures, and Owner-only guarded actions.</div>
+        <div class="flex justify-end"><button onclick="closePreview()" class="px-4 py-2 rounded bg-[#E86F2C] text-white font-bold">Close Preview</button></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DATA = [
+      {
+        id: 'm1', name: '1. Land & Approvals', badge: 'Pre-Construction', hero: 'assets/m1-land.jpg',
+        headline: 'From Society Origination to Municipal CC',
+        desc: 'Track BD acquisition, feasibility versions, 79A consent meters, municipal approval chains (IOD/CC/OC), and inspection boards.',
+        subs: [
+          { title: 'Business Development & Feasibility', sub: 'BD Funnel · Versioned Cost/Revenue Models', img: 'assets/m1-land.jpg', kpi: '7 Active Deals · +21.4% Avg Margin' },
+          { title: 'Projects, Tasks & Approvals', sub: 'IOD · CC Floor Cap · CFO/MoEF NOCs · Start Gate', img: 'assets/hero.jpg', kpi: '18 / 22 Clearances Approved' },
+          { title: 'Redevelopment & Inspection Board', sub: '79A Consent · Rehab Flats · Transit Rent · Corpus', img: 'assets/m5-snags.jpg', kpi: '74.2% Consent Achieved' }
+        ]
+      },
+      {
+        id: 'm2', name: '2. Pre-Sales & Inventory', badge: 'Sales Lounge', hero: 'assets/m2-presales.jpg',
+        headline: 'Interactive Stacking & Zero-Conflict Bookings',
+        desc: 'Walk-in phone de-duplication, 48-hour token holds, MahaRERA pricing sheets, buyer brochures, and live website enquiries.',
+        subs: [
+          { title: 'Stacking Plan & Token Holds', sub: 'Wing × Floor Matrix · 48h Accounts Confirmation', img: 'assets/m2-presales.jpg', kpi: '64 Sold · 18 Available · 6 Held' },
+          { title: 'Reception, Sales Leads & Enquiries', sub: 'Channel Partner KYC · SLA Reassign · Visits', img: 'assets/people-team.jpg', kpi: '142 Leads · 94% 2h SLA Met' },
+          { title: 'Pricing, Brochures & Updates', sub: 'Cost Sheets · Customer Packs · WhatsApp Links', img: 'assets/m4-finance.jpg', kpi: '₹ 28,500 / sq ft RERA Carpet' }
+        ]
+      },
+      {
+        id: 'm3', name: '3. Site & Contractors', badge: 'Field Engineering', hero: 'assets/m3-site.jpg',
+        headline: 'Zero-Defect Concrete, Procurement & Contractor Billing',
+        desc: 'IFC drawing locks, daily labour reports, 7/28-day concrete cubes, gate-photo GRNs, 3-quote POs, BOQ cost meter, and RA bills.',
+        subs: [
+          { title: 'Site Work, Quality Cubes & NCRs', sub: 'Daily DPR · Pour Cards · 28-Day Slab Locks', img: 'assets/m3-site.jpg', kpi: '34.8 MPa Avg · 0 Open 28d Fails' },
+          { title: 'Stores, Procurement & Gate Photos', sub: 'Indents · 3-Quote RFQ · Weighbridge GRNs', img: 'assets/m3-stores.jpg', kpi: '4 POs In Transit · 100% Gate Photos' },
+          { title: 'Drawings, Contractors, BOQ & Petty Cash', sub: 'IFC Revisions · RA Bills · Retention · Cost Meter', img: 'assets/m3-drawings.jpg', kpi: '₹ 4.2 Cr Certified · Within BOQ' }
+        ]
+      },
+      {
+        id: 'm4', name: '4. Collections & RERA', badge: 'Escrow & Accounts', hero: 'assets/m4-finance.jpg',
+        headline: 'Stage-Triggered Demands & 70/30 Compliance',
+        desc: 'Milestone-linked bulk demand letters, 194-IA TDS tracking, cancellation waterfall, RERA 70/30 account, bank import & Tally XML.',
+        subs: [
+          { title: 'Demand Letters & Bulk Billing', sub: 'Milestone Triggers · Custom Templates · Email/WA', img: 'assets/m4-finance.jpg', kpi: '₹ 18.6 Cr Demanded This Slab' },
+          { title: 'Collections, Bank Import & Tally XML', sub: 'Section 194-IA TDS · Waterfall · Auto-Reconcile', img: 'assets/m2-presales.jpg', kpi: '96.2% Collection Efficiency' },
+          { title: 'RERA Separate Account & MIS Reports', sub: 'Form 1/2/3/CA Certificates · Aging & Cashflow', img: 'assets/m1-land.jpg', kpi: '70.4% Escrow Balance Compliant' }
+        ]
+      },
+      {
+        id: 'm5', name: '5. Possession & Society', badge: 'Keys & DLP', hero: 'assets/m5-possession.jpg',
+        headline: 'Six-Point No-Dues Handover to CHS Conveyance',
+        desc: 'Automated possession notice, online buyer time-slot booking, fit-out NOCs, resident snag QR desk, and CA-certified society binder.',
+        subs: [
+          { title: 'Possession & Handover Slots', sub: '6-Point No-Dues · Possession Notice · Key Slots', img: 'assets/m5-possession.jpg', kpi: '12 Handovers Scheduled' },
+          { title: 'Snags & 5-Year DLP Helpdesk', sub: 'Flat Plan Pins · Resident QR · Contractor Back-Charge', img: 'assets/m5-snags.jpg', kpi: '9 Open Snags · 1.8d Avg Fix' },
+          { title: 'Society Vault & CA Ledger', sub: 'Committee Registry · Common Costs · ZIP Binder', img: 'assets/people-team.jpg', kpi: 'CHS Registered · Binder Ready' }
+        ]
+      },
+      {
+        id: 'm6', name: 'People, Vault & Controls', badge: 'Governance', hero: 'assets/people-team.jpg',
+        headline: 'Verified Onboarding, Consultants & Owner Controls',
+        desc: 'OTP-verified team signups with Owner project assignment, consultant agreements vault, multi-brand styling, and Owner-only deletes.',
+        subs: [
+          { title: 'Team Signup, Staff & Hiring', sub: 'Email + Mobile OTP · Owner Approval · Project Picker', img: 'assets/people-team.jpg', kpi: '34 Active Users · 2 Pending Approval' },
+          { title: 'Professionals & Expiry Alerts', sub: 'Architect/Advocate Vault · Automated Digests', img: 'assets/m1-land.jpg', kpi: 'All Consultants Active' },
+          { title: 'Multi-Brand, MFA & Audit Trail', sub: 'Brand Themes · Owner-Only Delete Protection', img: 'assets/hero.jpg', kpi: '0 Unaudited Changes' }
+        ]
+      }
+    ];
+
+    let active = 'all';
+    function render() {
+      const side = document.getElementById('side-nav');
+      side.innerHTML = `<button onclick="selectMod('all')" class="w-full text-left px-3 py-2.5 rounded text-xs font-bold flex items-center justify-between ${active === 'all' ? 'bg-[#E86F2C] text-[#0F2537]' : 'text-slate-200 hover:bg-white/10'}"><span>All 6 CRM Modules</span><span>18</span></button>` +
+        DATA.map(m => `<button onclick="selectMod('${m.id}')" class="w-full text-left px-3 py-2.5 rounded text-xs font-semibold flex items-center justify-between ${active === m.id ? 'bg-[#18364F] text-white border-l-4 border-[#E86F2C]' : 'text-slate-300 hover:bg-white/10'}"><span class="truncate">${m.name}</span><span class="text-slate-400">${m.subs.length}</span></button>`).join('');
+
+      const pills = document.getElementById('pill-bar');
+      pills.innerHTML = `<button onclick="selectMod('all')" class="px-3 py-1 rounded text-xs font-bold ${active === 'all' ? 'bg-[#0F2537] text-white' : 'bg-white border border-slate-300 text-slate-700'}">All</button>` +
+        DATA.map(m => `<button onclick="selectMod('${m.id}')" class="px-3 py-1 rounded text-xs font-bold ${active === m.id ? 'bg-[#E86F2C] text-white' : 'bg-white border border-slate-300 text-slate-700'}">${m.name.split('.')[1] ? m.name.split('.')[1].trim() : m.name}</button>`).join('');
+
+      const mod = DATA.find(m => m.id === active);
+      document.getElementById('crumb').textContent = mod ? `${mod.name} · ${mod.badge}` : 'Executive Overview · All Modules';
+      if (mod) {
+        document.getElementById('hero-img').src = mod.hero;
+        document.getElementById('hero-title').textContent = mod.headline;
+        document.getElementById('hero-desc').textContent = mod.desc;
+        document.getElementById('section-heading').textContent = `${mod.name} — Submodules`;
+      } else {
+        document.getElementById('hero-img').src = 'assets/hero.jpg';
+        document.getElementById('hero-title').textContent = 'Engineered Control from Land Acquisition to Society Handover';
+        document.getElementById('hero-desc').textContent = 'Built like flagship infrastructure portals — crisp drafting-grid geometry, high-contrast safety amber controls, tabular financial telemetry, and site-verified photography across every operational module.';
+        document.getElementById('section-heading').textContent = 'All Modules & Copyright-Free Visual System';
+      }
+
+      const items = mod ? mod.subs.map(s => ({ ...s, modName: mod.name, badge: mod.badge })) : DATA.flatMap(m => m.subs.map(s => ({ ...s, modName: m.name, badge: m.badge })));
+      document.getElementById('cards-grid').innerHTML = items.map(s => `
+        <article class="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden flex flex-col img-zoom">
+          <div class="relative h-44 bg-slate-900 overflow-hidden">
+            <img src="${s.img}" alt="${s.title}" class="w-full h-full object-cover">
+            <div class="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent"></div>
+            <span class="absolute top-3 left-3 px-2.5 py-1 rounded bg-[#0F2537]/90 text-white text-xs font-bold tracking-wide">${s.modName}</span>
+            <span class="absolute bottom-3 left-3 text-xs font-semibold text-[#FDBA74]">${s.kpi}</span>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between space-y-3">
+            <div>
+              <h3 class="text-base font-extrabold text-[#0F2537] leading-snug">${s.title}</h3>
+              <p class="text-xs text-slate-600 mt-1">${s.sub}</p>
+            </div>
+            <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
+              <span class="text-xs font-semibold text-emerald-700">● Live Gate Ready</span>
+              <button onclick="openPreview('${s.title.replace(/'/g, "\\'")}')" class="text-xs font-bold text-[#E86F2C] hover:underline">Inspect View →</button>
+            </div>
+          </div>
+        </article>
+      `).join('');
+    }
+    function selectMod(id) { active = id; render(); }
+    function openPreview(name) {
+      document.getElementById('m-title').textContent = name;
+      document.getElementById('m-body').textContent = `Interactive screen concept for “${name}” under Mock Sample 1 (Structural Steel Navy & Safety Amber EPC System).`;
+      const m = document.getElementById('modal'); m.classList.remove('hidden'); m.classList.add('flex');
+    }
+    function closePreview() {
+      const m = document.getElementById('modal'); m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    render();
+  </script>
+</body>
+</html>
