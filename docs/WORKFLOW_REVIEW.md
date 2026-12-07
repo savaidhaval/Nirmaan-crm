@@ -198,6 +198,8 @@ Add a read-only "Process health" report and CSV:
 
 Show median, 90th percentile, and SLA compliance by project and by person. This is the report that tells you where the workflow is actually broken.
 
+**Implemented (Phase 3I):** a read-only **Process health** tab on Reports (and `GET /api/reports/process-kpi`) covering sixteen steps from the list above: enquiry to first contact, visit and booking; booking to AFS registration and to first demand; demand to first receipt; approval applied to approved; milestone ready to certified; PO to first receipt and receipt to vendor bill; indent to approval and to RFQ; RA draft to approval and to payment; snag opened to fixed and to verified. Each step shows count, median, 90th percentile and — where an optional target is set in Settings — the share within target, broken down by project and by person. It reads the dates already on the records, writes nothing, adds no cron and changes no money or approval rule, and the CSV follows the existing export permission. A project filter outside the user's scope is refused rather than widened to all projects.
+
 ### J. Delegation and out-of-office (P3)
 
 Add an audited `approval_delegates` table: from user, to user, module/type, start date, end date, reason. Delegated actions are recorded as "on behalf of". The Owner PIN should not be delegable; only non-PIN approvals should be.

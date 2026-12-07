@@ -123,6 +123,11 @@ export const DEFAULTS = {
   'con.compliance_gate': 'off',
   'wf.escalation_owners': {},
   'wf.escalate_after_days': 7,
+  // Process-health targets used by the read-only KPI report (hours for enquiry to first contact, days otherwise).
+  'kpi.lead_hours': 24,
+  'kpi.approval_days': 7,
+  'kpi.ra_days': 7,
+  'kpi.snag_days': 7,
   'demand.due_days_after_milestone': 7,
   'rer.a_quarterly_reminder_days': 15,
 };

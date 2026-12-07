@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Phase 3I of the workflow review: a read-only **Process health** report.
+  - **What it measures.** Sixteen cycle times taken from dates already on the records: enquiry to first contact, first visit and booking; booking to agreement registration and to first demand; demand sent to first receipt; approval applied to approved; milestone ready to certified; PO approved to first receipt and receipt to vendor bill; indent to approval and approval to RFQ; RA draft to approval and approval to payment; snag opened to fixed and to verified.
+  - **How it reads.** `GET /api/reports/process-kpi?from=&to=&project_id=` returns, for each step, the count, median, 90th percentile and (where a target is set in Settings) the share completed within target, plus the same figures by project and by person. Medians and percentiles are worked out in code from one statement per step; no table is written, no money or approval rule changes and no cron is added.
+  - **Where it lives.** A new **Process health** tab on Reports with a date range and project filter, the per-project and per-person breakdown for the step you pick, and a **Download CSV**. Export follows the existing Reports export permission.
+  - **Targets.** Settings gains four optional targets (`kpi.lead_hours`, `kpi.approval_days`, `kpi.ra_days`, `kpi.snag_days`); with no target set the step simply shows no compliance figure.
+  - **Scope guard.** A project filter the user cannot see is refused rather than quietly widened to every project.
+  - Tests: `tests/kpi.mjs` (17 checks: a measured three-day approval, all sixteen steps, breakdowns, targets, date guard, project guard, site read, export permission, CSV), added to the CI suite list. Service-worker cache v55.
 - Phase 3G of the workflow review: one party master across vendors, contractors, professionals and brokers.
   - A new **Parties** screen (`public/pages46.js`) lists one record per real-world firm or person and shows which registers it is used in. Search matches name, GSTIN or phone.
   - **Unique tax identifiers.** `parties` holds one row per party with a unique normalised GSTIN and a unique keyed PAN hash when present (migration `0062_party_master.sql`). Adding a vendor, contractor, professional or broker whose GSTIN or PAN is already on a party links the new record to that party and tells the user; a shared name or phone only warns, because two firms can share an accountant's number.
