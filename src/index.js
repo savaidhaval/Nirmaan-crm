@@ -52,6 +52,8 @@ import { registerAi } from './routes/ai.js';
 import { registerProfessionals } from './routes/professionals.js';
 import { registerPartyDocs, partyDocsSweep } from './routes/partydocs.js';
 import { registerExpiry } from './routes/expiry.js';
+import { registerParties } from './routes/parties.js';
+import { findPartyMatch, ensureParty, gstinProblem } from './core/parties.js';
 import { registerStores, grnStockStatements, lowStockSweep, stockItemExists, issuedForWo } from './routes/stores.js';
 import { registerBudget, checkHeadOver, headBelongsToProject, headsOnPo, boqItemInProject } from './routes/budget.js';
 import { registerContractors, raDueSweep, activeContractorsForProject, contractorNames, woItemsForDrawing, woInProject, approvedWosForProject, boqProgressCon } from './routes/contractors.js';
@@ -1259,14 +1261,24 @@ router.post('/api/procurement/vendors', async (req, env) => {
       const { name, category, contact_person, phone, email, gstin, address, rating, notes } = body;
       if (!name) return json({ ok: false, error: 'Vendor name is required.' }, 400);
       if (body.pan && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(String(body.pan).trim())) return json({ ok: false, error: 'PAN looks wrong (format ABCDE1234F).' }, 400);
+      const gstinClean = String(gstin || '').trim().toUpperCase();
+      const gstinErr = gstinProblem(gstinClean);
+      if (gstinErr) return json({ ok: false, error: gstinErr }, 400);
+      const dup = await findPartyMatch(env, { gstin: gstinClean, pan: body.pan, phone, name });
       const panEnc = body.pan ? 'enc:' + (await encryptSetting(env, String(body.pan).trim().toUpperCase())) : null;
       const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
       const agreementNo = String(body.agreement_no || '').trim().slice(0, 80) || null;
       const agreementTill = String(body.agreement_valid_till || '').trim().slice(0, 10) || null;
       if (agreementTill && !/^\d{4}-\d{2}-\d{2}$/.test(agreementTill)) return json({ ok: false, error: 'Enter the agreement valid till date as YYYY-MM-DD.' }, 400);
-      const result = await env.DB.prepare(`INSERT INTO pro_vendors (name, category, contact_person, phone, email, gstin, pan, address, rating, notes, created_at, agreement_no, agreement_valid_till) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(name, category || '', contact_person || '', phone || '', email || '', gstin || '', panEnc, address || '', rating || 0, notes || '', now, agreementNo, agreementTill).run();
+      const result = await env.DB.prepare(`INSERT INTO pro_vendors (name, category, contact_person, phone, email, gstin, pan, address, rating, notes, created_at, agreement_no, agreement_valid_till) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(name, category || '', contact_person || '', phone || '', email || '', gstinClean, panEnc, address || '', rating || 0, notes || '', now, agreementNo, agreementTill).run();
+      const party = await ensureParty(env, { table: 'vendor', id: result.meta.last_row_id, name, gstin: gstinClean, pan: body.pan, phone, now });
       await env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, 'pro_vendors', ?, ?, ?)`).bind(user.user_id, 'create', result.meta.last_row_id, `Created vendor "${name}"`, now).run();
-      return json({ ok: true, data: { id: result.meta.last_row_id } });
+      const warning = dup
+        ? (dup.matched_on === 'gstin' || dup.matched_on === 'pan'
+          ? `This ${dup.matched_on === 'pan' ? 'PAN' : 'GSTIN'} is already on "${dup.name}". The new record has been linked to that party.`
+          : `Another party already uses this ${dup.matched_on === 'phone' ? 'phone number' : 'name'}: ${dup.name}. Check Parties if this is the same firm.`)
+        : null;
+      return json({ ok: true, data: { id: result.meta.last_row_id, party_id: party.id, warning } });
     } catch (e) {
       return serverError(e, 'vendor-create');
     }
@@ -2418,9 +2430,12 @@ router.post('/api/sales/partners', async (req, env) => {
     if (!['owner', 'pm', 'accounts'].includes(req.user.role)) return json({ ok: false, error: 'Not allowed.' }, 403);
     const b = await req.json();
     if (!b.firm) return json({ ok: false, error: 'Firm name is required.' }, 400);
+    const dup = await findPartyMatch(env, { phone: b.phone, name: b.firm });
     const r = await env.DB.prepare('INSERT INTO sal_partners (firm, contact, phone, rera_no, brokerage_default_bp, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(b.firm, b.contact || '', b.phone || '', b.rera_no || '', Math.round(Number(b.brokerage_default_bp) || 0), nowStr()).run();
-    return json({ ok: true, data: { id: r.meta.last_row_id } });
+    await ensureParty(env, { table: 'broker', id: r.meta.last_row_id, name: b.firm, gstin: b.gstin, phone: b.phone, now: nowStr() });
+    const warning = dup ? `Another party already uses this ${dup.matched_on === 'phone' ? 'phone number' : 'name'}: ${dup.name}. Check Parties if this is the same firm.` : null;
+    return json({ ok: true, data: { id: r.meta.last_row_id, warning } });
   });
 });
 
@@ -2570,6 +2585,7 @@ registerProcurement2(router, { withAuth, json, serverError, visibleProjectIds, n
 registerStores(router, { withAuth, json, serverError, visibleProjectIds, nowStr, csvBom, woInProject, approvedWosForProject });
 registerPartyDocs(router, { withAuth, json, serverError, nowStr, getSetting });
 registerExpiry(router, { withAuth, json, serverError, visibleProjectIds });
+registerParties(router, { withAuth, json, serverError, nowStr, decryptSetting });
 registerProfile(router, { withAuth, json, serverError, visibleProjectIds, nowStr, getSetting, printBrand, csvBom });
 registerFeasibility(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
 registerVisits(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, leadAccess, csvBom });

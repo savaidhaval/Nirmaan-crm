@@ -176,6 +176,8 @@ Add to contractor onboarding: labour/BOCW licence number and expiry, PF and ESIC
 
 This is a data migration, so run a duplicate report first and clean the data before adding constraints.
 
+**Implemented (Phase 3G):** a `parties` table holds one row per real-world firm or person, with a unique normalised GSTIN and a unique keyed PAN hash when present. Vendors, contractors, professionals and brokers point at their party (contractors, professionals and brokers can also point at a vendor record). Adding a record whose GSTIN or PAN is already on a party links it to that party and tells the user; a shared name or phone only warns. The new **Parties** screen lists every party, shows which registers use it and offers a read-only ledger across purchase bills, RA bills and brokerage. A duplicate report groups parties sharing a name or phone, the Owner can fill the PAN hashes the migration cannot compute (they need `APP_KEY`), and two parties can be merged, which is refused when their GSTINs or PANs differ.
+
 ### H. Document expiry calendar (P2)
 
 One read-only calendar over approvals, bank guarantees, broker RERA, contractor licences and insurance, vendor agreements, project RERA, and CHS warranties. Filter by project, type, and owner. Feed the 30/15/7-day alerts into the existing 08:00 digest.

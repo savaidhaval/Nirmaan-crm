@@ -121,6 +121,8 @@ async function act(promise, okMsg) {
   try {
     const r = await promise;
     if (okMsg) toast(okMsg);
+    const warning = r && r.data && r.data.warning;
+    if (warning) toast(warning, 6000);
     return r;
   } catch (e) {
     toast(e.message, 5000);
