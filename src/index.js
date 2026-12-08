@@ -54,6 +54,9 @@ import { registerPartyDocs, partyDocsSweep } from './routes/partydocs.js';
 import { registerExpiry } from './routes/expiry.js';
 import { registerParties } from './routes/parties.js';
 import { registerKpi } from './routes/kpi.js';
+import { registerDelegation } from './routes/delegation.js';
+import { delegationFor } from './core/delegation.js';
+import { audit } from './core/audit.js';
 import { findPartyMatch, ensureParty, gstinProblem } from './core/parties.js';
 import { registerStores, grnStockStatements, lowStockSweep, stockItemExists, issuedForWo } from './routes/stores.js';
 import { registerBudget, checkHeadOver, headBelongsToProject, headsOnPo, boqItemInProject } from './routes/budget.js';
@@ -108,8 +111,11 @@ async function withAuth(req, env, module, action, handler, requireHeader = true)
   if (['POST', 'PUT', 'DELETE'].includes(req.method) && !/multipart\/form-data/i.test(req.headers.get('content-type') || '') && Number(req.headers.get('content-length') || 0) > 1048576) {
     return json({ ok: false, error: 'That request is too large.' }, 413);
   }
+  let delegation = null;
   if (!userCan(user, module, action)) {
-    return json({ ok: false, error: 'Not allowed.' }, 403);
+    // Phase 3J: a dated, audited cover may satisfy an approval ("A") for the named person.
+    delegation = await delegationFor(env, user, module, action, new URL(req.url).pathname);
+    if (!delegation) return json({ ok: false, error: 'Not allowed.' }, 403);
   }
   if (requireHeader && ['POST', 'PUT', 'DELETE'].includes(req.method)) {
     if (req.headers.get('X-NirmaanCRM') !== '1') {
@@ -122,12 +128,18 @@ async function withAuth(req, env, module, action, handler, requireHeader = true)
   if (gatePid) { const refused = await projectGate(env, user, gatePid, module, req.method, json); if (refused) return refused; }
   req.user = user;
   req.env = env;
+  req.delegation = delegation;
   // The project picker: GET ?project_id=N narrows every project-scoped list to that project (permissions.visibleProjectIds).
   if (req.method === 'GET') {
     const pid = Number(new URL(req.url).searchParams.get('project_id'));
     if (pid > 0) user.scopeProject = pid;
   }
-  return handler(req, env);
+  const response = await handler(req, env);
+  if (delegation && response && response.ok) {
+    await audit(env, user.user_id, 'delegated_action', 'approval_delegates', delegation.id,
+      `${req.method} ${new URL(req.url).pathname} on behalf of ${delegation.from_name} (${module})`);
+  }
+  return response;
 }
 
 // ---------- Health (public) ----------
@@ -2588,6 +2600,7 @@ registerPartyDocs(router, { withAuth, json, serverError, nowStr, getSetting });
 registerExpiry(router, { withAuth, json, serverError, visibleProjectIds });
 registerParties(router, { withAuth, json, serverError, nowStr, decryptSetting });
 registerKpi(router, { withAuth, json, serverError, visibleProjectIds, getSetting, csvBom });
+registerDelegation(router, { withAuth, json, serverError, nowStr });
 registerProfile(router, { withAuth, json, serverError, visibleProjectIds, nowStr, getSetting, printBrand, csvBom });
 registerFeasibility(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
 registerVisits(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, leadAccess, csvBom });

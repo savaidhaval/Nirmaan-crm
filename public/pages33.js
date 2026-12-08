@@ -4,7 +4,7 @@
 
 // Screens that belong to the company, not to one project. Everything else needs a project to be chosen first.
 const ORG_ROUTES = new Set(['home', 'welcome', 'dashboard', 'ai', 'insights', 'tasks', 'bd', 'projects', 'team', 'people', 'documents', 'professionals', 'branding', 'sharelinks',
-  'users', 'audit', 'datatools', 'storage', 'email', 'settings', 'profile', 'workreport', 'security', 'notifications', 'help', 'password', 'more']);
+  'users', 'audit', 'datatools', 'storage', 'email', 'settings', 'profile', 'workreport', 'security', 'notifications', 'help', 'password', 'more', 'parties', 'delegation']);
 const ORG_GROUPS = [
   ['Company', ['bd', 'projects', 'tasks', 'ai', 'insights', 'dashboard']],
   ['People', ['team', 'people']],

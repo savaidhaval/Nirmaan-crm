@@ -204,6 +204,8 @@ Show median, 90th percentile, and SLA compliance by project and by person. This 
 
 Add an audited `approval_delegates` table: from user, to user, module/type, start date, end date, reason. Delegated actions are recorded as "on behalf of". The Owner PIN should not be delegable; only non-PIN approvals should be.
 
+**Implemented (Phase 3J):** `approval_delegates` (migration `0063`) holds from user, to user, module, start date, inclusive end date, reason, active/revoked. Anyone may arrange cover for their own approvals; the Owner may arrange anyone's; either party or the Owner can end it early. A cover widens only the approval step (`A`) for its module and dates (`src/core/delegation.js`), and never a PIN-gated approval or an Owner-only rule, so the Owner PIN stays with the Owner. Each action under cover writes a `delegated_action` audit line naming the person covered; the Tasks page shows a banner naming who you are covering for. Screens: **Delegation** (`public/pages47.js`). No new cron, no change to approval limits.
+
 ### K. Buyer file and links (P3)
 
 A booking 360 with a timeline and checklist. If buyer-facing links are allowed, use the existing expiring, revocable link pattern for KYC (PAN and address proof only, no Aadhaar image), payment schedule, receipts, AFS status, and possession steps. This needs a decision because the current rule is staff-entered KYC.
