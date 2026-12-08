@@ -52,6 +52,13 @@ import { registerAi } from './routes/ai.js';
 import { registerProfessionals } from './routes/professionals.js';
 import { registerPartyDocs, partyDocsSweep } from './routes/partydocs.js';
 import { registerExpiry } from './routes/expiry.js';
+import { registerParties } from './routes/parties.js';
+import { registerKpi } from './routes/kpi.js';
+import { registerDelegation } from './routes/delegation.js';
+import { registerBuyerLinks } from './routes/buyer_link.js';
+import { delegationFor } from './core/delegation.js';
+import { audit } from './core/audit.js';
+import { findPartyMatch, ensureParty, gstinProblem } from './core/parties.js';
 import { registerStores, grnStockStatements, lowStockSweep, stockItemExists, issuedForWo } from './routes/stores.js';
 import { registerBudget, checkHeadOver, headBelongsToProject, headsOnPo, boqItemInProject } from './routes/budget.js';
 import { registerContractors, raDueSweep, activeContractorsForProject, contractorNames, woItemsForDrawing, woInProject, approvedWosForProject, boqProgressCon } from './routes/contractors.js';
@@ -105,8 +112,11 @@ async function withAuth(req, env, module, action, handler, requireHeader = true)
   if (['POST', 'PUT', 'DELETE'].includes(req.method) && !/multipart\/form-data/i.test(req.headers.get('content-type') || '') && Number(req.headers.get('content-length') || 0) > 1048576) {
     return json({ ok: false, error: 'That request is too large.' }, 413);
   }
+  let delegation = null;
   if (!userCan(user, module, action)) {
-    return json({ ok: false, error: 'Not allowed.' }, 403);
+    // Phase 3J: a dated, audited cover may satisfy an approval ("A") for the named person.
+    delegation = await delegationFor(env, user, module, action, new URL(req.url).pathname);
+    if (!delegation) return json({ ok: false, error: 'Not allowed.' }, 403);
   }
   if (requireHeader && ['POST', 'PUT', 'DELETE'].includes(req.method)) {
     if (req.headers.get('X-NirmaanCRM') !== '1') {
@@ -119,12 +129,18 @@ async function withAuth(req, env, module, action, handler, requireHeader = true)
   if (gatePid) { const refused = await projectGate(env, user, gatePid, module, req.method, json); if (refused) return refused; }
   req.user = user;
   req.env = env;
+  req.delegation = delegation;
   // The project picker: GET ?project_id=N narrows every project-scoped list to that project (permissions.visibleProjectIds).
   if (req.method === 'GET') {
     const pid = Number(new URL(req.url).searchParams.get('project_id'));
     if (pid > 0) user.scopeProject = pid;
   }
-  return handler(req, env);
+  const response = await handler(req, env);
+  if (delegation && response && response.ok) {
+    await audit(env, user.user_id, 'delegated_action', 'approval_delegates', delegation.id,
+      `${req.method} ${new URL(req.url).pathname} on behalf of ${delegation.from_name} (${module})`);
+  }
+  return response;
 }
 
 // ---------- Health (public) ----------
@@ -644,7 +660,7 @@ router.get('/api/settings', async (req, env) => {
         try { settings[r.key] = await getSetting(env, r.key); } catch (e) { settings[r.key] = '[unreadable]'; }
       }
       // Values the code uses when nothing is saved yet, so the screen shows what is really in force.
-      const DEFAULTS = { 'con.variation_owner_limit_paise': 50000000, 'con.advance_recovery_bp': 1000, 'con.dlp_months': 60, 'pro.tolerance_bp': 300, 'tax.tds_no_pan_bp': 2000, 'rera.cert_valid_days': 90, 'qa.cube_7day_pct_bp': 6500, 'bd.vacate_to_plinth_months': 7, 'bd.completion_months': 36, 'wf.escalate_after_days': 7 };
+      const DEFAULTS = { 'con.variation_owner_limit_paise': 50000000, 'con.advance_recovery_bp': 1000, 'con.dlp_months': 60, 'pro.tolerance_bp': 300, 'tax.tds_no_pan_bp': 2000, 'rera.cert_valid_days': 90, 'qa.cube_7day_pct_bp': 6500, 'bd.vacate_to_plinth_months': 7, 'bd.completion_months': 36, 'wf.escalate_after_days': 7, 'kpi.lead_hours': 24, 'kpi.approval_days': 7, 'kpi.ra_days': 7, 'kpi.snag_days': 7 };
       for (const [k, v] of Object.entries(DEFAULTS)) if (settings[k] == null || settings[k] === '') settings[k] = v;
       return json({ ok: true, data: { settings } });
     } catch (e) {
@@ -659,7 +675,7 @@ const EDITABLE_SETTINGS = ['sales.possession_notice_days', 'hv.link_days', 'hv.t
   'interest.rate_bp', 'interest.grace_days', 'interest.enabled', 'security.require_mfa_roles', 'tax.stamp_duty_bp', 'tax.metro_cess_bp', 'tax.women_concession_bp', 'tax.registration_bp', 'tax.registration_cap_paise', 'tax.gst_bp',
   'con.enabled', 'con.pm_approval_limit_paise', 'con.gst_bp', 'con.tds_bp', 'con.compliance_gate', 'budget.gst_basis', 'petty.low_balance_paise', 'ai.enabled', 'ai.daily_limit', 'ai.model', 'rera.designated_pct_bp', 'fea.review_days', 'red.member_doc_checklist', 'red.rent_due_day', 'red.oc_grace_days', 'red.demolition_proofs', 'red.rtgs_min_paise', 'apr.alert_days', 'bank.keep_days', 'drawing.ack_hours', 'sales.bulk_daily_limit', 'sales.bulk_chunk', 'sales.demand_link_days', 'sales.visit_objections', 'sales.visit_radius_m',
   'sales.letter_signatory', 'sales.collection_account_text', 'sales.cancel_cap_bp', 'sales.refund_days', 'sales.cancel_admin_paise', 'sales.afs_gate', 'tax.tds_194ia_on', 'tax.tds_194ia_threshold_paise', 'tax.tds_194ia_bp', 'sales.receipt_backdate_days', 'sales.remind_before_days', 'sales.remind_interest_days', 'sales.bank_followup_days', 'pro.grn_gate', 'stk.wastage_alert_bp', 'stk.wastage_defaults', 'site.dpr_radius_m', 'site.dual_signoff', 'con.gst_hold', 'sales.sla_minutes', 'sales.rehold_block_hours', 'sales.lock_above_cc', 'sales.hold_needs_token', 'sales.broker_needs_confirmation', 'sales.source_lock_days', 'sales.token_cleared_hold_days', 'sales.brochure_url', 'sales.map_url',
-  'sales.receipt_approval_limit_paise', 'sales.discount_pm_limit_paise', 'sales.handover_template', 'apr.designations', 'con.variation_owner_limit_paise', 'con.advance_recovery_bp', 'con.dlp_months', 'pro.tolerance_bp', 'tax.tds_no_pan_bp', 'rera.cert_valid_days', 'qa.pour_checklist', 'qa.cube_7day_pct_bp', 'dpr.activities', 'dpr.safety_checks', 'projects.start_gate', 'bd.vacate_to_plinth_months', 'bd.completion_months', 'bd.steps_79a', 'wf.escalation_owners', 'wf.escalate_after_days'];
+  'sales.receipt_approval_limit_paise', 'sales.discount_pm_limit_paise', 'sales.handover_template', 'apr.designations', 'con.variation_owner_limit_paise', 'con.advance_recovery_bp', 'con.dlp_months', 'pro.tolerance_bp', 'tax.tds_no_pan_bp', 'rera.cert_valid_days', 'qa.pour_checklist', 'qa.cube_7day_pct_bp', 'dpr.activities', 'dpr.safety_checks', 'projects.start_gate', 'bd.vacate_to_plinth_months', 'bd.completion_months', 'bd.steps_79a', 'wf.escalation_owners', 'wf.escalate_after_days', 'kpi.lead_hours', 'kpi.approval_days', 'kpi.ra_days', 'kpi.snag_days'];
 
 router.post('/api/settings/:key', async (req, env) => {
   return withAuth(req, env, 'users_settings', 'E', async (req, env) => {
@@ -1259,14 +1275,24 @@ router.post('/api/procurement/vendors', async (req, env) => {
       const { name, category, contact_person, phone, email, gstin, address, rating, notes } = body;
       if (!name) return json({ ok: false, error: 'Vendor name is required.' }, 400);
       if (body.pan && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(String(body.pan).trim())) return json({ ok: false, error: 'PAN looks wrong (format ABCDE1234F).' }, 400);
+      const gstinClean = String(gstin || '').trim().toUpperCase();
+      const gstinErr = gstinProblem(gstinClean);
+      if (gstinErr) return json({ ok: false, error: gstinErr }, 400);
+      const dup = await findPartyMatch(env, { gstin: gstinClean, pan: body.pan, phone, name });
       const panEnc = body.pan ? 'enc:' + (await encryptSetting(env, String(body.pan).trim().toUpperCase())) : null;
       const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
       const agreementNo = String(body.agreement_no || '').trim().slice(0, 80) || null;
       const agreementTill = String(body.agreement_valid_till || '').trim().slice(0, 10) || null;
       if (agreementTill && !/^\d{4}-\d{2}-\d{2}$/.test(agreementTill)) return json({ ok: false, error: 'Enter the agreement valid till date as YYYY-MM-DD.' }, 400);
-      const result = await env.DB.prepare(`INSERT INTO pro_vendors (name, category, contact_person, phone, email, gstin, pan, address, rating, notes, created_at, agreement_no, agreement_valid_till) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(name, category || '', contact_person || '', phone || '', email || '', gstin || '', panEnc, address || '', rating || 0, notes || '', now, agreementNo, agreementTill).run();
+      const result = await env.DB.prepare(`INSERT INTO pro_vendors (name, category, contact_person, phone, email, gstin, pan, address, rating, notes, created_at, agreement_no, agreement_valid_till) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(name, category || '', contact_person || '', phone || '', email || '', gstinClean, panEnc, address || '', rating || 0, notes || '', now, agreementNo, agreementTill).run();
+      const party = await ensureParty(env, { table: 'vendor', id: result.meta.last_row_id, name, gstin: gstinClean, pan: body.pan, phone, now });
       await env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, 'pro_vendors', ?, ?, ?)`).bind(user.user_id, 'create', result.meta.last_row_id, `Created vendor "${name}"`, now).run();
-      return json({ ok: true, data: { id: result.meta.last_row_id } });
+      const warning = dup
+        ? (dup.matched_on === 'gstin' || dup.matched_on === 'pan'
+          ? `This ${dup.matched_on === 'pan' ? 'PAN' : 'GSTIN'} is already on "${dup.name}". The new record has been linked to that party.`
+          : `Another party already uses this ${dup.matched_on === 'phone' ? 'phone number' : 'name'}: ${dup.name}. Check Parties if this is the same firm.`)
+        : null;
+      return json({ ok: true, data: { id: result.meta.last_row_id, party_id: party.id, warning } });
     } catch (e) {
       return serverError(e, 'vendor-create');
     }
@@ -2418,9 +2444,12 @@ router.post('/api/sales/partners', async (req, env) => {
     if (!['owner', 'pm', 'accounts'].includes(req.user.role)) return json({ ok: false, error: 'Not allowed.' }, 403);
     const b = await req.json();
     if (!b.firm) return json({ ok: false, error: 'Firm name is required.' }, 400);
+    const dup = await findPartyMatch(env, { phone: b.phone, name: b.firm });
     const r = await env.DB.prepare('INSERT INTO sal_partners (firm, contact, phone, rera_no, brokerage_default_bp, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(b.firm, b.contact || '', b.phone || '', b.rera_no || '', Math.round(Number(b.brokerage_default_bp) || 0), nowStr()).run();
-    return json({ ok: true, data: { id: r.meta.last_row_id } });
+    await ensureParty(env, { table: 'broker', id: r.meta.last_row_id, name: b.firm, gstin: b.gstin, phone: b.phone, now: nowStr() });
+    const warning = dup ? `Another party already uses this ${dup.matched_on === 'phone' ? 'phone number' : 'name'}: ${dup.name}. Check Parties if this is the same firm.` : null;
+    return json({ ok: true, data: { id: r.meta.last_row_id, warning } });
   });
 });
 
@@ -2570,6 +2599,9 @@ registerProcurement2(router, { withAuth, json, serverError, visibleProjectIds, n
 registerStores(router, { withAuth, json, serverError, visibleProjectIds, nowStr, csvBom, woInProject, approvedWosForProject });
 registerPartyDocs(router, { withAuth, json, serverError, nowStr, getSetting });
 registerExpiry(router, { withAuth, json, serverError, visibleProjectIds });
+registerParties(router, { withAuth, json, serverError, nowStr, decryptSetting });
+registerKpi(router, { withAuth, json, serverError, visibleProjectIds, getSetting, csvBom });
+registerDelegation(router, { withAuth, json, serverError, nowStr });
 registerProfile(router, { withAuth, json, serverError, visibleProjectIds, nowStr, getSetting, printBrand, csvBom });
 registerFeasibility(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
 registerVisits(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, leadAccess, csvBom });
@@ -2602,6 +2634,7 @@ registerAreas(router, { withAuth, json, serverError, visibleProjectIds, nowStr }
 registerM4Letters(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, printBrand });
 registerM5(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, printBrand });
 registerM5b(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, printBrand, sendMail, publicBase, clientIp, checkRateLimit });
+registerBuyerLinks(router, { withAuth, json, serverError, visibleProjectIds, nowStr, getSetting, printBrand, clientIp, checkRateLimit });
 registerM4Gaps(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr });
 registerM3Gaps(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr });
 registerM2Step3(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
@@ -3772,7 +3805,7 @@ export default {
         return json({ ok: true, env: env.ENVIRONMENT || 'production' });
       }
       await ensureBootstrap(env);
-      if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/brand/')) {
+      if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/b/') || path.startsWith('/brand/')) {
         // Test builds only (QCOUNT_LOG is set in .dev.vars / CI, never in production): report how many database statements a request used.
         if (env.QCOUNT_LOG) {
           let n = 0; const db = env.DB;

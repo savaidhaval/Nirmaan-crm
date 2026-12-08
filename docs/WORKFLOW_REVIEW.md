@@ -176,6 +176,8 @@ Add to contractor onboarding: labour/BOCW licence number and expiry, PF and ESIC
 
 This is a data migration, so run a duplicate report first and clean the data before adding constraints.
 
+**Implemented (Phase 3G):** a `parties` table holds one row per real-world firm or person, with a unique normalised GSTIN and a unique keyed PAN hash when present. Vendors, contractors, professionals and brokers point at their party (contractors, professionals and brokers can also point at a vendor record). Adding a record whose GSTIN or PAN is already on a party links it to that party and tells the user; a shared name or phone only warns. The new **Parties** screen lists every party, shows which registers use it and offers a read-only ledger across purchase bills, RA bills and brokerage. A duplicate report groups parties sharing a name or phone, the Owner can fill the PAN hashes the migration cannot compute (they need `APP_KEY`), and two parties can be merged, which is refused when their GSTINs or PANs differ.
+
 ### H. Document expiry calendar (P2)
 
 One read-only calendar over approvals, bank guarantees, broker RERA, contractor licences and insurance, vendor agreements, project RERA, and CHS warranties. Filter by project, type, and owner. Feed the 30/15/7-day alerts into the existing 08:00 digest.
@@ -196,15 +198,21 @@ Add a read-only "Process health" report and CSV:
 
 Show median, 90th percentile, and SLA compliance by project and by person. This is the report that tells you where the workflow is actually broken.
 
+**Implemented (Phase 3I):** a read-only **Process health** tab on Reports (and `GET /api/reports/process-kpi`) covering sixteen steps from the list above: enquiry to first contact, visit and booking; booking to AFS registration and to first demand; demand to first receipt; approval applied to approved; milestone ready to certified; PO to first receipt and receipt to vendor bill; indent to approval and to RFQ; RA draft to approval and to payment; snag opened to fixed and to verified. Each step shows count, median, 90th percentile and — where an optional target is set in Settings — the share within target, broken down by project and by person. It reads the dates already on the records, writes nothing, adds no cron and changes no money or approval rule, and the CSV follows the existing export permission. A project filter outside the user's scope is refused rather than widened to all projects.
+
 ### J. Delegation and out-of-office (P3)
 
 Add an audited `approval_delegates` table: from user, to user, module/type, start date, end date, reason. Delegated actions are recorded as "on behalf of". The Owner PIN should not be delegable; only non-PIN approvals should be.
+
+**Implemented (Phase 3J):** `approval_delegates` (migration `0063`) holds from user, to user, module, start date, inclusive end date, reason, active/revoked. Anyone may arrange cover for their own approvals; the Owner may arrange anyone's; either party or the Owner can end it early. A cover widens only the approval step (`A`) for its module and dates (`src/core/delegation.js`), and never a PIN-gated approval or an Owner-only rule, so the Owner PIN stays with the Owner. Each action under cover writes a `delegated_action` audit line naming the person covered; the Tasks page shows a banner naming who you are covering for. Screens: **Delegation** (`public/pages47.js`). No new cron, no change to approval limits.
 
 ### K. Buyer file and links (P3)
 
 A booking 360 with a timeline and checklist. If buyer-facing links are allowed, use the existing expiring, revocable link pattern for KYC (PAN and address proof only, no Aadhaar image), payment schedule, receipts, AFS status, and possession steps. This needs a decision because the current rule is staff-entered KYC.
 
 **Implemented (Phase 2F, staff side only):** the booking has a **Buyer 360** view for Sales, Accounts, the PM and the Owner. One read shows the money (demanded, received, outstanding, overdue), the booking-file checklist, the possession chain, the home loan and a dated activity timeline (`GET /api/sales/bookings/:id/360`, 6 statements, read-only). It never returns the PAN or the masked Aadhaar. There is no buyer-facing link: KYC stays staff-entered, and a buyer link remains a Phase 3 decision (if built, PAN and address proof only, no Aadhaar image).
+
+**Implemented (Phase 3K):** a booking now offers a buyer file link (`sal_buyer_links`, migration `0064`) at `/b/<token>`. It shows the payment schedule, receipts, Agreement for Sale status and possession steps that staff entered, with demanded/paid/outstanding/overdue totals. It selects only safe columns, so the PAN, Aadhaar, address, phone, email and KYC documents are never sent. Sales, Accounts, the PM and the Owner create a 7–60 day link and can turn it off; creation, revocation and each opening (view count, last seen) are recorded. Public reads are rate-limited. No new cron.
 
 ### L. Mobile approvals (P3)
 

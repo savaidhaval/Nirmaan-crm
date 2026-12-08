@@ -87,6 +87,7 @@ async function buyer360(id) {
   let d;
   try { d = (await api(`/api/sales/bookings/${id}/360`)).data; } catch (e) { toast(e.message, 4000); return; }
   const b = d.booking, m = d.money, tl = d.timeline || [];
+  const canShare = ['owner', 'pm', 'accounts', 'sales'].includes(currentUser.role);
   const tick = (ok) => ok ? '✓' : '○';
   const ov = document.createElement('div'); ov.className = 'modal-overlay';
   ov.innerHTML = `<div class="modal"><h2>Buyer 360 — ${esc(b.customer_name)}</h2>
@@ -103,8 +104,44 @@ async function buyer360(id) {
     ${d.possession.steps.map((s) => `<p>${tick(s.done)} ${esc(s.label)} <span class="muted">· ${esc(s.detail)}</span></p>`).join('')}
     <h3>Home loan</h3>${d.loan ? `<p><b>${esc(d.loan.bank)}</b> · sanctioned ${moneyP(d.loan.sanction_paise)} · disbursed ${moneyP(d.loan.disbursed_paise)}</p>` : '<p class="muted">No loan recorded.</p>'}
     <h3>Activity</h3>${tl.map((x) => `<p><span class="muted">${esc(x.date)}</span> — ${esc(x.label)}${x.by ? ` <span class="muted">· ${esc(x.by)}</span>` : ''}</p>`).join('') || '<p class="muted">Nothing recorded yet.</p>'}
+    <h3>Buyer file link</h3>
+    <p class="muted">An expiring, revocable link that shows the buyer only what the office has entered: the payment schedule, receipts, agreement status and possession steps. It never shows KYC, PAN, Aadhaar or the address.</p>
+    <div id="b360-links"><p class="muted">Loading…</p></div>
+    ${canShare ? '<div class="row-btns"><button class="btn small btn-primary" id="b360-link">Send buyer file link</button></div>' : ''}
     <div class="modal-actions"><button class="btn btn-primary" id="b360-close">Close</button></div></div>`;
   document.body.appendChild(ov);
+  const linksBox = ov.querySelector('#b360-links');
+  const drawLinks = async () => {
+    if (!linksBox) return;
+    try {
+      const ls = (await api(`/api/sales/bookings/${id}/buyer-links`)).data.links;
+      linksBox.innerHTML = ls.map((l) => `<div class="card" style="margin:8px 0"><div class="row"><div>
+        <b>${esc(l.state)}</b> <span class="muted">· ${esc(String(l.expires_at || '').slice(0, 10))} · opened ${l.view_count || 0} time(s)${l.by_name ? ' · by ' + esc(l.by_name) : ''}</span></div>
+        ${l.state === 'active' && canShare ? `<button class="btn small" data-bl-revoke="${l.id}">Turn off</button>` : ''}</div></div>`).join('') || '<p class="muted">No link yet.</p>';
+      linksBox.querySelectorAll('[data-bl-revoke]').forEach((x) => { x.onclick = async () => {
+        if (confirm('Turn this link off? The buyer will no longer be able to open it.') && await act(api(`/api/sales/buyer-links/${x.dataset.blRevoke}/revoke`, { method: 'POST', body: {} }), 'Link turned off')) drawLinks();
+      }; });
+    } catch (e) { linksBox.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+  };
+  drawLinks();
+  const linkBtn = ov.querySelector('#b360-link');
+  if (linkBtn) linkBtn.onclick = async () => {
+    const v = await openForm({ title: 'Send buyer file link', intro: 'The buyer opens a private page with the payment schedule, receipts, agreement status and possession steps. The link expires and can be turned off at any time.', fields: [
+      { name: 'days', label: 'Valid for', type: 'select', options: [['7', '7 days'], ['14', '14 days'], ['30', '30 days'], ['60', '60 days']], value: '14' }] });
+    if (!v) return;
+    linkBtn.disabled = true;
+    try {
+      const r = await act(api(`/api/sales/bookings/${id}/buyer-link`, { method: 'POST', body: { days: Number(v.days) } }), 'Buyer file link made');
+      if (r) {
+        const url = location.origin + r.data.url;
+        await drawLinks();
+        linksBox.insertAdjacentHTML('afterbegin', `<div class="card" style="margin:8px 0;border-left:4px solid #2563eb"><b>New link — valid ${r.data.days} days</b>
+          <p style="word-break:break-all"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a></p>
+          <button class="btn small" id="b360-copy">Copy link</button></div>`);
+        const cp = ov.querySelector('#b360-copy'); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast(url, 6000); } };
+      }
+    } finally { linkBtn.disabled = false; }
+  };
   ov.querySelector('#b360-close').onclick = () => ov.remove();
   ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
 }

@@ -1,8 +1,9 @@
-// routes/contractors.js — WP-5: contractors, work orders, running-account (RA) bills, advance and retention ledger.
+// routes/contractors.js - WP-5: contractors, work orders, running-account (RA) bills, advance and retention ledger.
 // Labour is paid through contractors, so there is no payroll. All money is integer paise; rates for GST/TDS are settings.
 import { emit } from '../core/events.js';
 import { approvalState, isDate, demolitionBlock, ccFloorBlock } from '../core/gates.js';
 import { ccOverFloor, boqCapProblem } from './m3gaps.js';
+import { findPartyMatch, ensureParty, gstinProblem } from '../core/parties.js';
 
 const rupees = (p) => '₹' + (Number(p) / 100).toLocaleString('en-IN');
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -212,14 +213,24 @@ export function registerContractors(router, h) {
       const name = String(b.name || '').trim();
       if (!name) return json({ ok: false, error: 'Contractor name is required.' }, 400);
       if (b.pan && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(String(b.pan).trim())) return json({ ok: false, error: 'PAN looks wrong (format ABCDE1234F).' }, 400);
+      const gstinClean = String(b.gstin || '').trim().toUpperCase();
+      const gstinErr = gstinProblem(gstinClean);
+      if (gstinErr) return json({ ok: false, error: gstinErr }, 400);
+      const dup = await findPartyMatch(env, { gstin: gstinClean, pan: b.pan, phone: b.phone, name });
       const pan = b.pan ? await encryptSetting(env, String(b.pan).trim().toUpperCase()) : null;
       const cf = complianceFields(b);
       const badDate = complianceDateProblem(cf);
       if (badDate) return json({ ok: false, error: badDate }, 400);
-      const r = await env.DB.prepare('INSERT INTO con_contractors (name, phone, trade, pan_enc, gstin, created_at, bocw_licence_no, bocw_expiry, pf_no, esic_no, wc_policy_no, wc_expiry, agreement_valid_till, safety_induction_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(name.slice(0, 120), String(b.phone || '').slice(0, 20), String(b.trade || '').slice(0, 60), pan, String(b.gstin || '').slice(0, 20), nowStr(), cf.bocw_licence_no, cf.bocw_expiry, cf.pf_no, cf.esic_no, cf.wc_policy_no, cf.wc_expiry, cf.agreement_valid_till, cf.safety_induction_on).run();
+      const r = await env.DB.prepare('INSERT INTO con_contractors (name, phone, trade, pan_enc, gstin, created_at, bocw_licence_no, bocw_expiry, pf_no, esic_no, wc_policy_no, wc_expiry, agreement_valid_till, safety_induction_on, vendor_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(name.slice(0, 120), String(b.phone || '').slice(0, 20), String(b.trade || '').slice(0, 60), pan, gstinClean.slice(0, 20), nowStr(), cf.bocw_licence_no, cf.bocw_expiry, cf.pf_no, cf.esic_no, cf.wc_policy_no, cf.wc_expiry, cf.agreement_valid_till, cf.safety_induction_on, b.vendor_id ? Number(b.vendor_id) : null).run();
+      const party = await ensureParty(env, { table: 'contractor', id: r.meta.last_row_id, name, gstin: gstinClean, pan: b.pan, phone: b.phone, now: nowStr() });
       await audit(env, req.user, 'create', 'con_contractors', r.meta.last_row_id, `Added contractor "${name}"`).run();
-      return json({ ok: true, data: { id: r.meta.last_row_id } });
+      const warning = dup
+        ? (dup.matched_on === 'gstin' || dup.matched_on === 'pan'
+          ? `This ${dup.matched_on === 'pan' ? 'PAN' : 'GSTIN'} is already on "${dup.name}". The new record has been linked to that party.`
+          : `Another party already uses this ${dup.matched_on === 'phone' ? 'phone number' : 'name'}: ${dup.name}. Check Parties if this is the same firm.`)
+        : null;
+      return json({ ok: true, data: { id: r.meta.last_row_id, party_id: party.id, warning } });
     } catch (e) { return serverError(e, 'con-create'); }
   }));
 
