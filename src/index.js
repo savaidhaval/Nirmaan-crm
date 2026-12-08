@@ -55,6 +55,7 @@ import { registerExpiry } from './routes/expiry.js';
 import { registerParties } from './routes/parties.js';
 import { registerKpi } from './routes/kpi.js';
 import { registerDelegation } from './routes/delegation.js';
+import { registerBuyerLinks } from './routes/buyer_link.js';
 import { delegationFor } from './core/delegation.js';
 import { audit } from './core/audit.js';
 import { findPartyMatch, ensureParty, gstinProblem } from './core/parties.js';
@@ -2633,6 +2634,7 @@ registerAreas(router, { withAuth, json, serverError, visibleProjectIds, nowStr }
 registerM4Letters(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, printBrand });
 registerM5(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, printBrand });
 registerM5b(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, printBrand, sendMail, publicBase, clientIp, checkRateLimit });
+registerBuyerLinks(router, { withAuth, json, serverError, visibleProjectIds, nowStr, getSetting, printBrand, clientIp, checkRateLimit });
 registerM4Gaps(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr });
 registerM3Gaps(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr });
 registerM2Step3(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
@@ -3803,7 +3805,7 @@ export default {
         return json({ ok: true, env: env.ENVIRONMENT || 'production' });
       }
       await ensureBootstrap(env);
-      if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/brand/')) {
+      if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/b/') || path.startsWith('/brand/')) {
         // Test builds only (QCOUNT_LOG is set in .dev.vars / CI, never in production): report how many database statements a request used.
         if (env.QCOUNT_LOG) {
           let n = 0; const db = env.DB;

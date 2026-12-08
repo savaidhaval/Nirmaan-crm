@@ -212,6 +212,8 @@ A booking 360 with a timeline and checklist. If buyer-facing links are allowed, 
 
 **Implemented (Phase 2F, staff side only):** the booking has a **Buyer 360** view for Sales, Accounts, the PM and the Owner. One read shows the money (demanded, received, outstanding, overdue), the booking-file checklist, the possession chain, the home loan and a dated activity timeline (`GET /api/sales/bookings/:id/360`, 6 statements, read-only). It never returns the PAN or the masked Aadhaar. There is no buyer-facing link: KYC stays staff-entered, and a buyer link remains a Phase 3 decision (if built, PAN and address proof only, no Aadhaar image).
 
+**Implemented (Phase 3K):** a booking now offers a buyer file link (`sal_buyer_links`, migration `0064`) at `/b/<token>`. It shows the payment schedule, receipts, Agreement for Sale status and possession steps that staff entered, with demanded/paid/outstanding/overdue totals. It selects only safe columns, so the PAN, Aadhaar, address, phone, email and KYC documents are never sent. Sales, Accounts, the PM and the Owner create a 7–60 day link and can turn it off; creation, revocation and each opening (view count, last seen) are recorded. Public reads are rate-limited. No new cron.
+
 ### L. Mobile approvals (P3)
 
 A notification should open the exact item with one-tap approve/reject and a reason field. Keep the screen readable on a 390 px phone. Web push can come later; the in-app notification and WhatsApp link are enough for the first version.
