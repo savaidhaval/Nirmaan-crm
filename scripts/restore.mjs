@@ -39,7 +39,7 @@ const lit = (v) => {
 };
 
 // Parents before children so foreign keys are satisfied.
-const order = ['users', 'projects', 'documents', 'apr_items', 'apr_events', 'drw_drawings', 'drw_revisions', 'site_milestones', 'site_dprs', 'site_snags',
+const order = ['users', 'projects', 'parties', 'documents', 'apr_items', 'apr_events', 'approval_delegates', 'drw_drawings', 'drw_revisions', 'site_milestones', 'site_dprs', 'site_snags',
   'pro_vendors', 'pro_rfqs', 'pro_quotes', 'pro_pos', 'pro_po_items', 'pro_grns', 'pro_bills', 'sal_leads', 'sal_activities', 'sal_visits', 'sal_inventory',
   'sal_partners', 'sal_bookings', 'sal_plan_stages', 'sal_demands', 'sal_receipts', 'audit_log',
   'pro_grn_items', 'pro_payments', 'ppl_staff', 'ppl_hiring', 'ppl_candidates', 'sal_brokerage_payments', 'sal_refunds', 'sal_interest_waivers', 'sal_hold_log', 'sal_hold_tokens', 'sal_checkins', 'sal_tds_credits', 'sal_letter_templates', 'site_ms_signoffs', 'site_wing_progress', 'sal_price_matrix', 'sal_plc_rules', 'mkt_spend', 'brands', 'counters',

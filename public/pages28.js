@@ -6,6 +6,10 @@ Object.assign(SETTING_LABELS, {
   'bd.completion_months': ['Usual months from plinth CC to completion / OC (36 is usual; used for the target date)', 'number'],
   'bd.steps_79a': ['79A process steps for a society (separate them with ; ). Leave empty for the built-in list. Confirm the steps with your advocate', 'text'],
   'wf.escalate_after_days': ['Escalate open work after this many days (default 7)', 'number'],
+  'kpi.lead_hours': ['Target hours from enquiry to first contact (used by Process health)', 'number'],
+  'kpi.approval_days': ['Target days from an approval being applied for to being approved', 'number'],
+  'kpi.ra_days': ['Target days from a contractor RA bill being raised to approved', 'number'],
+  'kpi.snag_days': ['Target days from a snag being opened to verified', 'number'],
 });
 // The queue groups an escalation owner can be named for. Keys match src/core/workqueue.js GROUPS.
 const ESC_GROUPS = [['approvals', 'Approvals & compliance'], ['site', 'Site & quality'], ['procurement', 'Procurement'], ['contractors', 'Contractors'], ['collections', 'Collections'], ['possession', 'Possession'], ['meetings', 'Society meetings']];
