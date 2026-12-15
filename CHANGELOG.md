@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The three new Phase 3 tables (`parties`, `approval_delegates`, `sal_buyer_links`) are now part of the nightly backup export and the restore order, so a restore brings them back.
 - Phase 3L of the workflow review: approvals on a phone.
   - A company screen **Approvals** lists, oldest first, everything waiting on you: indents, POs, work orders, variations, debit notes, RA bills, receipts, petty cash and authority approvals. Each card is readable at 390 px and offers **Approve / Check / Reject** with a one-line reason; a draft RA bill shows **Check**, a checked bill shows **Approve**.
   - The list is read-only and changes no rule: every tap calls the existing endpoint, so maker checks, PO/contractor limits, RA check-then-approve, Owner PIN gates and dated cover (3J) behave exactly as before. Cards you cannot decide say why (you raised it, above your limit, or you checked it).
