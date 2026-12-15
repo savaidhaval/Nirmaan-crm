@@ -143,7 +143,16 @@ renderHome = PAGES.home = function (main) {
 const _renderNotifications = renderNotifications;
 renderNotifications = PAGES.notifications = function (main) {
   _renderNotifications(main);
-  const go = (link) => { const r = String(link || '').split(/[#:]/)[0]; return { approvals: 'approvals', lead: 'sales', drawings: 'drawings', procurement: 'procurement', site: 'site', storage: 'storage' }[r]; };
+  const go = (link) => {
+    const parts = String(link || '').split('/');
+    // Phase 3L: an approval notification opens that exact item on the phone-sized Approvals screen.
+    if (parts[0] === 'approve' && parts[1] && parts[2]) {
+      window.APPROVE_FOCUS = { kind: parts[1], id: Number(parts[2]) };
+      return 'approve';
+    }
+    const r = String(link || '').split(/[#:]/)[0];
+    return { approvals: 'approvals', lead: 'sales', drawings: 'drawings', procurement: 'procurement', site: 'site', storage: 'storage', approve: 'approve' }[r];
+  };
   setTimeout(() => {
     api('/api/notifications').then((d) => {
       const cards = document.querySelectorAll('#notif-list .card');

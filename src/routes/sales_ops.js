@@ -353,11 +353,11 @@ export function registerSalesOps(router, h) {
   const fyOf = (d = istNow()) => { const y = d.getUTCFullYear(), m = d.getUTCMonth() + 1; const a = m >= 4 ? y : y - 1; return `${a}-${String(a + 1).slice(2)}`; };
   shared.fyOf = fyOf;
 
-  async function notifyApprovers(env, exceptUserId, title, body) {
+  async function notifyApprovers(env, exceptUserId, title, body, link = 'sales') {
     const users = await env.DB.prepare("SELECT id FROM users WHERE role IN ('pm', 'owner') AND active = 1 AND deleted_at IS NULL AND id != ? LIMIT 20").bind(exceptUserId || 0).all();
     if (!users.results.length) return;
     const now = nowStr();
-    await env.DB.batch(users.results.map((u) => env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(u.id, title, body, 'sales', now)));
+    await env.DB.batch(users.results.map((u) => env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(u.id, title, body, link, now)));
   }
 
   // Post a receipt: the number, the receipt, the demand settlement and the audit row are one atomic batch. Two receipts at the same moment get different numbers.
@@ -432,7 +432,7 @@ export function registerSalesOps(router, h) {
         if (ref && await env.DB.prepare("SELECT id FROM sal_receipt_requests WHERE booking_id = ? AND ref_no = ? AND mode = ? AND status IN ('pending', 'approving')").bind(booking.id, ref, mode).first()) return json({ ok: false, error: 'This receipt is already waiting for approval.' }, 409);
         const rq = await env.DB.prepare(`INSERT INTO sal_receipt_requests (booking_id, demand_id, amount_paise, tds_paise, mode, ref_no, received_on, note, account, kind, requested_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .bind(booking.id, demandId, amount, tds, mode, ref, b.received_on || nowStr().substring(0, 10), String(b.note || '').slice(0, 300), account, kind, req.user.user_id, nowStr()).run();
-        await notifyApprovers(env, req.user.user_id, `Receipt to approve: ${rupees(amount)}`, `${booking.customer_name}, ${mode}${ref ? ' ' + ref : ''}. Recorded by ${req.user.name}.`);
+        await notifyApprovers(env, req.user.user_id, `Receipt to approve: ${rupees(amount)}`, `${booking.customer_name}, ${mode}${ref ? ' ' + ref : ''}. Recorded by ${req.user.name}.`, `approve/receipt_request/${rq.meta.last_row_id}`);
         return json({ ok: true, data: { pending: true, request_id: rq.meta.last_row_id, message: `A receipt of ${rupees(amount + tds)} or more needs a second person's approval. It has been sent to the PM or Owner.` } });
       }
       const posted = await postReceipt(env, booking, fields, req.user);

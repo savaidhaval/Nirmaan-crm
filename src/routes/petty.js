@@ -13,11 +13,11 @@ export function registerPetty(router, h) {
   const csvResponse = (name, rows) => new Response(csvBom(rows), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' } });
   const todayIST = () => new Date(Date.now() + 19800000).toISOString().substring(0, 10);
 
-  async function notifyUsers(env, ids, title, body) {
+  async function notifyUsers(env, ids, title, body, link = 'petty') {
     const list = [...new Set(ids.filter(Boolean))];
     if (!list.length) return;
     const now = nowStr();
-    await env.DB.batch(list.map((id) => env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(id, title, body, 'petty', now)));
+    await env.DB.batch(list.map((id) => env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(id, title, body, link, now)));
   }
   async function roleIds(env, roles) { return (await env.DB.prepare(`SELECT id FROM users WHERE role IN (${roles.map(() => '?').join(',')}) AND active = 1 AND deleted_at IS NULL LIMIT 20`).bind(...roles).all()).results.map((r) => r.id); }
 
@@ -101,7 +101,7 @@ export function registerPetty(router, h) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(fund.id, String(b.entry_date || todayIST()).slice(0, 10), kind, String(b.category || '').trim().slice(0, 40), amount, String(b.narration || '').slice(0, 200),
         auto ? 'approved' : 'submitted', req.user.user_id, auto ? req.user.user_id : null, auto ? now : null, uuid, now).run();
       await audit(env, req.user, 'create', r.meta.last_row_id, `Petty cash ${kind} ${rupees(amount)} (${fund.custodian})`).run();
-      if (!auto) await notifyUsers(env, await roleIds(env, ['pm', 'owner']), `Petty cash to approve: ${rupees(amount)}`, `${req.user.name}: ${String(b.category || b.narration || kind).slice(0, 80)} (${fund.project})`);
+      if (!auto) await notifyUsers(env, await roleIds(env, ['pm', 'owner']), `Petty cash to approve: ${rupees(amount)}`, `${req.user.name}: ${String(b.category || b.narration || kind).slice(0, 80)} (${fund.project})`, `approve/petty/${r.meta.last_row_id}`);
       return json({ ok: true, data: { id: r.meta.last_row_id, status: auto ? 'approved' : 'submitted' } });
     } catch (e) { return serverError(e, 'pty-entry'); }
   }));

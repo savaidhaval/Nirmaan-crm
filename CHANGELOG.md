@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Phase 3L of the workflow review: approvals on a phone.
+  - A company screen **Approvals** lists, oldest first, everything waiting on you: indents, POs, work orders, variations, debit notes, RA bills, receipts, petty cash and authority approvals. Each card is readable at 390 px and offers **Approve / Check / Reject** with a one-line reason; a draft RA bill shows **Check**, a checked bill shows **Approve**.
+  - The list is read-only and changes no rule: every tap calls the existing endpoint, so maker checks, PO/contractor limits, RA check-then-approve, Owner PIN gates and dated cover (3J) behave exactly as before. Cards you cannot decide say why (you raised it, above your limit, or you checked it).
+  - Approval notifications now deep-link to the exact card (`approve/<kind>/<id>`): indent, PO, work order, variation, debit note, RA bill, receipt request and petty cash. Opening the link lands on the Approvals screen with that card highlighted.
+  - No new cron, no migration, no change to money calculations. The header badge counts the same rows as the list.
+  - Tests: `tests/mobile_approvals.mjs` (41 checks: role visibility, each queue, maker and checker hints, delegation widening, deep links, badge total), added to the CI suite.
 - Phase 3K of the workflow review: a buyer file link.
   - A booking now offers **Send buyer file link** in the Buyer 360 view. It makes an expiring, revocable `/b/<token>` page the buyer opens without a login. The buyer sees only what the office has entered: the **payment schedule** (amount, due date, paid, status), **receipts** (amount, date, mode, reference), **Agreement for Sale status** (signed/registered dates and registration number) and **possession steps** (notice, offered, keys handed over, checklist items). Totals show demanded, paid, outstanding and overdue.
   - **What it never shows.** The endpoint selects only the safe columns, so the PAN, Aadhaar, address, phone, email and every KYC document stay out of the payload; the buyer is greeted by first name only. Tests assert the private values never appear in the response.

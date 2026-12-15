@@ -218,6 +218,8 @@ A booking 360 with a timeline and checklist. If buyer-facing links are allowed, 
 
 A notification should open the exact item with one-tap approve/reject and a reason field. Keep the screen readable on a 390 px phone. Web push can come later; the in-app notification and WhatsApp link are enough for the first version.
 
+**Implemented (Phase 3L):** a company screen **Approvals** (`/api/approvals/mobile`, `public/pages48.js`) lists, oldest first, everything waiting on the signed-in person: indents, POs, work orders, variations, debit notes, RA bills, receipts, petty cash and authority approvals. Each card is phone-sized (44 px buttons, one column under 560 px) and offers **Approve / Check / Reject** with a reason; a draft RA bill shows **Check** and a checked bill shows **Approve**, exactly the two steps the desktop uses. The list is read-only and re-implements no rule: every tap calls the existing endpoint, so maker checks, PO/contractor limits, the RA check-then-approve separation, Owner PIN gates and cover (3J) behave unchanged. The endpoint only puts in front of you what your role (or active cover) can approve, and says why when a card is maker-blocked or above a limit. Approval notifications now carry a deep link (`approve/<kind>/<id>`), so tapping one opens that card, highlighted. No new cron, no migration, no change to any money calculation. Tests: `tests/mobile_approvals.mjs` (41 checks: who sees what, indent/petty/WO/variation/RA/receipt/authority flows, the maker and checker hints, delegation widening, deep links, list and badge agreement).
+
 ## 6. Recommended sequence
 
 **Phase 1 — 1 to 2 weeks, read-mostly, no new cron**

@@ -145,11 +145,11 @@ export function registerContractors(router, h) {
     env.DB.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(user ? user.user_id : null, action, entity, id || 0, String(summary).slice(0, 300), nowStr());
 
-  async function notifyRoles(env, roles, title, body, exceptUserId) {
+  async function notifyRoles(env, roles, title, body, exceptUserId, link = 'contractors') {
     const users = await env.DB.prepare(`SELECT id FROM users WHERE role IN (${roles.map(() => '?').join(',')}) AND active = 1 AND deleted_at IS NULL AND id != ? LIMIT 20`).bind(...roles, exceptUserId || 0).all();
     if (!users.results.length) return;
     const now = nowStr();
-    await env.DB.batch(users.results.map((u) => env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(u.id, title, body, 'contractors', now)));
+    await env.DB.batch(users.results.map((u) => env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(u.id, title, body, link, now)));
   }
   const csvResponse = (name, rows) => new Response(csvBom(rows), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' } });
   const stripMoney = (w) => { for (const k of ['value_paise', 'retention_bp', 'advance_paise']) delete w[k]; return w; };
@@ -371,7 +371,7 @@ export function registerContractors(router, h) {
       if (wo.created_by !== req.user.user_id && req.user.role !== 'owner') return json({ ok: false, error: 'Only the person who drew it up can send it for approval.' }, 403);
       const r = await env.DB.prepare("UPDATE con_work_orders SET status = 'pending_approval' WHERE id = ? AND status IN ('draft', 'rejected')").bind(wo.id).run();
       if (!r.meta.changes) return json({ ok: false, error: 'Only a draft can be sent for approval.' }, 409);
-      await notifyRoles(env, wo.value_paise > await pmLimit(env) ? ['owner'] : ['owner', 'pm'], `Work order to approve: ${wo.wo_no}`, `${wo.contractor}, ${rupees(wo.value_paise)}`, req.user.user_id);
+      await notifyRoles(env, wo.value_paise > await pmLimit(env) ? ['owner'] : ['owner', 'pm'], `Work order to approve: ${wo.wo_no}`, `${wo.contractor}, ${rupees(wo.value_paise)}`, req.user.user_id, `approve/wo/${wo.id}`);
       return json({ ok: true });
     } catch (e) { return serverError(e, 'wo-submit'); }
   }));
@@ -503,7 +503,7 @@ export function registerContractors(router, h) {
         audit(env, req.user, 'create', 'con_variations', wo.id, `Variation on ${wo.wo_no}: ${desc} ${rupees(amount)} (${reason})`),
       ]);
       const limit = await varLimit(env);
-      await notifyRoles(env, amount > limit ? ['owner'] : ['owner', 'pm'], `Variation to approve: ${wo.wo_no}`, `${desc}: ${rupees(amount)}. ${reason}`, req.user.user_id);
+      await notifyRoles(env, amount > limit ? ['owner'] : ['owner', 'pm'], `Variation to approve: ${wo.wo_no}`, `${desc}: ${rupees(amount)}. ${reason}`, req.user.user_id, `approve/variation/${res[0].meta.last_row_id}`);
       return json({ ok: true, data: { id: res[0].meta.last_row_id, amount_paise: amount, needs_owner: amount > limit } });
     } catch (e) { return serverError(e, 'var-create'); }
   }));
@@ -648,7 +648,7 @@ export function registerContractors(router, h) {
           .bind(wo.id, b.reason, desc, qty, String(b.unit || '').slice(0, 20) || null, rate, amount, photo, req.user.user_id, nowStr()),
         audit(env, req.user, 'create', 'con_debit_notes', wo.id, `Debit note on ${wo.wo_no}: ${b.reason} ${rupees(amount)} — ${desc}`),
       ]);
-      await notifyRoles(env, ['owner', 'pm'], `Debit note to approve: ${wo.wo_no}`, `${b.reason.replace('_', ' ')}: ${rupees(amount)}. ${desc}`, req.user.user_id);
+      await notifyRoles(env, ['owner', 'pm'], `Debit note to approve: ${wo.wo_no}`, `${b.reason.replace('_', ' ')}: ${rupees(amount)}. ${desc}`, req.user.user_id, `approve/debit_note/${res[0].meta.last_row_id}`);
       return json({ ok: true, data: { id: res[0].meta.last_row_id, amount_paise: amount } });
     } catch (e) { return serverError(e, 'dn-create'); }
   }));
@@ -797,7 +797,7 @@ export function registerContractors(router, h) {
       if (ra.created_by === req.user.user_id && req.user.role !== 'owner') return json({ ok: false, error: 'You cannot check a bill you raised.' }, 403);
       const r = await env.DB.prepare("UPDATE con_ra_bills SET status = 'checked', checked_by = ? WHERE id = ? AND status = 'draft'").bind(req.user.user_id, ra.id).run();
       if (!r.meta.changes) return json({ ok: false, error: 'Only a draft can be checked.' }, 409);
-      await notifyRoles(env, ra.gross_paise > await pmLimit(env) ? ['owner'] : ['owner', 'pm'], `RA bill to approve: ${ra.wo_no} / RA ${ra.ra_no}`, `Net ${rupees(ra.net_paise)}`, req.user.user_id);
+      await notifyRoles(env, ra.gross_paise > await pmLimit(env) ? ['owner'] : ['owner', 'pm'], `RA bill to approve: ${ra.wo_no} / RA ${ra.ra_no}`, `Net ${rupees(ra.net_paise)}`, req.user.user_id, `approve/ra/${ra.id}`);
       return json({ ok: true });
     } catch (e) { return serverError(e, 'ra-check'); }
   }));

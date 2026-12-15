@@ -55,6 +55,7 @@ import { registerExpiry } from './routes/expiry.js';
 import { registerParties } from './routes/parties.js';
 import { registerKpi } from './routes/kpi.js';
 import { registerDelegation } from './routes/delegation.js';
+import { registerApprovalsMobile } from './routes/approvals_mobile.js';
 import { registerBuyerLinks } from './routes/buyer_link.js';
 import { delegationFor } from './core/delegation.js';
 import { audit } from './core/audit.js';
@@ -777,6 +778,9 @@ router.post('/api/approvals', async (req, env) => {
     }
   });
 });
+
+// Phase 3L: registered before /api/approvals/:id, otherwise "mobile" is read as an approval id.
+registerApprovalsMobile(router, { withAuth, json, serverError, visibleProjectIds, getSetting });
 
 router.get('/api/approvals/:id', async (req, env) => {
   return withAuth(req, env, 'approvals', 'V', async (req, env) => {
@@ -1670,8 +1674,8 @@ router.post('/api/procurement/pos/:id/submit', async (req, env) => {
     const limit = Number(await getSetting(env, 'po.pm_approval_limit_paise')) || 500000;
     const roles = po.total_paise > limit ? "('owner')" : "('owner', 'pm')";
     // One statement however many approvers there are (the free plan allows about 50 statements per request).
-    await env.DB.prepare(`INSERT INTO notifications (user_id, title, body, link, created_at) SELECT id, ?, ?, 'procurement', ? FROM users WHERE active = 1 AND deleted_at IS NULL AND role IN ${roles} AND id != ? LIMIT 50`)
-      .bind(`PO ${po.po_no} needs approval`, `Total ₹${(po.total_paise / 100).toLocaleString('en-IN')}`, nowStr(), req.user.user_id).run();
+    await env.DB.prepare(`INSERT INTO notifications (user_id, title, body, link, created_at) SELECT id, ?, ?, ?, ? FROM users WHERE active = 1 AND deleted_at IS NULL AND role IN ${roles} AND id != ? LIMIT 50`)
+      .bind(`PO ${po.po_no} needs approval`, `Total ₹${(po.total_paise / 100).toLocaleString('en-IN')}`, `approve/po/${po.id}`, nowStr(), req.user.user_id).run();
     return json({ ok: true });
   });
 });

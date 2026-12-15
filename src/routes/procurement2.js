@@ -161,7 +161,7 @@ export function registerProcurement2(router, h) {
         ...items.map((i, k) => env.DB.prepare('INSERT INTO pro_indent_items (indent_id, description, qty, unit, boq_item_id, over_boq) VALUES (?, ?, ?, ?, ?, ?)').bind(id, String(i.description).trim().slice(0, 200), num(i.qty), String(i.unit || '').slice(0, 20), rawBoq[k], flags.get(k) ? 1 : 0)),
         audit(env, req.user, 'create', 'pro_indents', id, `Indent ${no} raised (${items.length} items${flags.size ? ', ' + flags.size + ' over BOQ' : ''})`),
       ]);
-      await notifyRoles(env, ['pm'], `Indent to approve: ${no}`, `${req.user.name} needs ${items.length} item(s).${flags.size ? ' OVER BOQ: ' + Object.values(names).slice(0, 3).join('; ') : ''}`, 'procurement');
+      await notifyRoles(env, ['pm'], `Indent to approve: ${no}`, `${req.user.name} needs ${items.length} item(s).${flags.size ? ' OVER BOQ: ' + Object.values(names).slice(0, 3).join('; ') : ''}`, `approve/indent/${id}`);
       return json({ ok: true, data: { id, indent_no: no, over_boq: flags.size } });
     } catch (e) { return serverError(e, 'indent-create'); }
   };
