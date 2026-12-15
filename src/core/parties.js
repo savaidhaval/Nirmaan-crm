@@ -150,51 +150,89 @@ export async function mergeParties(env, { targetId, fromId, nowStr = nowText } =
 // Owner-only reconciliation. Fills the PAN hash (which needs APP_KEY, so SQL could not do it in the
 // migration), links any row the migration could not match, and reports conflicts rather than merging
 // two different parties that share a PAN.
-export async function partySync(env, { decryptSetting, nowStr = nowText } = {}) {
-  const out = { checked: 0, linked: 0, created: 0, pan_set: 0, conflicts: [], duplicates: [] };
+// One request must stay well under the 50-statement free-plan budget: parties are read once and matched
+// in memory, and the writes are capped at `budget` statements. Newest rows are handled first, so a
+// partial run always finishes the records just entered; the caller repeats until `more` is false.
+export async function partySync(env, { decryptSetting, nowStr = nowText, budget = 34 } = {}) {
+  const out = { checked: 0, linked: 0, created: 0, pan_set: 0, conflicts: [], duplicates: [], more: false, remaining: 0 };
   const plain = async (raw) => {
     if (!raw) return '';
     const cipher = String(raw).startsWith('enc:') ? String(raw).slice(4) : String(raw);
     try { const p = await decryptSetting(env, cipher); return PLAIN_PAN(p); } catch (e) { return PLAIN_PAN(raw); }
   };
 
+  // Every party once: matching, the PAN uniqueness check and the duplicate list then cost no statements.
+  const parties = (await env.DB.prepare('SELECT id, name, gstin_norm, pan_hash, pan_last4, phone_norm FROM parties WHERE deleted_at IS NULL ORDER BY id').all()).results;
+  const byId = new Map(), byGstin = new Map(), byPan = new Map(), byPhone = new Map(), byName = new Map();
+  const remember = (p) => {
+    p = { ...p, id: Number(p.id) };
+    byId.set(p.id, p);
+    if (p.gstin_norm) byGstin.set(p.gstin_norm, p);
+    if (p.pan_hash) byPan.set(p.pan_hash, p);
+    if (p.phone_norm) byPhone.set(p.phone_norm, p);
+    const n = String(p.name || '').trim().toLowerCase();
+    if (n && !byName.has(n)) byName.set(n, p);
+    return p;
+  };
+  parties.forEach(remember);
+
+  // Four reads, one per register, newest first.
+  const rows = [];
   for (const [kind, src] of Object.entries(SOURCE_TABLES)) {
-    const rows = (await env.DB.prepare(`SELECT id, ${src.nameCol} AS name, gstin, phone, ${src.panCol} AS pan_raw, party_id FROM ${src.table} WHERE deleted_at IS NULL`).all()).results;
-    for (const row of rows) {
-      out.checked++;
-      const pan = await plain(row.pan_raw);
-      const hash = pan && PAN_RE.test(pan) ? await panHash(env, pan) : null;
-      let party = row.party_id ? await env.DB.prepare('SELECT * FROM parties WHERE id = ? AND deleted_at IS NULL').bind(row.party_id).first() : null;
-      if (!party) {
-        const match = await findPartyMatch(env, { gstin: row.gstin, panHashValue: hash, phone: row.phone, name: row.name });
-        party = match ? await env.DB.prepare('SELECT * FROM parties WHERE id = ?').bind(match.id).first() : null;
-      }
-      if (!party) {
-        const r = await env.DB.prepare('INSERT INTO parties (name, gstin_norm, pan_hash, pan_last4, phone_norm, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-          .bind(String(row.name || '').trim().slice(0, 160) || kind, normGstin(row.gstin) || null, null, null, normPhone(row.phone) || null, nowStr()).run();
-        party = { id: r.meta.last_row_id };
-        out.created++;
-      } else if (Number(row.party_id) !== Number(party.id)) {
-        out.linked++;
-      }
+    const list = (await env.DB.prepare(`SELECT id, ${src.nameCol} AS name, gstin, phone, ${src.panCol} AS pan_raw, party_id FROM ${src.table} WHERE deleted_at IS NULL ORDER BY id DESC`).all()).results;
+    for (const row of list) rows.push({ kind, src, row });
+  }
+  out.checked = rows.length;
+
+  let spent = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const { kind, src, row } = rows[i];
+    const pan = await plain(row.pan_raw);
+    const hash = pan && PAN_RE.test(pan) ? await panHash(env, pan) : null;
+    const g = normGstin(row.gstin), ph = normPhone(row.phone);
+    const nm = String(row.name == null ? '' : row.name).trim().toLowerCase();
+    let party = row.party_id ? byId.get(Number(row.party_id)) || null : null;
+    if (!party) party = byGstin.get(g) || byPan.get(hash) || byPhone.get(ph) || byName.get(nm) || null;
+    const needCreate = !party;
+    const needLink = !needCreate && Number(row.party_id) !== Number(party.id);
+    const panConflict = !needCreate && hash && party.pan_hash && party.pan_hash !== hash;
+    const otherPan = !needCreate && hash && !party.pan_hash ? byPan.get(hash) : null;
+    const needPan = !!(hash && !needCreate && !party.pan_hash && !otherPan);
+    const cost = (needCreate ? 2 : needLink ? 1 : 0) + (needPan ? 1 : 0);
+    if (cost && spent + cost > budget) { out.more = true; out.remaining = rows.length - i; break; }
+
+    if (panConflict) {
+      out.conflicts.push({ kind, id: row.id, name: row.name, reason: 'This row carries a different PAN from the party it is linked to.' });
+      continue;
+    }
+    if (otherPan) {
+      out.conflicts.push({ kind, id: row.id, name: row.name, reason: `The same PAN is already on ${otherPan.name}.` });
+      continue;
+    }
+    if (needCreate) {
+      const r = await env.DB.prepare('INSERT INTO parties (name, gstin_norm, pan_hash, pan_last4, phone_norm, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(String(row.name || '').trim().slice(0, 160) || kind, g || null, hash || null, hash ? pan.slice(-4) : null, ph || null, nowStr()).run();
+      party = remember({ id: r.meta.last_row_id, name: String(row.name || '').trim().slice(0, 160) || kind, gstin_norm: g || null, pan_hash: hash || null, pan_last4: hash ? pan.slice(-4) : null, phone_norm: ph || null });
+      out.created++;
+      spent++;
+    } else if (needLink) {
+      out.linked++;
+    }
+    if (needCreate || needLink) {
       await env.DB.prepare(`UPDATE ${src.table} SET party_id = ? WHERE id = ?`).bind(party.id, row.id).run();
-      if (!hash) continue;
-      if (party.pan_hash && party.pan_hash !== hash) {
-        out.conflicts.push({ kind, id: row.id, name: row.name, reason: 'This row carries a different PAN from the party it is linked to.' });
-        continue;
-      }
-      if (!party.pan_hash) {
-        const other = await env.DB.prepare('SELECT id, name FROM parties WHERE pan_hash = ? AND id <> ? AND deleted_at IS NULL').bind(hash, party.id).first();
-        if (other) { out.conflicts.push({ kind, id: row.id, name: row.name, reason: `The same PAN is already on ${other.name}.` }); continue; }
-        await env.DB.prepare('UPDATE parties SET pan_hash = ?, pan_last4 = ? WHERE id = ?').bind(hash, pan.slice(-4), party.id).run();
-        out.pan_set++;
-      }
+      spent++;
+    }
+    if (needPan) {
+      await env.DB.prepare('UPDATE parties SET pan_hash = ?, pan_last4 = ? WHERE id = ?').bind(hash, pan.slice(-4), party.id).run();
+      party.pan_hash = hash; party.pan_last4 = pan.slice(-4);
+      byPan.set(hash, party);
+      out.pan_set++;
+      spent++;
     }
   }
 
-  const all = (await env.DB.prepare('SELECT id, name, gstin_norm, pan_last4, phone_norm FROM parties WHERE deleted_at IS NULL ORDER BY id').all()).results;
   const groups = new Map();
-  for (const p of all) {
+  for (const p of byId.values()) {
     const keys = [];
     if (p.phone_norm) keys.push('phone:' + p.phone_norm);
     const n = normName(p.name);

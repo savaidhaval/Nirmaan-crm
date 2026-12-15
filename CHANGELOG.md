@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The party check (`POST /api/parties/sync`) now reads the party list once, matches in memory and caps its writes so one request stays under the free-plan statement budget (measured 41, cap 50). It works newest records first and the Parties screen repeats the call until the register is done, so a large vendor list can no longer push a request over the limit.
 - The three new Phase 3 tables (`parties`, `approval_delegates`, `sal_buyer_links`) are now part of the nightly backup export and the restore order, so a restore brings them back.
 - Phase 3L of the workflow review: approvals on a phone.
   - A company screen **Approvals** lists, oldest first, everything waiting on you: indents, POs, work orders, variations, debit notes, RA bills, receipts, petty cash and authority approvals. Each card is readable at 390 px and offers **Approve / Check / Reject** with a one-line reason; a draft RA bill shows **Check**, a checked bill shows **Approve**.

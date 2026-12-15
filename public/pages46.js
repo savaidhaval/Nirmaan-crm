@@ -129,8 +129,18 @@ async function renderParties(main) {
   if ($('pt-sync')) $('pt-sync').onclick = async () => {
     $('pt-note').textContent = 'Checking…';
     try {
-      const r = (await api('/api/parties/sync', { method: 'POST', body: {} })).data;
-      $('pt-note').textContent = `${r.checked} records checked · ${r.created} new · ${r.linked} linked · ${r.pan_set} PANs added · ${r.conflicts.length} conflict${r.conflicts.length === 1 ? '' : 's'} · ${r.duplicates.length} duplicate group${r.duplicates.length === 1 ? '' : 's'}`;
+      // The check is capped per request to stay under the free-plan statement budget; repeat until it is done.
+      const sum = { checked: 0, created: 0, linked: 0, pan_set: 0, conflicts: [], duplicates: [], more: false };
+      for (let round = 1; round <= 12; round++) {
+        if (round > 1) $('pt-note').textContent = `Checking… (part ${round})`;
+        const r = (await api('/api/parties/sync', { method: 'POST', body: {} })).data;
+        sum.checked = r.checked;
+        sum.created += r.created; sum.linked += r.linked; sum.pan_set += r.pan_set;
+        sum.conflicts = r.conflicts; sum.duplicates = r.duplicates; sum.more = r.more;
+        if (!r.more) break;
+      }
+      const r = sum;
+      $('pt-note').textContent = `${r.checked} records checked · ${r.created} new · ${r.linked} linked · ${r.pan_set} PANs added · ${r.conflicts.length} conflict${r.conflicts.length === 1 ? '' : 's'} · ${r.duplicates.length} duplicate group${r.duplicates.length === 1 ? '' : 's'}${r.more ? ' · press again to continue' : ''}`;
       if (r.conflicts.length) toast(r.conflicts[0].reason, 6000);
       await load(); duplicates();
     } catch (e) { $('pt-note').textContent = ''; toast(e.message, 5000); }
