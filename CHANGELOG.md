@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Multi-company phase 4, each company's own Google Drive and email:
+  - Google Drive: every company's Owner connects their own Drive from Storage as before, but Google now returns every company's sign-in to the main address (`crm.ssavai.com/api/storage/google/callback`) with the company named in the sign-in's state; the Worker answers it from that company's database and sends the Owner back to their own address. The Google OAuth client needs only that one redirect address, however many companies there are. The main company's sign-in is unchanged.
+  - Email: a company that has not set up its own email (Email settings) sends its login codes, demands and reminders through the main company's sender, under its own company name, so it works from day one. Its Email settings screen says so and never shows the main sender's details. The operator can switch this off per company (Admin > Companies > Limits and email). Migration 0066 adds `platform_companies.shared_mail`.
+  - Companies screen shows each company's Google Drive account and email status. Nightly backups already run per company into that company's own Drive.
+  - Tests: 11 more checks in `tests/platform.mjs` (43). Service-worker cache v71.
 - Multi-company phase 3, the project picker as the home screen (`public/pages51.js`):
   - Project cards on the Welcome page show a few figures: units sold out of total, overdue dues (count and amount) and the date of the last site report. Each figure only for roles that may see it (`GET /api/projects/cards`, at most 5 database statements whatever the number of projects).
   - Last-opened projects come first, the most recent marked "Last opened". More than 6 projects: a "Find a project" search box.

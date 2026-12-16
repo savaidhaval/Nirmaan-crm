@@ -135,3 +135,22 @@ export function suspendedResponse(tenant, path) {
 <body><main><h1>${esc(tenant.name)}</h1><p>${msg}</p></main></body></html>`;
   return new Response(html, { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
+
+// Google sends every company's Drive sign-in back to ONE address (the primary company's), so the Google OAuth client
+// needs only that one redirect URI however many companies there are (multi-company phase 4).
+// googleCallbackBase: where the callback goes; googleStatePrefix: '<slug>.' for other companies, '' otherwise.
+export function googleCallbackBase(env) {
+  const cfg = env && env.TENANT && env.RAW_ENV ? loadTenants(env.RAW_ENV) : null;
+  return cfg ? `https://${cfg.primary.hosts[0]}` : null;
+}
+export function googleStatePrefix(env) {
+  return env && env.TENANT && !env.TENANT.primary ? `${env.TENANT.slug}.` : '';
+}
+// On the primary address, a callback whose state starts with another company's slug belongs to that company.
+export function tenantForGoogleCallback(env, tenant, state) {
+  const cfg = loadTenants(env);
+  if (!cfg || !tenant || !tenant.primary) return tenant;
+  const m = /^([a-z0-9-]+)\./.exec(String(state || ''));
+  const other = m && cfg.bySlug.get(m[1]);
+  return other && !other.primary ? other : tenant;
+}

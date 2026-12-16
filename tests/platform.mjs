@@ -120,5 +120,37 @@ ok("Delta's Owner cannot sign in at Alpha's address", adl.status !== 200);
 const au = JSON.stringify((await A.call('GET', '/api/audit?limit=50')).data || '');
 ok('pauses, limits and the new Owner are audited', /platform_update|Beta Homes \(beta\)/.test(au) && /first Owner Delta Owner/.test(au), au.slice(0, 200));
 
+// 7. Phase 4: each company's own Drive and email
+const lst = (await A.call('GET', '/api/platform/companies')).data;
+const bc = lst && lst.companies.find((c) => c.slug === 'beta');
+ok('the panel shows Drive and email for each company', bc && 'drive' in bc && 'own_mail' in bc && bc.shared_mail === true, JSON.stringify(bc));
+const sm = await A.call('POST', '/api/platform/companies/beta', { shared_mail: false });
+ok('the shared email sender can be switched off for a company', sm.status === 200 && sm.data.shared_mail === 0, `${sm.status} ${sm.err}`);
+const bc2 = (await A.call('GET', '/api/platform/companies')).data.companies.find((c) => c.slug === 'beta');
+ok('and the panel shows it off', bc2.shared_mail === false);
+ok('a wrong value is refused', (await A.call('POST', '/api/platform/companies/beta', { shared_mail: 'maybe' })).status === 400);
+await A.call('POST', '/api/platform/companies/beta', { shared_mail: true });
+const gs = await B.call('POST', '/api/storage/google/start', {});
+const au8 = gs.data && gs.data.authUrl ? new URL(gs.data.authUrl) : null;
+ok("Beta's Drive sign-in returns to the main company's address", au8 && au8.searchParams.get('redirect_uri') === 'https://alpha.test/api/storage/google/callback', au8 ? au8.searchParams.get('redirect_uri') : `${gs.status} ${gs.err}`);
+ok("and carries Beta's name in its state", au8 && /^beta\./.test(au8.searchParams.get('state') || ''));
+const ga = await A.call('POST', '/api/storage/google/start', {});
+const aa8 = ga.data && ga.data.authUrl ? new URL(ga.data.authUrl) : null;
+ok("the main company's own Drive sign-in is unchanged", aa8 && !/\./.test(aa8.searchParams.get('state') || '') && aa8.searchParams.get('redirect_uri') === 'https://alpha.test/api/storage/google/callback');
+// the callback on Alpha's address with Beta's state is answered from Beta's database: a made-up Beta state is "no longer valid", with a link back to Beta
+const gcb = await new Promise((resolve) => { http.get({ hostname: BASE.hostname, port: BASE.port, path: '/api/storage/google/callback?code=x&state=beta.madeup', headers: { Host: 'alpha.test' } }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => resolve({ status: res.statusCode, body: b })); }); });
+ok("a Drive sign-in for Beta is looked up in Beta's database and links back to Beta", gcb.status === 410 && gcb.body.includes('https://beta.test/#storage'), `${gcb.status} ${gcb.body.slice(0, 120)}`);
+
+// a company without its own email uses the main sender, but never sees the main company's sender details
+await A.call('POST', '/api/email/settings', { provider: 'smtp', host: 'smtp.alpha-mail.test', port: 465, security: 'ssl', username: 'alpha-sender', from_name: 'Alpha', from_email: 'crm@alpha.test', password: 'AlphaSmtpPass-1' });
+const be = await B.call('GET', '/api/email/settings');
+ok("Beta's email screen shows the shared sender is in use", be.status === 200 && be.data.shared_sender === true, JSON.stringify(be.data));
+ok("and none of Alpha's sender details", be.data && !be.data.host && !be.data.username && !be.data.from_email && !be.data.password_set, JSON.stringify(be.data));
+await A.call('POST', '/api/platform/companies/beta', { shared_mail: false });
+await new Promise((r) => setTimeout(r, 100));
+const be2 = await B.call('GET', '/api/email/settings');
+ok('switched off, Beta has no sender until it sets its own', be2.data && be2.data.shared_sender === false, JSON.stringify(be2.data));
+await A.call('POST', '/api/platform/companies/beta', { shared_mail: true });
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -598,3 +598,6 @@ id TEXT PK, source TEXT, seen_at TEXT
 
 ## Phase 3 project picker (no migration)
 - Route GET /api/projects/cards: per visible project, units / sold (Sales view), overdue_count / overdue_paise (Sales view), last_dpr (Site view). Browser keeps the last-opened project ids in localStorage `nirmaan.recentProjects`.
+
+## 0066 shared email sender
+- platform_companies.shared_mail (INTEGER NULL): NULL or 1 = a company without its own email settings sends through the primary company's sender under its own name; 0 = off. GET /api/email/settings adds `shared_sender` (true when that is in use) and shows only the company's own settings.
