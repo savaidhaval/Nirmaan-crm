@@ -271,7 +271,7 @@ h1, h2, h3, .hero h1, .card h2, .card h3, .ls-hero-title, .tile-value, .login-ca
   50% { transform: translate3d(0, -9px, 0) rotate(10deg); }
 }
 
-/* 3D screen illustration, injected by pages51.js into the hero copy. */
+/* 3D screen illustration, injected by pages52.js into the hero copy. */
 .gz-art {
   position: absolute; right: 14px; top: 12px; width: 92px; height: 92px; z-index: 1;
   pointer-events: none; filter: drop-shadow(0 14px 14px rgba(60, 20, 160, .22));
