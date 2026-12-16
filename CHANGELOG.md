@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Photos: every screen banner, home card, project card and the sign-in page now has its own photo (70 in all, none repeated), replacing the 10 photos that were shared across about 60 screens. All are free Pexels photos (free for business use, no credit needed; list in `docs/PHOTO_CREDITS.md`), stored as WebP at 1600 x 1000 with an 800 x 500 copy that phones load. The app no longer downloads every photo at install; each photo is kept for offline use after it is first seen (service worker v65).
 - `crm.ssavai.com` is now the only address: `crm.mysociety.tech` is removed from the Worker (route and custom domain) and no longer opens or redirects.
 - Multi-company phase 1: one CRM, many companies, one database each (`docs/MULTI_COMPANY.md`).
   - New `src/core/tenants.js`: the company directory (`TENANTS` in `wrangler.toml`) maps each web address to that company's own D1 database. Every request and every nightly/hourly job runs with that company's database, public address and keys; routes are unchanged and still use `env.DB`.
