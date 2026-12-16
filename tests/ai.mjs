@@ -54,6 +54,22 @@ const docq = (await pur.call('POST', '/api/ai/ask', { question: 'which contracts
 ok('contracts expiring: lists the advocate retainer', docq.facts.join(' ').includes('Adv. AI ' + run) && docq.facts.join(' ').includes('Retainer agreement'), JSON.stringify(docq.facts));
 ok('Site cannot ask about contracts', /does not have access/.test((await site.call('POST', '/api/ai/ask', { question: 'contracts expiring' })).data.answer));
 
+// ---------- productivity: brief me, project focus, links, role-aware suggestions ----------
+ok('the bills answer links to the Procurement screen', (a1.links || []).some((l) => l.route === 'procurement'), JSON.stringify(a1.links));
+const br = (await o.call('POST', '/api/ai/ask', { brief: true })).data;
+ok('Brief me (Owner): open tasks plus money and approvals in one answer', br.brief === true && br.model_used && br.based_on.includes('your open tasks') && br.based_on.includes('vendor bills due'), JSON.stringify(br.based_on));
+const brS = (await site.call('POST', '/api/ai/ask', { question: 'What needs my attention today?' })).data;
+ok('Brief me (Site): asked in words, no money topics and no "no access" noise', brS.brief === true && !brS.based_on.includes('vendor bills due') && brS.based_on.includes('site reports and snags') && (brS.blocked || []).length === 0, JSON.stringify(brS));
+const foc = (await pm.call('POST', '/api/ai/ask', { question: 'stock low', project_id: pid2 })).data;
+ok('project picked at the top: facts cover only that project', foc.project === 'zz-ai-other ' + run && foc.facts.some((l) => l.includes('zz-ai-other ' + run)) && !foc.facts.some((l) => l.includes(`at zz-ai ${run}`)), JSON.stringify(foc.facts));
+const named = (await pm.call('POST', '/api/ai/ask', { question: `what stock is low at zz-ai-other ${run}?` })).data;
+ok('project named in the question: facts cover only that project', named.project === 'zz-ai-other ' + run && !named.facts.some((l) => l.includes(`at zz-ai ${run}`)), JSON.stringify(named));
+ok('a project you are not on is refused', (await site.call('POST', '/api/ai/ask', { question: 'stock low', project_id: pid2 })).status === 403);
+const stS = (await sales.call('GET', '/api/ai/status')).data;
+ok('suggestions match the role (Sales gets no vendor-bill question)', stS.suggestions.length > 0 && !stS.suggestions.some((x) => /vendor bills/i.test(x)) && stS.suggestions.some((x) => /leads/i.test(x)), JSON.stringify(stS.suggestions));
+const tk = (await pm.call('POST', '/api/ai/ask', { question: 'what tasks are waiting on me?' })).data;
+ok('tasks question uses the open-work list', tk.based_on.includes('your open tasks') && /Open tasks in your projects|No open tasks/.test(tk.facts.join(' ')), JSON.stringify(tk.facts));
+
 // ---------- privacy: no phone, email or PAN in anything the model sees ----------
 const lead = await o.call('POST', '/api/sales/leads', { name: 'AI Lead ' + run, phone: '9' + String(Date.now()).slice(-9), email: 'ai-lead-' + run + '@example.com', project_id: pid, source: 'website', consent: true });
 const leadId = lead.data.id; const phone = '9' + String(Date.now()).slice(-9);
@@ -95,7 +111,9 @@ ok('finder: project list is scoped', (await site.call('GET', `/api/ai/find?kind=
 const u2 = await mkUser('pm', []);
 await setSetting('ai.daily_limit', 1);
 const lim = await u2.call('POST', '/api/ai/ask', { question: 'stock low' });
-ok('daily team limit stops further calls with a plain message', lim.status === 429 && /limit for the whole team/.test(lim.err), JSON.stringify(lim));
+ok('daily team limit: Ask still shows the plain facts, without the AI', lim.status === 200 && lim.data.model_used === false && lim.data.facts_only === true && /limit for the whole team/.test(lim.data.answer) && lim.data.facts.length > 1, JSON.stringify(lim));
+const limDr = await u2.call('POST', '/api/ai/summary', { kind: 'text', text: 'A long note about the architect agreement and its many clauses. '.repeat(3) });
+ok('daily team limit stops AI-only features with a plain message', limDr.status === 429 && /limit for the whole team/.test(limDr.err), JSON.stringify(limDr));
 await setSetting('ai.daily_limit', 10000);
 const fast = []; const u3 = await mkUser('accounts', []); for (let i = 0; i < 14; i++) fast.push((await u3.call('POST', '/api/ai/ask', { question: 'petty cash' })).status);
 ok('one person cannot flood the AI (12 per 5 minutes)', fast.includes(429) && fast.filter((s) => s === 200).length === 12, fast.join());

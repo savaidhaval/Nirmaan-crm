@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- AI assistant moved to a floating **Ask me anything** button on every screen (Dhaval's request). It is gone from the side menu and the More screen; the button opens a panel over the current screen (bottom sheet on a phone, side panel on a computer). The assistant now has one section, Ask me anything (the daily brief plus free questions); the Write a message and Summarise sections are removed from the screen. Their server routes stay unchanged for now. Roles without AI (HR) see no button. New file `public/pages49.js`; service-worker cache v67.
+- AI assistant ("Ask Nirmaan AI") made more useful, without any new paid service, table or cron:
+  - **What needs my attention today?** One tap gives a short, role-aware briefing: your open tasks (from the same list as the Tasks screen) plus the two or three topics that matter for your role (Owner: overdue customers, vendor bills, approvals; PM: site reports, approvals, stock; Accounts: customers, bills, petty cash; Purchase: POs, bills, stock; Sales: leads; Site: reports, stock). Asking "what is urgent today?" in words does the same.
+  - New topic **your open tasks**: "what is waiting on me?" answers from the work queue, with what is yours and what is late.
+  - **Project focus**: answers follow the project picked at the top of the app, or a project named in the question; they never go beyond the projects the person is on.
+  - Every answer has **Open ...** buttons that go straight to the screen (Procurement, Tasks, Stores and so on).
+  - Suggested questions now match the person's role (Sales no longer sees vendor-bill questions).
+  - When the team's daily AI allowance is used up, or the AI service is down, **Ask** still shows the plain facts from the data instead of an error. Drafts and summaries still stop with the plain message.
+  - Faster: the topics are read side by side, and the daily-count query now uses its index. Measured locally: Ask/Brief at most 18 database statements per request (cap 50).
+  - Tests: 9 new checks in `tests/ai.mjs` (47 in all). Service-worker cache v66.
 - Photos: every screen banner, home card, project card and the sign-in page now has its own photo (70 in all, none repeated), replacing the 10 photos that were shared across about 60 screens. All are free Pexels photos (free for business use, no credit needed; list in `docs/PHOTO_CREDITS.md`), stored as WebP at 1600 x 1000 with an 800 x 500 copy that phones load. The app no longer downloads every photo at install; each photo is kept for offline use after it is first seen (service worker v65).
 - Fix: `GET /api/procurement/rfqs/:id/quotes` returned a server error for a quote request that does not exist; it now answers 404.
 - Google Drive folder layout (`src/core/drivefolders.js`). New files go to `NirmaanCRM / Projects / <CODE - Project name> / <section>` with sections 01 Land & Approvals, 02 Drawings, 03 Sales & Buyers, 04 Site & Quality, 05 Purchase & Stores, 06 Accounts, 07 Possession & Handover, 09 Other (chosen from the file's module, then its category). Files with no project go to `Company / <section>`, nightly backups to `Backups / <YYYY-MM>`, archived projects to `Archive`. Section folders are made only when a file needs them.
