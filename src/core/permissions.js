@@ -69,6 +69,10 @@ const MATRIX = {
   reports: {
     owner: 'VCEAX', pm: 'VCEX', site: 'V', sales: 'V', accounts: 'VCEX', purchase: 'V', hr: 'V', viewer: 'VX',
   },
+  // Cover for approvals. Everyone may view and arrange their own cover; the Owner may arrange anyone's.
+  delegation: {
+    owner: 'VCEAX', pm: 'VCE', site: 'VCE', sales: 'VCE', accounts: 'VCE', purchase: 'VCE', hr: 'VCE', viewer: 'V',
+  },
   branding: {
     owner: 'VCEAX', pm: 'V', site: '–', sales: 'V', accounts: 'V', purchase: '–', hr: '–', viewer: '–',
   },

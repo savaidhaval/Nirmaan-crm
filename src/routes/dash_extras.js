@@ -104,7 +104,7 @@ export function registerDashExtras(router, h) {
           COALESCE((SELECT SUM(r.gross_paise) FROM con_ra_bills r WHERE r.wo_id = w.id AND r.status IN ('approved', 'part_paid', 'paid')), 0) AS f,
           COALESCE((SELECT SUM(r.retention_paise) FROM con_ra_bills r WHERE r.wo_id = w.id AND r.status IN ('approved', 'part_paid', 'paid')), 0) AS g,
           COALESCE((SELECT SUM(p.amount_paise) FROM con_payments p WHERE p.wo_id = w.id AND p.reversed_at IS NULL), 0) AS h
-        FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id JOIN projects pr ON pr.id = w.project_id WHERE w.project_id IN (SELECT value FROM json_each(?1)) ORDER BY pr.name, w.wo_no LIMIT 3000`, money: [4, 5, 6, 7] },
+        FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id JOIN projects pr ON pr.id = w.project_id WHERE w.deleted_at IS NULL AND w.project_id IN (SELECT value FROM json_each(?1)) ORDER BY pr.name, w.wo_no LIMIT 3000`, money: [4, 5, 6, 7] },
     stock_on_hand: { name: 'stock-on-hand.csv', head: ['Project', 'Item', 'Unit', 'Quantity', 'Reorder level', 'Status', '', ''],
       sql: `SELECT pr.name AS a, i.name AS b, COALESCE(i.unit, '') AS c, b.qty AS d, b.reorder_level AS e, CASE WHEN b.reorder_level > 0 AND b.qty <= b.reorder_level THEN 'LOW' ELSE 'ok' END AS f, '' AS g, '' AS h FROM stk_balance b JOIN stk_items i ON i.id = b.item_id JOIN projects pr ON pr.id = b.project_id
         WHERE i.active = 1 AND b.project_id IN (SELECT value FROM json_each(?1)) ORDER BY pr.name, i.name LIMIT 5000`, money: [] },

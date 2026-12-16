@@ -73,6 +73,14 @@ ok('setting the person needs a date and a real person', (await pm.call('POST', '
 ok('the PM sets who is in charge of the snag and by when', (await pm.call('POST', '/api/tasks/assign', { kind: 'snag', id: sn, assigned_to: site.id, due: iso(3) })).status === 200);
 ok('"only mine" shows the site engineer their snag', (await site.call('GET', `/api/tasks?mine=1`)).data.tasks.some((t) => t.kind === 'snag' && t.id === sn && t.due === iso(3)));
 ok('someone without the project cannot see its tasks', (await (await mkUser('site', [])).call('GET', `/api/tasks?project_id=${pid}`)).status === 403);
+const meUser = (await o.call('GET', '/api/users')).data.users.find((u) => u.email === process.env.OWNER_EMAIL);
+await o.call('POST', '/api/settings/wf.escalation_owners', { value: { approvals: meUser.id } });
+await o.call('POST', '/api/settings/wf.escalate_after_days', { value: 0 });
+const escTasks = (await pm.call('GET', `/api/tasks?project_id=${pid}`)).data;
+ok('a group past the escalation days names its owner', escTasks.groups.some((g) => g.key === 'approvals' && g.escalation && g.escalation.name === meUser.name), JSON.stringify(escTasks.groups.find((g) => g.key === 'approvals')));
+ok('the escalation threshold is reported with the queue', escTasks.escalate_after_days === 0);
+await o.call('POST', '/api/settings/wf.escalate_after_days', { value: 7 });
+await o.call('POST', '/api/settings/wf.escalation_owners', { value: {} });
 const ov = (await pm.call('GET', `/api/projects/${pid}/overview`)).data;
 ok('the quick view gives details, approvals and open tasks with who is responsible', ov.project.members_count === 48 && ov.approvals.total === 2 && ov.tasks.length >= 4 && ov.tasks.every((t) => 'in_charge' in t && 'due' in t));
 

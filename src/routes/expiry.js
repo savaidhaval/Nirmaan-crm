@@ -79,7 +79,7 @@ export async function collectExpiry(env, { ids = [], horizon = 30, projectId = 0
     const binds = [...useTypes, limit];
     if (projectId > 0) {
       sql += ` AND ((d.party_type = 'vendor' AND EXISTS (SELECT 1 FROM pro_pos po WHERE po.vendor_id = d.party_id AND po.deleted_at IS NULL AND po.project_id = ?))
-        OR (d.party_type = 'contractor' AND EXISTS (SELECT 1 FROM con_work_orders w WHERE w.contractor_id = d.party_id AND w.project_id = ?)))`;
+        OR (d.party_type = 'contractor' AND EXISTS (SELECT 1 FROM con_work_orders w WHERE w.contractor_id = d.party_id AND w.deleted_at IS NULL AND w.project_id = ?)))`;
       binds.push(projectId, projectId);
     }
     sql += ' ORDER BY d.valid_till LIMIT 200';
@@ -101,7 +101,7 @@ export async function collectExpiry(env, { ids = [], horizon = 30, projectId = 0
         FROM con_contractors c WHERE c.deleted_at IS NULL AND c.active = 1 AND c.agreement_valid_till IS NOT NULL AND c.agreement_valid_till != ''
     ) cc WHERE cc.due <= ?`;
     const binds = [limit];
-    if (projectId > 0) { sql += ` AND EXISTS (SELECT 1 FROM con_work_orders w WHERE w.contractor_id = cc.id AND w.project_id = ?)`; binds.push(projectId); }
+    if (projectId > 0) { sql += ` AND EXISTS (SELECT 1 FROM con_work_orders w WHERE w.contractor_id = cc.id AND w.deleted_at IS NULL AND w.project_id = ?)`; binds.push(projectId); }
     sql += ' ORDER BY cc.due LIMIT 200';
     stmts.push(env.DB.prepare(sql).bind(...binds));
   }

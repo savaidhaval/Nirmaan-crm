@@ -5,6 +5,7 @@
 // on many projects does not hit the bound-parameter cap.
 import { userCan as defaultUserCan } from './permissions.js';
 import { todayIST } from './gates.js';
+import { getSetting } from './settings.js';
 
 const GROUPS = {
   approvals: 'Approvals & compliance',
@@ -93,13 +94,13 @@ export async function buildWorkQueue(env, user, ids, onlyPid = 0, mine = 0, can 
       q.assigned_to AS user_id, u.name AS in_charge, q.source AS detail,
       q.created_at AS since, COUNT(*) OVER () AS kind_total
       FROM qa_ncrs q LEFT JOIN users u ON u.id = q.assigned_to
-      WHERE q.project_id ${projects} AND q.status = 'open'${m('q.assigned_to')}
+      WHERE q.deleted_at IS NULL AND q.project_id ${projects} AND q.status = 'open'${m('q.assigned_to')}
       ORDER BY since IS NULL, since, due IS NULL, due LIMIT 50`);
     if (!mine) add('cube', `SELECT 'cube' AS kind, c.id, c.project_id, 'Cube test · ' || c.age_days || '-day' AS title, c.status,
       c.due_date AS due, NULL AS user_id, NULL AS in_charge, 'Pour #' || c.pour_id AS detail,
       c.due_date AS since, COUNT(*) OVER () AS kind_total
       FROM qa_cubes c
-      WHERE c.project_id ${projects} AND c.status = 'pending'
+      WHERE c.deleted_at IS NULL AND c.project_id ${projects} AND c.status = 'pending'
       ORDER BY since IS NULL, since LIMIT 50`);
     add('dlp', `SELECT 'dlp' AS kind, t.id, t.project_id, t.title, t.status, t.sla_due_on AS due,
       t.created_by AS user_id, u.name AS in_charge, t.category AS detail,
@@ -158,7 +159,7 @@ export async function buildWorkQueue(env, user, ids, onlyPid = 0, mine = 0, can 
       NULL AS due, w.created_by AS user_id, u.name AS in_charge, w.scope AS detail,
       w.created_at AS since, COUNT(*) OVER () AS kind_total
       FROM con_work_orders w LEFT JOIN users u ON u.id = w.created_by
-      WHERE w.project_id ${projects} AND w.status = 'pending_approval'${m('w.created_by')}
+      WHERE w.deleted_at IS NULL AND w.project_id ${projects} AND w.status = 'pending_approval'${m('w.created_by')}
       ORDER BY since IS NULL, since LIMIT 50`);
     add('variation', `SELECT 'variation' AS kind, v.id, w.project_id, 'Variation · ' || v.description AS title, v.status,
       NULL AS due, v.created_by AS user_id, u.name AS in_charge, w.wo_no AS detail,
@@ -263,6 +264,34 @@ export async function buildWorkQueue(env, user, ids, onlyPid = 0, mine = 0, can 
     return String(a.title || '').localeCompare(String(b.title || ''));
   });
   return rows;
+}
+
+// Escalation owners (Phase 2F). One named person per group in Settings; the primary Owner is the
+// fallback, so a group is never left without someone to escalate to. Only the group and the threshold
+// are stored - the queue itself stays derived and read-only.
+export async function escalationMap(env) {
+  const owners = (await getSetting(env, 'wf.escalation_owners')) || {};
+  const raw = await getSetting(env, 'wf.escalate_after_days');
+  const after = Number.isFinite(Number(raw)) ? Math.max(0, Number(raw)) : 7;
+  const rows = await env.DB.prepare("SELECT id, name, role, is_primary_owner FROM users WHERE deleted_at IS NULL AND active = 1 ORDER BY name").all();
+  const byId = new Map(rows.results.map((u) => [Number(u.id), u]));
+  const fallback = rows.results.find((u) => Number(u.is_primary_owner) === 1) || rows.results.find((u) => u.role === 'owner') || null;
+  const byGroup = {};
+  for (const key of Object.keys(GROUPS)) {
+    const u = (owners && typeof owners === 'object' ? byId.get(Number(owners[key])) : null) || fallback;
+    if (u) byGroup[key] = { user_id: Number(u.id), name: u.name, role: u.role };
+  }
+  return { after_days: after, by_group: byGroup };
+}
+
+// Marks a group for escalation once its oldest item has waited at least the threshold.
+export function applyEscalations(groups, map) {
+  if (!map || !Array.isArray(groups)) return groups;
+  for (const g of groups) {
+    const e = map.by_group && map.by_group[g.key];
+    if (e && g.oldest_days != null && g.oldest_days >= map.after_days) g.escalation = e;
+  }
+  return groups;
 }
 
 // Role-aware groups for My Work: full count, oldest age, and the oldest five items in each group.

@@ -1,8 +1,9 @@
-// routes/contractors.js — WP-5: contractors, work orders, running-account (RA) bills, advance and retention ledger.
+// routes/contractors.js - WP-5: contractors, work orders, running-account (RA) bills, advance and retention ledger.
 // Labour is paid through contractors, so there is no payroll. All money is integer paise; rates for GST/TDS are settings.
 import { emit } from '../core/events.js';
 import { approvalState, isDate, demolitionBlock, ccFloorBlock } from '../core/gates.js';
 import { ccOverFloor, boqCapProblem } from './m3gaps.js';
+import { findPartyMatch, ensureParty, gstinProblem } from '../core/parties.js';
 
 const rupees = (p) => '₹' + (Number(p) / 100).toLocaleString('en-IN');
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -78,7 +79,7 @@ export async function raDueSweep(env, getSetting) {
 // Active contractors holding an approved work order on this project.
 export async function activeContractorsForProject(env, projectId) {
   return (await env.DB.prepare(`SELECT DISTINCT c.id, c.name, c.trade FROM con_contractors c JOIN con_work_orders w ON w.contractor_id = c.id
-    WHERE w.project_id = ? AND w.status = 'approved' AND c.active = 1 AND c.deleted_at IS NULL ORDER BY c.name LIMIT 100`).bind(projectId).all()).results;
+    WHERE w.project_id = ? AND w.deleted_at IS NULL AND w.status = 'approved' AND c.active = 1 AND c.deleted_at IS NULL ORDER BY c.name LIMIT 100`).bind(projectId).all()).results;
 }
 export async function contractorNames(env, ids) {
   const list = [...new Set(ids.map(Number).filter(Boolean))].slice(0, 100);
@@ -92,7 +93,7 @@ export async function contractsByHead(env, projectId, inclGst) {
   const out = {};
   const add = (h, k, v) => { const key = h || 0; (out[key] = out[key] || { committed: 0, billed: 0, paid: 0 })[k] += Math.round(Number(v) || 0); };
   const [wo, ra, paid] = await Promise.all([
-    env.DB.prepare("SELECT budget_head_id AS h, SUM(value_paise) AS v FROM con_work_orders WHERE project_id = ? AND status IN ('approved', 'closed') GROUP BY budget_head_id").bind(projectId).all(),
+    env.DB.prepare("SELECT budget_head_id AS h, SUM(value_paise) AS v FROM con_work_orders WHERE project_id = ? AND deleted_at IS NULL AND status IN ('approved', 'closed') GROUP BY budget_head_id").bind(projectId).all(),
     env.DB.prepare(`SELECT w.budget_head_id AS h, SUM(r.gross_paise + CASE WHEN ?2 = 1 THEN r.gst_paise ELSE 0 END) AS v FROM con_ra_bills r JOIN con_work_orders w ON w.id = r.wo_id
       WHERE w.project_id = ?1 AND r.status IN ('approved', 'part_paid', 'paid') GROUP BY w.budget_head_id`).bind(projectId, inclGst ? 1 : 0).all(),
     env.DB.prepare(`SELECT w.budget_head_id AS h, SUM(x.amount_paise) AS v FROM con_payments x JOIN con_work_orders w ON w.id = x.wo_id
@@ -105,23 +106,23 @@ export async function contractsByHead(env, projectId, inclGst) {
 }
 export async function wosForHead(env, headId) {
   return (await env.DB.prepare(`SELECT w.id, w.wo_no, w.status, c.name AS contractor, w.value_paise FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id
-    WHERE w.budget_head_id = ? ORDER BY w.id DESC LIMIT 100`).bind(headId).all()).results;
+    WHERE w.budget_head_id = ? AND w.deleted_at IS NULL ORDER BY w.id DESC LIMIT 100`).bind(headId).all()).results;
 }
 export async function wosTaggedCount(env, headId) {
-  return (await env.DB.prepare('SELECT COUNT(*) AS n FROM con_work_orders WHERE budget_head_id = ?').bind(headId).first()).n;
+  return (await env.DB.prepare('SELECT COUNT(*) AS n FROM con_work_orders WHERE budget_head_id = ? AND deleted_at IS NULL').bind(headId).first()).n;
 }
 
 // Work-order items built from a drawing (for the "drawing revised" alert in Drawings).
 export async function woItemsForDrawing(env, drawingId) {
   return (await env.DB.prepare(`SELECT i.id, i.description, w.wo_no, w.id AS wo_id FROM con_wo_items i JOIN con_work_orders w ON w.id = i.wo_id
-    WHERE i.drawing_id = ? AND w.status IN ('approved', 'pending_approval', 'draft') LIMIT 50`).bind(drawingId).all()).results;
+    WHERE i.drawing_id = ? AND w.deleted_at IS NULL AND w.status IN ('approved', 'pending_approval', 'draft') LIMIT 50`).bind(drawingId).all()).results;
 }
 // An approved work order of this project (for issuing store material to it).
 export async function woInProject(env, woId, projectId) {
-  return env.DB.prepare("SELECT w.id, w.wo_no, c.name AS contractor FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.id = ? AND w.project_id = ? AND w.status = 'approved'").bind(woId, projectId).first();
+  return env.DB.prepare("SELECT w.id, w.wo_no, c.name AS contractor FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.id = ? AND w.project_id = ? AND w.deleted_at IS NULL AND w.status = 'approved'").bind(woId, projectId).first();
 }
 export async function approvedWosForProject(env, projectId) {
-  return (await env.DB.prepare("SELECT w.id, w.wo_no, c.name AS contractor FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.project_id = ? AND w.status = 'approved' ORDER BY w.id DESC LIMIT 100").bind(projectId).all()).results;
+  return (await env.DB.prepare("SELECT w.id, w.wo_no, c.name AS contractor FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.project_id = ? AND w.deleted_at IS NULL AND w.status = 'approved' ORDER BY w.id DESC LIMIT 100").bind(projectId).all()).results;
 }
 // Per BOQ item of a project: quantity committed in approved work orders (with approved variations), measured and billed.
 export async function boqProgressCon(env, projectId) {
@@ -144,11 +145,11 @@ export function registerContractors(router, h) {
     env.DB.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(user ? user.user_id : null, action, entity, id || 0, String(summary).slice(0, 300), nowStr());
 
-  async function notifyRoles(env, roles, title, body, exceptUserId) {
+  async function notifyRoles(env, roles, title, body, exceptUserId, link = 'contractors') {
     const users = await env.DB.prepare(`SELECT id FROM users WHERE role IN (${roles.map(() => '?').join(',')}) AND active = 1 AND deleted_at IS NULL AND id != ? LIMIT 20`).bind(...roles, exceptUserId || 0).all();
     if (!users.results.length) return;
     const now = nowStr();
-    await env.DB.batch(users.results.map((u) => env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(u.id, title, body, 'contractors', now)));
+    await env.DB.batch(users.results.map((u) => env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(u.id, title, body, link, now)));
   }
   const csvResponse = (name, rows) => new Response(csvBom(rows), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' } });
   const stripMoney = (w) => { for (const k of ['value_paise', 'retention_bp', 'advance_paise']) delete w[k]; return w; };
@@ -165,7 +166,7 @@ export function registerContractors(router, h) {
   }
 
   async function loadWo(env, req) {
-    const wo = await env.DB.prepare('SELECT w.*, c.name AS contractor, c.trade FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.id = ?').bind(Number(req.params.id)).first();
+    const wo = await env.DB.prepare('SELECT w.*, c.name AS contractor, c.trade FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id WHERE w.id = ? AND w.deleted_at IS NULL').bind(Number(req.params.id)).first();
     if (!wo) return { err: json({ ok: false, error: 'Work order not found.' }, 404) };
     if (!(await visibleProjectIds(env, req.user)).includes(wo.project_id)) return { err: json({ ok: false, error: 'Not allowed.' }, 403) };
     return { wo };
@@ -212,14 +213,24 @@ export function registerContractors(router, h) {
       const name = String(b.name || '').trim();
       if (!name) return json({ ok: false, error: 'Contractor name is required.' }, 400);
       if (b.pan && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(String(b.pan).trim())) return json({ ok: false, error: 'PAN looks wrong (format ABCDE1234F).' }, 400);
+      const gstinClean = String(b.gstin || '').trim().toUpperCase();
+      const gstinErr = gstinProblem(gstinClean);
+      if (gstinErr) return json({ ok: false, error: gstinErr }, 400);
+      const dup = await findPartyMatch(env, { gstin: gstinClean, pan: b.pan, phone: b.phone, name });
       const pan = b.pan ? await encryptSetting(env, String(b.pan).trim().toUpperCase()) : null;
       const cf = complianceFields(b);
       const badDate = complianceDateProblem(cf);
       if (badDate) return json({ ok: false, error: badDate }, 400);
-      const r = await env.DB.prepare('INSERT INTO con_contractors (name, phone, trade, pan_enc, gstin, created_at, bocw_licence_no, bocw_expiry, pf_no, esic_no, wc_policy_no, wc_expiry, agreement_valid_till, safety_induction_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(name.slice(0, 120), String(b.phone || '').slice(0, 20), String(b.trade || '').slice(0, 60), pan, String(b.gstin || '').slice(0, 20), nowStr(), cf.bocw_licence_no, cf.bocw_expiry, cf.pf_no, cf.esic_no, cf.wc_policy_no, cf.wc_expiry, cf.agreement_valid_till, cf.safety_induction_on).run();
+      const r = await env.DB.prepare('INSERT INTO con_contractors (name, phone, trade, pan_enc, gstin, created_at, bocw_licence_no, bocw_expiry, pf_no, esic_no, wc_policy_no, wc_expiry, agreement_valid_till, safety_induction_on, vendor_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(name.slice(0, 120), String(b.phone || '').slice(0, 20), String(b.trade || '').slice(0, 60), pan, gstinClean.slice(0, 20), nowStr(), cf.bocw_licence_no, cf.bocw_expiry, cf.pf_no, cf.esic_no, cf.wc_policy_no, cf.wc_expiry, cf.agreement_valid_till, cf.safety_induction_on, b.vendor_id ? Number(b.vendor_id) : null).run();
+      const party = await ensureParty(env, { table: 'contractor', id: r.meta.last_row_id, name, gstin: gstinClean, pan: b.pan, phone: b.phone, now: nowStr() });
       await audit(env, req.user, 'create', 'con_contractors', r.meta.last_row_id, `Added contractor "${name}"`).run();
-      return json({ ok: true, data: { id: r.meta.last_row_id } });
+      const warning = dup
+        ? (dup.matched_on === 'gstin' || dup.matched_on === 'pan'
+          ? `This ${dup.matched_on === 'pan' ? 'PAN' : 'GSTIN'} is already on "${dup.name}". The new record has been linked to that party.`
+          : `Another party already uses this ${dup.matched_on === 'phone' ? 'phone number' : 'name'}: ${dup.name}. Check Parties if this is the same firm.`)
+        : null;
+      return json({ ok: true, data: { id: r.meta.last_row_id, party_id: party.id, warning } });
     } catch (e) { return serverError(e, 'con-create'); }
   }));
 
@@ -326,7 +337,7 @@ export function registerContractors(router, h) {
       const ids = await visibleProjectIds(env, req.user);
       if (!ids.length) return json({ ok: true, data: { work_orders: [] } });
       const rows = await env.DB.prepare(`SELECT w.*, c.name AS contractor, c.trade, p.name AS project FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id JOIN projects p ON p.id = w.project_id
-        WHERE w.project_id IN (${ids.map(() => '?').join(',')}) ORDER BY w.id DESC LIMIT 150`).bind(...ids).all();
+        WHERE w.project_id IN (${ids.map(() => '?').join(',')}) AND w.deleted_at IS NULL ORDER BY w.id DESC LIMIT 150`).bind(...ids).all();
       return json({ ok: true, data: { work_orders: req.user.role === 'site' ? rows.results.map(stripMoney) : rows.results } });
     } catch (e) { return serverError(e, 'wo-list'); }
   }));
@@ -360,7 +371,7 @@ export function registerContractors(router, h) {
       if (wo.created_by !== req.user.user_id && req.user.role !== 'owner') return json({ ok: false, error: 'Only the person who drew it up can send it for approval.' }, 403);
       const r = await env.DB.prepare("UPDATE con_work_orders SET status = 'pending_approval' WHERE id = ? AND status IN ('draft', 'rejected')").bind(wo.id).run();
       if (!r.meta.changes) return json({ ok: false, error: 'Only a draft can be sent for approval.' }, 409);
-      await notifyRoles(env, wo.value_paise > await pmLimit(env) ? ['owner'] : ['owner', 'pm'], `Work order to approve: ${wo.wo_no}`, `${wo.contractor}, ${rupees(wo.value_paise)}`, req.user.user_id);
+      await notifyRoles(env, wo.value_paise > await pmLimit(env) ? ['owner'] : ['owner', 'pm'], `Work order to approve: ${wo.wo_no}`, `${wo.contractor}, ${rupees(wo.value_paise)}`, req.user.user_id, `approve/wo/${wo.id}`);
       return json({ ok: true });
     } catch (e) { return serverError(e, 'wo-submit'); }
   }));
@@ -492,7 +503,7 @@ export function registerContractors(router, h) {
         audit(env, req.user, 'create', 'con_variations', wo.id, `Variation on ${wo.wo_no}: ${desc} ${rupees(amount)} (${reason})`),
       ]);
       const limit = await varLimit(env);
-      await notifyRoles(env, amount > limit ? ['owner'] : ['owner', 'pm'], `Variation to approve: ${wo.wo_no}`, `${desc}: ${rupees(amount)}. ${reason}`, req.user.user_id);
+      await notifyRoles(env, amount > limit ? ['owner'] : ['owner', 'pm'], `Variation to approve: ${wo.wo_no}`, `${desc}: ${rupees(amount)}. ${reason}`, req.user.user_id, `approve/variation/${res[0].meta.last_row_id}`);
       return json({ ok: true, data: { id: res[0].meta.last_row_id, amount_paise: amount, needs_owner: amount > limit } });
     } catch (e) { return serverError(e, 'var-create'); }
   }));
@@ -637,7 +648,7 @@ export function registerContractors(router, h) {
           .bind(wo.id, b.reason, desc, qty, String(b.unit || '').slice(0, 20) || null, rate, amount, photo, req.user.user_id, nowStr()),
         audit(env, req.user, 'create', 'con_debit_notes', wo.id, `Debit note on ${wo.wo_no}: ${b.reason} ${rupees(amount)} — ${desc}`),
       ]);
-      await notifyRoles(env, ['owner', 'pm'], `Debit note to approve: ${wo.wo_no}`, `${b.reason.replace('_', ' ')}: ${rupees(amount)}. ${desc}`, req.user.user_id);
+      await notifyRoles(env, ['owner', 'pm'], `Debit note to approve: ${wo.wo_no}`, `${b.reason.replace('_', ' ')}: ${rupees(amount)}. ${desc}`, req.user.user_id, `approve/debit_note/${res[0].meta.last_row_id}`);
       return json({ ok: true, data: { id: res[0].meta.last_row_id, amount_paise: amount } });
     } catch (e) { return serverError(e, 'dn-create'); }
   }));
@@ -786,7 +797,7 @@ export function registerContractors(router, h) {
       if (ra.created_by === req.user.user_id && req.user.role !== 'owner') return json({ ok: false, error: 'You cannot check a bill you raised.' }, 403);
       const r = await env.DB.prepare("UPDATE con_ra_bills SET status = 'checked', checked_by = ? WHERE id = ? AND status = 'draft'").bind(req.user.user_id, ra.id).run();
       if (!r.meta.changes) return json({ ok: false, error: 'Only a draft can be checked.' }, 409);
-      await notifyRoles(env, ra.gross_paise > await pmLimit(env) ? ['owner'] : ['owner', 'pm'], `RA bill to approve: ${ra.wo_no} / RA ${ra.ra_no}`, `Net ${rupees(ra.net_paise)}`, req.user.user_id);
+      await notifyRoles(env, ra.gross_paise > await pmLimit(env) ? ['owner'] : ['owner', 'pm'], `RA bill to approve: ${ra.wo_no} / RA ${ra.ra_no}`, `Net ${rupees(ra.net_paise)}`, req.user.user_id, `approve/ra/${ra.id}`);
       return json({ ok: true });
     } catch (e) { return serverError(e, 'ra-check'); }
   }));
@@ -949,7 +960,7 @@ export function registerContractors(router, h) {
           COALESCE((SELECT SUM(CASE kind WHEN 'retention_held' THEN amount_paise WHEN 'retention_released' THEN -amount_paise END) FROM con_ledger WHERE wo_id = w.id), 0) AS retention_held_paise,
           COALESCE((SELECT SUM(CASE kind WHEN 'advance' THEN amount_paise WHEN 'advance_recovery' THEN -amount_paise END) FROM con_ledger WHERE wo_id = w.id), 0) AS advance_outstanding_paise
         FROM con_work_orders w JOIN con_contractors c ON c.id = w.contractor_id JOIN projects p ON p.id = w.project_id
-        WHERE w.status IN ('approved', 'closed') AND w.project_id IN (${ids.map(() => '?').join(',')}) ORDER BY w.id DESC LIMIT 300`).bind(...ids).all()).results : [];
+        WHERE w.deleted_at IS NULL AND w.status IN ('approved', 'closed') AND w.project_id IN (${ids.map(() => '?').join(',')}) ORDER BY w.id DESC LIMIT 300`).bind(...ids).all()).results : [];
       if (new URL(req.url).searchParams.get('csv')) {
         const f = (p) => (Number(p) / 100).toFixed(2);
         return csvResponse('contractor-work-orders.csv', [['Work order', 'Contractor', 'Project', 'Status', 'Value', 'Billed (gross)', 'Paid', 'Retention held', 'Advance outstanding'],

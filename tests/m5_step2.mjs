@@ -44,7 +44,7 @@ const plan2 = await upload(o, pid, 'Floor plan 2BHK v2', { category: 'drawing', 
 await site.call('POST', '/api/plans', { project_id: pid, unit_type: '2BHK', doc_id: plan2 });
 lib = (await o.call('GET', `/api/plans?project_id=${pid}`)).data;
 ok('saving again replaces the plan (one per type)', lib.plans.length === 1 && lib.plans[0].doc_id === plan2);
-ok('site cannot remove a plan; the PM can', (await site.call('DELETE', `/api/plans/${lib.plans[0].id}`)).status === 403 && (await pm.call('DELETE', `/api/plans/${lib.plans[0].id}`)).status === 200 && (await o.call('GET', `/api/plans/for-unit?unit_id=${unit}`)).data.doc_id === null);
+ok('only Owner can remove a floor plan', (await site.call('DELETE', `/api/plans/${lib.plans[0].id}`)).status === 403 && (await pm.call('DELETE', `/api/plans/${lib.plans[0].id}`)).status === 403 && (await o.call('DELETE', `/api/plans/${lib.plans[0].id}`)).status === 200 && (await o.call('GET', `/api/plans/for-unit?unit_id=${unit}`)).data.doc_id === null);
 
 // ---------- strict by default ----------
 await o.call('POST', '/api/site/milestones', { project_id: pid, name: 'Slab', milestone_key: 'm5b' + run });
@@ -123,7 +123,8 @@ ok('changing the time frees the first and takes the second', sl2.status === 200 
 const bk2 = (await o.call('POST', '/api/sales/bookings', { unit_id: (await o.call('POST', '/api/sales/inventory', { project_id: pid, wing: 'A', floor: 7, unit_no: 'U' + run.slice(-3), type: '2BHK', price_paise: 10000000, rera_carpet_sqft: 500 })).data.id, customer_name: 'Second Buyer', phone: '95' + digits, token_paise: 100000 })).data.id;
 const taken = await anon.call('POST', hv(tsl), { slot_id: 99999999 });
 ok('a made-up slot is refused', taken.status === 409);
-ok('a booked slot cannot be removed, a free one can', (await pm.call('DELETE', `/api/sales/slots/${(await pm.call('GET', `/api/sales/slots?project_id=${pid}`)).data.slots.find((s) => s.booking_id).id}`)).status === 409 && (await pm.call('DELETE', `/api/sales/slots/${(await pm.call('GET', `/api/sales/slots?project_id=${pid}`)).data.slots.find((s) => !s.booking_id).id}`)).status === 200);
+const freeSlotId = (await pm.call('GET', `/api/sales/slots?project_id=${pid}`)).data.slots.find((s) => !s.booking_id).id;
+ok('a booked slot cannot be removed, and only Owner removes a free one', (await o.call('DELETE', `/api/sales/slots/${(await pm.call('GET', `/api/sales/slots?project_id=${pid}`)).data.slots.find((s) => s.booking_id).id}`)).status === 409 && (await pm.call('DELETE', `/api/sales/slots/${freeSlotId}`)).status === 403 && (await o.call('DELETE', `/api/sales/slots/${freeSlotId}`)).status === 200);
 const bkTwo = bk2;
 ok('another booking cannot take that time through this link', (await o.call('GET', `/api/sales/slots?project_id=${pid}`)).data.slots.filter((s) => s.booking_id === bkTwo).length === 0);
 
@@ -138,6 +139,10 @@ const hc1 = (await o.call('GET', `/api/sales/bookings/${bk}/handover-chain`)).da
 ok('possession chain: no-dues, notice and keys are done', ['no_dues', 'notice', 'possession'].every((k) => hc1.steps.find((s) => s.key === k).done) && hc1.next === 'certificate', JSON.stringify(hc1));
 const pcr = await acc.call('GET', `/api/print/possession/${bk}`);
 ok('the possession certificate prints after keys are handed over', pcr.status === 200 && /^PC-/.test(pcr.data.pc_no || ''), JSON.stringify(pcr));
+const b360 = (await o.call('GET', `/api/sales/bookings/${bk}/360`)).data;
+ok('Buyer 360 gives money, the file, possession and a timeline', b360 && b360.booking.id === bk && typeof b360.money.outstanding_paise === 'number' && b360.file.total === 8 && b360.possession.total === 6 && Array.isArray(b360.timeline) && b360.timeline.length > 0, JSON.stringify(b360 && { file: b360.file && b360.file.total, pos: b360.possession && b360.possession.total }));
+ok('Buyer 360 never exposes the PAN', b360 && !('pan' in b360.booking) && !('aadhaar_masked' in b360.booking));
+ok('Buyer 360 is closed to a viewer', (await viewer.call('GET', `/api/sales/bookings/${bk}/360`)).status === 403);
 ok('the NOC is refused until the buyer signs the baseline', (await pm.call('POST', `/api/sales/bookings/${bk}/fitout-noc`, {})).code === 'no_baseline');
 const ho = (await o.call('GET', `/api/sales/bookings/${bk}/fitout`)).data.handover;
 ok('a baseline link needs photographs first', (await pm.call('POST', `/api/sales/bookings/${bk}/hv-link`, { kind: 'baseline' })).status === 409);
@@ -235,7 +240,7 @@ const cm = (b) => pm.call('POST', '/api/chs/committee', { project_id: pid, ...b 
 ok('the committee needs a role and a name', (await cm({ role: 'king', name: 'Mr X' })).status === 400 && (await cm({ role: 'chairman', name: 'A' })).status === 400);
 const c1 = await cm({ role: 'chairman', name: 'Mr Kulkarni', phone: '9820011223', since: iso(-9) });
 ok('a chairman is added; a second one is refused', c1.status === 200 && (await cm({ role: 'chairman', name: 'Mrs Joshi' })).status === 409 && (await cm({ role: 'member', name: 'Mrs Joshi' })).status === 200);
-ok('removing the chairman lets a new one in', (await pm.call('DELETE', `/api/chs/committee/${c1.data.id}`)).status === 200 && (await cm({ role: 'chairman', name: 'Mrs Joshi' })).status === 200);
+ok('only Owner can remove the chairman, which lets a new one in', (await pm.call('DELETE', `/api/chs/committee/${c1.data.id}`)).status === 403 && (await o.call('DELETE', `/api/chs/committee/${c1.data.id}`)).status === 200 && (await cm({ role: 'chairman', name: 'Mrs Joshi' })).status === 200);
 ok('the committee is listed', (await o.call('GET', `/api/chs/society?project_id=${pid}`)).data.committee.length === 2);
 
 await putBack();

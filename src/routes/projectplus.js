@@ -1,6 +1,6 @@
 // routes/projectplus.js — project profile, AutoDCR link, approval sub-steps and file movement, tasks with a person in charge, project quick view.
 import { gateOf, GATE_LABEL, todayIST } from '../core/gates.js';
-import { buildWorkQueue, summarizeQueue } from '../core/workqueue.js';
+import { buildWorkQueue, summarizeQueue, escalationMap, applyEscalations } from '../core/workqueue.js';
 // Every route checks the module permission and the project the person may see. Every write is audited.
 
 const str = (v, n = 300) => String(v == null ? '' : v).trim().slice(0, n);
@@ -281,7 +281,9 @@ export function registerProjectPlus(router, h) {
       if (pid && !ids.includes(pid)) return json({ ok: false, error: 'Not allowed.' }, 403);
       const tasks = await openTasks(env, req.user, ids, pid, q.get('mine') ? req.user.user_id : 0);
       const summary = summarizeQueue(tasks);
-      return json({ ok: true, data: { tasks: tasks.slice(0, 300), groups: summary.groups, total: summary.total, oldest_days: summary.oldest_days } });
+      const esc = await escalationMap(env);
+      applyEscalations(summary.groups, esc);
+      return json({ ok: true, data: { tasks: tasks.slice(0, 300), groups: summary.groups, total: summary.total, oldest_days: summary.oldest_days, escalate_after_days: esc.after_days } });
     } catch (e) { return serverError(e, 'pp-tasks'); }
   }));
 
@@ -310,7 +312,7 @@ export function registerProjectPlus(router, h) {
         return json({ ok: true });
       }
       const t = TASK[b.kind]; if (!t) return json({ ok: false, error: 'Unknown task.' }, 400);
-      const row = await env.DB.prepare(`SELECT ${t[3]} AS pid FROM ${t[0]} WHERE id = ?${t[0] === 'qa_ncrs' ? " AND status = 'open'" : ' AND deleted_at IS NULL'}`).bind(id).first();
+      const row = await env.DB.prepare(`SELECT ${t[3]} AS pid FROM ${t[0]} WHERE id = ?${t[0] === 'qa_ncrs' ? " AND deleted_at IS NULL AND status = 'open'" : ' AND deleted_at IS NULL'}`).bind(id).first();
       if (!row || !(await canSee(env, req, row.pid))) return json({ ok: false, error: 'Not found.' }, 404);
       await env.DB.batch([env.DB.prepare(`UPDATE ${t[0]} SET ${t[1]} = ?, ${t[2]} = COALESCE(?, ${t[2]}) WHERE id = ?`).bind(uid, b.due || null, id),
         audit(env, req.user, 'assign', t[0], id, 'Person in charge and expected date set')]);
@@ -436,7 +438,7 @@ export function registerProjectPlus(router, h) {
         FROM red_societies s JOIN red_members m ON m.society_id = s.id AND m.deleted_at IS NULL WHERE s.project_id = ? AND s.deleted_at IS NULL`).bind(pid),
       env.DB.prepare("SELECT name, floor, status, actual_date FROM site_milestones WHERE project_id = ? AND deleted_at IS NULL AND (floor IS NULL OR floor <= 0)").bind(pid),
       env.DB.prepare("SELECT MIN(COALESCE(booking_date, substr(created_at, 1, 10))) AS first FROM sal_bookings WHERE project_id = ? AND deleted_at IS NULL AND status != 'cancelled'").bind(pid),
-      env.DB.prepare('SELECT id, name, da_registered_on, da_reg_no FROM bd_opportunities WHERE project_id = ? LIMIT 1').bind(pid),
+      env.DB.prepare('SELECT id, name, da_registered_on, da_reg_no FROM bd_opportunities WHERE project_id = ? AND deleted_at IS NULL LIMIT 1').bind(pid),
       env.DB.prepare('SELECT step, done_on, note, override_note FROM prj_lifecycle WHERE project_id = ?').bind(pid),
     ]);
     const p = pr.results[0]; if (!p) return null;

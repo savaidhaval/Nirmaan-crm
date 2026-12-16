@@ -2,7 +2,7 @@
 
 import { sendSmtp } from './smtp.js';
 import { getSetting } from './settings.js';
-import { buildWorkQueue } from './workqueue.js';
+import { buildWorkQueue, escalationMap } from './workqueue.js';
 import { collectExpiry } from '../routes/expiry.js';
 
 const nowStr = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
@@ -91,9 +91,11 @@ export async function buildDigest(env, projects, queue) {
   const oldest = (queue || []).slice(0, 10);
   if (oldest.length) {
     const nameBy = new Map(projects.map((p) => [p.id, p.name]));
+    const escMap = await escalationMap(env);
     html += `<h2 style="font-size:17px;margin-top:18px">Oldest open work</h2><ol>`;
     for (const t of oldest) {
-      html += `<li>${esc(nameBy.get(t.project_id) || '')} — ${esc(t.group)}: ${esc(t.title)}${t.age_days != null ? ` (${t.age_days} day${t.age_days === 1 ? '' : 's'})` : ''}${t.due ? ` · due ${esc(t.due)}` : ''}</li>`;
+      const e = t.age_days != null && t.age_days >= escMap.after_days ? escMap.by_group[t.group_key] : null;
+      html += `<li>${esc(nameBy.get(t.project_id) || '')} — ${esc(t.group)}: ${esc(t.title)}${t.age_days != null ? ` (${t.age_days} day${t.age_days === 1 ? '' : 's'})` : ''}${t.due ? ` · due ${esc(t.due)}` : ''}${e ? ` · escalate to ${esc(e.name)}` : ''}</li>`;
     }
     html += '</ol>';
   }

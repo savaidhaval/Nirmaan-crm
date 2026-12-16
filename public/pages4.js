@@ -159,11 +159,11 @@ async function costSheet(price, rera) {
 let reportTab = 'cashflow';
 function renderReports(main) {
   const money = ['owner', 'pm', 'accounts'].includes(currentUser.role);
-  const tabs = [...(money ? [['cashflow', 'Cash flow & escrow'], ['aging', 'Receivables aging'], ['marketing', 'Marketing & partners']] : []), ['velocity', 'Sales velocity & discounts']];
+  const tabs = [...(money ? [['cashflow', 'Cash flow & escrow'], ['aging', 'Receivables aging'], ['marketing', 'Marketing & partners']] : []), ['velocity', 'Sales velocity & discounts'], ['process', 'Process health']];
   if (!tabs.some((t) => t[0] === reportTab)) reportTab = tabs[0][0];
   main.innerHTML = `<h1>Reports</h1><div class="tabs">${tabs.map(([k, l]) => `<button class="tab${reportTab === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div><div id="report-out">Loading...</div>`;
   main.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { reportTab = b.dataset.tab; renderReports(main); }; });
-  ({ cashflow: repCashflow, aging: repAging, marketing: repMarketing, velocity: repVelocity })[reportTab]().catch((e) => { const o = $('report-out'); if (o) o.innerHTML = `<div class="error">${esc(e.message)}</div>`; });
+  ({ cashflow: repCashflow, aging: repAging, marketing: repMarketing, velocity: repVelocity, process: repProcess })[reportTab]().catch((e) => { const o = $('report-out'); if (o) o.innerHTML = `<div class="error">${esc(e.message)}</div>`; });
 }
 const monthLabel = (m) => { const [y, mo] = m.split('-'); return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(mo) - 1] + ' ' + y.slice(2); };
 
@@ -207,6 +207,53 @@ async function repVelocity() {
     <div class="card"><h2>Bookings per month</h2>${d.monthly.length ? SV.bars(d.monthly.map((m) => ({ label: monthLabel(m.m), bookings: m.n })), { keys: ['bookings'], colors: ['var(--brand)'], fmt: (v) => String(v) }) : '<p class="muted">No bookings yet.</p>'}</div>
     <div class="card"><h2>Discount leakage</h2><p class="muted">Bookings below the rate card. Total given away: <b>${moneyP(d.total_discount_paise)}</b>. Sales reps may give up to ${d.approved_limit_bp / 100}%.</p>
       ${d.leakage.map((l) => `<div class="row" style="margin:8px 0"><div><b>${esc(l.customer_name)}</b> <span class="muted">${esc(l.wing || '')}-${esc(l.unit_no)}</span><div class="muted">${esc(l.discount_reason || 'No reason recorded')}${l.approver ? ' · approved by ' + esc(l.approver) : ''}</div></div><div style="text-align:right"><b>${(l.discount_bp / 100).toFixed(2)}%</b><div>${l.over_limit ? chip('Above rep limit', 'warn') : chip('Within limit', 'good')}</div></div></div>`).join('') || '<p class="muted">No discounted bookings.</p>'}</div>`;
+}
+
+// ---------- Process health: how long each step really takes (read-only) ----------
+let kpiFrom = '', kpiTo = '', kpiProject = '', kpiMetric = '';
+const kpiDur = (v, unit) => (v == null ? '-' : `${v.toFixed ? (Math.round(v * 10) / 10) : v} ${unit === 'days' ? 'd' : 'h'}`);
+const kpiTone = (pct) => (pct == null ? '' : pct >= 90 ? 'good' : pct >= 70 ? 'warn' : 'bad');
+
+async function repProcess() {
+  const o = $('report-out'); if (!o) return;
+  if (!kpiTo) { kpiTo = today(); kpiFrom = new Date(Date.parse(kpiTo + 'T00:00:00Z') - 89 * 86400000).toISOString().slice(0, 10); }
+  const projOpts = await projectOptions().catch(() => []);
+  o.innerHTML = `<div class="card"><div class="row"><h2>Process health</h2><span class="muted">Read-only</span></div>
+    <p class="muted">How long each step is actually taking, from the dates already on the records. Nothing here is typed in or changed: it is worked out from enquiries, approvals, purchase orders, RA bills, snags and collections.</p>
+    <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      <div class="field"><label>From</label><input type="date" id="kp-from" value="${kpiFrom}"></div>
+      <div class="field"><label>To</label><input type="date" id="kp-to" value="${kpiTo}"></div>
+      <div class="field"><label>Project</label><select id="kp-project"><option value="">All my projects</option>${projOpts.map(([v, l]) => `<option value="${esc(v)}"${String(kpiProject) === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      <div class="field"><label>&nbsp;</label><button class="btn btn-primary" id="kp-apply">Show</button></div></div>
+    <div class="row-btns"><button class="btn small" id="kp-csv">Download CSV</button><span class="muted" id="kp-note"></span></div></div>
+    <div id="kpi-body">Loading…</div>`;
+  const read = () => ({ from: $('kp-from').value, to: $('kp-to').value, project_id: $('kp-project').value, metric: kpiMetric });
+  const qs = (d) => `from=${encodeURIComponent(d.from)}&to=${encodeURIComponent(d.to)}${d.project_id ? '&project_id=' + encodeURIComponent(d.project_id) : ''}`;
+  $('kp-apply').onclick = () => { const v = read(); kpiFrom = v.from; kpiTo = v.to; kpiProject = v.project_id; repProcess(); };
+  $('kp-csv').onclick = () => { const v = read(); location.href = `/api/reports/process-kpi?${qs(v)}&format=csv`; };
+
+  let d;
+  try { d = (await api('/api/reports/process-kpi?' + qs(read()))).data; }
+  catch (e) { $('kpi-body').innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+  const body = $('kpi-body'); if (!body) return;
+  if (!d.metrics.length) { body.innerHTML = '<div class="card"><p class="muted">No projects to report on. Add a project first.</p></div>'; return; }
+  if (!d.metrics.some((m) => m.key === kpiMetric)) kpiMetric = d.metrics[0].key;
+
+  const summary = d.metrics.map((m) => `<tr><td><b>${esc(m.label)}</b><div class="muted">${esc(m.from)} → ${esc(m.to)}</div></td>
+    <td class="r">${m.count}</td><td class="r">${kpiDur(m.median, m.unit)}</td><td class="r">${kpiDur(m.p90, m.unit)}</td>
+    <td class="r">${m.target == null ? '-' : kpiDur(m.target, m.unit)}</td>
+    <td class="r">${m.compliance == null ? '<span class="muted">-</span>' : `<span class="chip" style="background:${kpiTone(m.compliance) === 'good' ? '#dcfce7;color:#166534' : kpiTone(m.compliance) === 'warn' ? '#fef3c7;color:#92400e' : '#fee2e2;color:#991b1b'}">${m.compliance}%</span><div class="muted">${m.within} of ${m.count}</div>`}</td></tr>`).join('');
+  const metric = d.metrics.find((m) => m.key === kpiMetric);
+  const projRows = (d.by_project.find((g) => g.key === kpiMetric) || { rows: [] }).rows;
+  const personRows = (d.by_person.find((g) => g.key === kpiMetric) || { rows: [] }).rows;
+  const tbl = (rows, nameKey, head) => rows.length ? `<div class="tbl"><table><tr><th>${head}</th><th class="r">Done</th><th class="r">Median</th><th class="r">P90</th></tr>
+    ${rows.map((r) => `<tr><td>${esc(r[nameKey])}</td><td class="r">${r.count}</td><td class="r">${kpiDur(r.median, metric.unit)}</td><td class="r">${kpiDur(r.p90, metric.unit)}</td></tr>`).join('')}</table></div>` : '<p class="muted">No completed steps in this period.</p>';
+  body.innerHTML = `<div class="card"><h2>Cycle times</h2><p class="muted">${esc(d.from)} to ${esc(d.to)}. Median is the typical case; the 90th percentile is the slow tail. A target is shown only where one is set in Settings.</p>
+      <div class="tbl"><table><tr><th>Step</th><th class="r">Done</th><th class="r">Median</th><th class="r">P90</th><th class="r">Target</th><th class="r">On target</th></tr>${summary}</table></div></div>
+    <div class="card"><div class="row"><h2>Breakdown</h2><select id="kp-metric" style="max-width:340px">${d.metrics.map((m) => `<option value="${m.key}"${m.key === kpiMetric ? ' selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>
+      <h3>By project</h3>${tbl(projRows, 'project', 'Project')}
+      <h3>By person</h3>${metric.has_person ? tbl(personRows, 'person', 'Person') : '<p class="muted">This step has no single person in charge on the record.</p>'}</div>`;
+  $('kp-metric').onchange = () => { kpiMetric = $('kp-metric').value; repProcess(); };
 }
 
 // ---------- Booking detail: control buttons, receipt numbers, refunds ----------

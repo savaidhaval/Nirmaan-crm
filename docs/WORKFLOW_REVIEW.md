@@ -131,7 +131,9 @@ Recommendation: keep the queue derived at first. A `wf_tasks` table is justified
 
 For every queue item, compute `days_waiting` from the earliest submitted/created date and bucket it: 0–2, 3–7, 8–15, 16+ days. Show the oldest first. Extend the existing 08:00 digest (today it goes to Owners only) with the oldest ten items, and add PMs as recipients. Add an escalation owner per type in Settings. No new cron trigger; all five free-plan slots are already used (`wrangler.toml`).
 
-**Implemented (Phase 1):** the 08:00 digest now lists the oldest ten open items and goes to every active Owner and PM as one message with several recipients, so the run stays at about 27 statements however many people receive it. The queue's age buckets are 0–2, 3–7, 8–30 and 30+ days. Escalation owners are not implemented yet.
+**Implemented (Phase 1):** the 08:00 digest now lists the oldest ten open items and goes to every active Owner and PM as one message with several recipients, so the run stays at about 27 statements however many people receive it. The queue's age buckets are 0-2, 3-7, 8-30 and 30+ days.
+
+**Implemented (Phase 2F):** Settings has an **Escalation owners** card with one person per queue group - approvals, site, procurement, contractors, collections, possession and meetings. A group left on **Primary Owner** falls back to the Owner, so no group is ever left without a name. The threshold is `wf.escalate_after_days` (default 7). Once a group's oldest item passes it, the Tasks page header and the 08:00 digest say **escalate to &lt;name&gt;**. Only the map and the threshold are stored; the queue and its ages stay derived, so there is no new table, no new cron and no drift.
 
 ### D. Handoff checklists (P1/P2)
 
@@ -174,6 +176,8 @@ Add to contractor onboarding: labour/BOCW licence number and expiry, PF and ESIC
 
 This is a data migration, so run a duplicate report first and clean the data before adding constraints.
 
+**Implemented (Phase 3G):** a `parties` table holds one row per real-world firm or person, with a unique normalised GSTIN and a unique keyed PAN hash when present. Vendors, contractors, professionals and brokers point at their party (contractors, professionals and brokers can also point at a vendor record). Adding a record whose GSTIN or PAN is already on a party links it to that party and tells the user; a shared name or phone only warns. The new **Parties** screen lists every party, shows which registers use it and offers a read-only ledger across purchase bills, RA bills and brokerage. A duplicate report groups parties sharing a name or phone, the Owner can fill the PAN hashes the migration cannot compute (they need `APP_KEY`), and two parties can be merged, which is refused when their GSTINs or PANs differ.
+
 ### H. Document expiry calendar (P2)
 
 One read-only calendar over approvals, bank guarantees, broker RERA, contractor licences and insurance, vendor agreements, project RERA, and CHS warranties. Filter by project, type, and owner. Feed the 30/15/7-day alerts into the existing 08:00 digest.
@@ -194,17 +198,27 @@ Add a read-only "Process health" report and CSV:
 
 Show median, 90th percentile, and SLA compliance by project and by person. This is the report that tells you where the workflow is actually broken.
 
+**Implemented (Phase 3I):** a read-only **Process health** tab on Reports (and `GET /api/reports/process-kpi`) covering sixteen steps from the list above: enquiry to first contact, visit and booking; booking to AFS registration and to first demand; demand to first receipt; approval applied to approved; milestone ready to certified; PO to first receipt and receipt to vendor bill; indent to approval and to RFQ; RA draft to approval and to payment; snag opened to fixed and to verified. Each step shows count, median, 90th percentile and — where an optional target is set in Settings — the share within target, broken down by project and by person. It reads the dates already on the records, writes nothing, adds no cron and changes no money or approval rule, and the CSV follows the existing export permission. A project filter outside the user's scope is refused rather than widened to all projects.
+
 ### J. Delegation and out-of-office (P3)
 
 Add an audited `approval_delegates` table: from user, to user, module/type, start date, end date, reason. Delegated actions are recorded as "on behalf of". The Owner PIN should not be delegable; only non-PIN approvals should be.
+
+**Implemented (Phase 3J):** `approval_delegates` (migration `0063`) holds from user, to user, module, start date, inclusive end date, reason, active/revoked. Anyone may arrange cover for their own approvals; the Owner may arrange anyone's; either party or the Owner can end it early. A cover widens only the approval step (`A`) for its module and dates (`src/core/delegation.js`), and never a PIN-gated approval or an Owner-only rule, so the Owner PIN stays with the Owner. Each action under cover writes a `delegated_action` audit line naming the person covered; the Tasks page shows a banner naming who you are covering for. Screens: **Delegation** (`public/pages47.js`). No new cron, no change to approval limits.
 
 ### K. Buyer file and links (P3)
 
 A booking 360 with a timeline and checklist. If buyer-facing links are allowed, use the existing expiring, revocable link pattern for KYC (PAN and address proof only, no Aadhaar image), payment schedule, receipts, AFS status, and possession steps. This needs a decision because the current rule is staff-entered KYC.
 
+**Implemented (Phase 2F, staff side only):** the booking has a **Buyer 360** view for Sales, Accounts, the PM and the Owner. One read shows the money (demanded, received, outstanding, overdue), the booking-file checklist, the possession chain, the home loan and a dated activity timeline (`GET /api/sales/bookings/:id/360`, 6 statements, read-only). It never returns the PAN or the masked Aadhaar. There is no buyer-facing link: KYC stays staff-entered, and a buyer link remains a Phase 3 decision (if built, PAN and address proof only, no Aadhaar image).
+
+**Implemented (Phase 3K):** a booking now offers a buyer file link (`sal_buyer_links`, migration `0064`) at `/b/<token>`. It shows the payment schedule, receipts, Agreement for Sale status and possession steps that staff entered, with demanded/paid/outstanding/overdue totals. It selects only safe columns, so the PAN, Aadhaar, address, phone, email and KYC documents are never sent. Sales, Accounts, the PM and the Owner create a 7–60 day link and can turn it off; creation, revocation and each opening (view count, last seen) are recorded. Public reads are rate-limited. No new cron.
+
 ### L. Mobile approvals (P3)
 
 A notification should open the exact item with one-tap approve/reject and a reason field. Keep the screen readable on a 390 px phone. Web push can come later; the in-app notification and WhatsApp link are enough for the first version.
+
+**Implemented (Phase 3L):** a company screen **Approvals** (`/api/approvals/mobile`, `public/pages48.js`) lists, oldest first, everything waiting on the signed-in person: indents, POs, work orders, variations, debit notes, RA bills, receipts, petty cash and authority approvals. Each card is phone-sized (44 px buttons, one column under 560 px) and offers **Approve / Check / Reject** with a reason; a draft RA bill shows **Check** and a checked bill shows **Approve**, exactly the two steps the desktop uses. The list is read-only and re-implements no rule: every tap calls the existing endpoint, so maker checks, PO/contractor limits, the RA check-then-approve separation, Owner PIN gates and cover (3J) behave unchanged. The endpoint only puts in front of you what your role (or active cover) can approve, and says why when a card is maker-blocked or above a limit. Approval notifications now carry a deep link (`approve/<kind>/<id>`), so tapping one opens that card, highlighted. No new cron, no migration, no change to any money calculation. Tests: `tests/mobile_approvals.mjs` (41 checks: who sees what, indent/petty/WO/variation/RA/receipt/authority flows, the maker and checker hints, delegation widening, deep links, list and badge agreement).
 
 ## 6. Recommended sequence
 
@@ -226,6 +240,7 @@ G (party master), I (process KPIs), J (delegation), K (buyer links), L (mobile a
 5. What are the booking checklist items, and who owns each one?
 6. Can approvals be delegated? Which types, and can the Owner PIN ever be delegated?
 7. Are buyer-facing KYC links allowed, or does KYC stay staff-entered?
+   **Decided:** KYC stays staff-entered. Phase 2F ships a staff-only Buyer 360 with no buyer-facing link. A buyer link is deferred to Phase 3; if it is ever built, it carries PAN and address proof only, never an Aadhaar image.
 8. What are the target cycle times for lead response, approval turnaround, RA cycle, and snag closure?
 
 ## 8. Phase 1 acceptance criteria

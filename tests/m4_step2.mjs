@@ -40,7 +40,8 @@ ok('a stage with no wording of its own uses the general letter', Lg.data.templat
 sql(`UPDATE sal_demands SET status = 'ready', due_date = date('now', '+7 days') WHERE id = ${dems[1].id}`);
 const Lp = await acc.call('GET', `/api/sales/demands/${dems[1].id}/letter`);
 ok('a stage with its own wording uses it', Lp.status === 200 && Lp.data.template.body.startsWith('PLINTH') && Lp.data.template.source === 'stage', JSON.stringify(Lp.data && Lp.data.template));
-ok('the old wording can be brought back', (await acc.call('DELETE', `/api/sales/letter-templates/${(await acc.call('GET', `/api/sales/letter-templates?project_id=${pid}`)).data.templates.find((t) => t.stage_id === stages[1].id).id}`)).status === 200 && (await acc.call('GET', `/api/sales/demands/${dems[1].id}/letter`)).data.template.body.startsWith('GENERAL'));
+const ltId = (await acc.call('GET', `/api/sales/letter-templates?project_id=${pid}`)).data.templates.find((t) => t.stage_id === stages[1].id).id;
+ok('only Owner can delete a letter template', (await acc.call('DELETE', `/api/sales/letter-templates/${ltId}`)).status === 403 && (await o.call('DELETE', `/api/sales/letter-templates/${ltId}`)).status === 200 && (await acc.call('GET', `/api/sales/demands/${dems[1].id}/letter`)).data.template.body.startsWith('GENERAL'));
 const A = await acc.call('GET', `/api/sales/bookings/${bk}/allotment-letter`);
 ok('the allotment letter carries the flat, value and payment schedule', A.status === 200 && A.data.fields.flat_no === 'A-1401' && /1\. On booking: 10%/.test(A.data.fields.payment_schedule) && A.data.template.source === 'built-in', JSON.stringify(A.data && A.data.fields.payment_schedule));
 

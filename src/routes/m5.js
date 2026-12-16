@@ -4,6 +4,7 @@
 // Every rate, period and limit is a Setting (confirm with your CA / advocate); nothing legal is hard-coded.
 import { computeInterest } from './finance.js';
 import { possessionChain } from '../core/handoffs.js';
+import { bookingFileChecklist } from '../core/checklists.js';
 
 const rupees = (p) => '₹' + (Number(p) / 100).toLocaleString('en-IN');
 const todayIST = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
@@ -122,6 +123,54 @@ export function registerM5(router, h) {
       ]);
       return json({ ok: true, data: possessionChain({ points: nd.points, handover: ho, fitout: fit, society: soc }) });
     } catch (e) { return serverError(e, 'handover-chain'); }
+  }));
+
+  // ---------- Buyer 360 (Phase 2F) ----------
+  // One staff-only read of the whole booking: money, file, loan, possession and a short timeline.
+  // Read-only. No buyer-facing link: KYC stays staff-entered.
+  router.get('/api/sales/bookings/:id/360', async (req, env) => withAuth(req, env, 'sales', 'V', async (req, env) => {
+    try {
+      if (![...MONEY, 'sales'].includes(req.user.role)) return bad('Not allowed.', 403);
+      const { b, err } = await bookingOf(env, req, req.params.id); if (err) return err;
+      const [dem, rcp, loan, ho, fit, soc, nd] = await Promise.all([
+        env.DB.prepare(`SELECT COALESCE(SUM(amount_paise), 0) AS amount, COALESCE(SUM(gst_paise), 0) AS gst, COALESCE(SUM(settled_paise), 0) AS settled,
+            COALESCE(SUM(CASE WHEN due_date < ?2 AND status NOT IN ('paid', 'cancelled', 'scheduled') THEN amount_paise + COALESCE(gst_paise, 0) - settled_paise ELSE 0 END), 0) AS overdue
+          FROM sal_demands WHERE booking_id = ?1 AND status <> 'cancelled'`).bind(b.id, todayIST()).first(),
+        env.DB.prepare(`SELECT r.id, r.amount_paise, r.tds_paise, r.mode, r.received_on, u.name AS by_name
+          FROM sal_receipts r LEFT JOIN users u ON u.id = r.received_by
+          WHERE r.booking_id = ? AND r.reversed_at IS NULL AND r.kind = 'principal' ORDER BY r.received_on, r.id`).bind(b.id).all(),
+        env.DB.prepare('SELECT bank, sanction_paise, sanction_date, disbursed_paise FROM sal_booking_loans WHERE booking_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1').bind(b.id).first(),
+        env.DB.prepare('SELECT * FROM sal_handover WHERE booking_id = ?').bind(b.id).first(),
+        env.DB.prepare('SELECT * FROM sal_fitout_noc WHERE booking_id = ?').bind(b.id).first(),
+        env.DB.prepare('SELECT * FROM chs_society WHERE project_id = ?').bind(b.project_id).first(),
+        noDuesPoints(env, getSetting, b),
+      ]);
+      const file = bookingFileChecklist(b.file_checklist);
+      const demanded = Number(dem.amount) + Number(dem.gst);
+      const settled = Number(dem.settled);
+      const received = rcp.results.reduce((a, r) => a + Number(r.amount_paise) + Number(r.tds_paise), 0);
+      const timeline = [];
+      const add = (date, label, by) => { if (date) timeline.push({ date: String(date).slice(0, 10), label, by: by || '' }); };
+      add(b.booking_date || b.created_at, 'Booking made');
+      if (b.agreement_date) add(b.agreement_date, 'Agreement for Sale signed');
+      if (b.registration_date) add(b.registration_date, 'Agreement registered');
+      if (b.afs_reg_no) add(b.registration_date || b.agreement_date, `AFS registration no. ${b.afs_reg_no}`);
+      for (const r of rcp.results) add(r.received_on, `Receipt ${rupees(Number(r.amount_paise) + Number(r.tds_paise))}${r.mode ? ' by ' + r.mode : ''}`, r.by_name);
+      for (const it of file.items) if (it.done && it.at) add(it.at, `${it.label} closed`, it.by_name);
+      if (loan) add(loan.sanction_date, `Home loan sanctioned by ${loan.bank}`);
+      if (ho) { add(ho.notice_on || ho.possession_offered_on, 'Possession notice issued'); add(ho.possession_given_on || ho.keys_released_on, 'Keys handed over'); }
+      if (fit) add(fit.revoked_on || fit.issued_on, fit.status === 'revoked' ? 'Fit-out NOC revoked' : 'Fit-out NOC issued');
+      timeline.sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
+      return json({ ok: true, data: {
+        booking: { id: b.id, customer_name: b.customer_name, phone: b.phone, email: b.email, wing: b.wing, unit_no: b.unit_no, status: b.status,
+          agreed_price_paise: b.agreed_price_paise, booking_date: b.booking_date, agreement_date: b.agreement_date, registration_date: b.registration_date, afs_reg_no: b.afs_reg_no },
+        money: { demanded_paise: demanded, settled_paise: settled, outstanding_paise: Math.max(0, demanded - settled), overdue_paise: Number(dem.overdue), received_paise: received },
+        file,
+        loan: loan || null,
+        possession: possessionChain({ points: nd.points, handover: ho, fitout: fit, society: soc }),
+        timeline: timeline.slice(0, 40),
+      } });
+    } catch (e) { return serverError(e, 'buyer-360'); }
   }));
 
   router.post('/api/sales/bookings/:id/handover/docs', async (req, env) => withAuth(req, env, 'sales', 'E', async (req, env) => {

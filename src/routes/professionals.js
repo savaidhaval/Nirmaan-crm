@@ -1,5 +1,6 @@
-// routes/professionals.js — register of professionals (architect, structural engineer, advocate, CA, consultants...).
+// routes/professionals.js - register of professionals (architect, structural engineer, advocate, CA, consultants...).
 // Their contracts and documents live in the same Documents block as vendors and contractors (partydocs.js, party_type 'professional').
+import { findPartyMatch, ensureParty, gstinProblem } from '../core/parties.js';
 
 const MONEY_ROLES = ['owner', 'accounts'];
 
@@ -40,10 +41,19 @@ export function registerProfessionals(router, h) {
   router.post('/api/professionals', async (req, env) => withAuth(req, env, 'professionals', 'C', async (req, env) => {
     try {
       const { b, name, pan, err } = await readBody(req, env, false); if (err) return err;
-      const r = await env.DB.prepare('INSERT INTO pro_professionals (name, profession, firm, phone, email, gstin, pan_enc, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(name, String(b.profession || '').trim().slice(0, 60), String(b.firm || '').slice(0, 120), String(b.phone || '').slice(0, 20), String(b.email || '').slice(0, 120), String(b.gstin || '').slice(0, 20), pan, String(b.notes || '').slice(0, 500), nowStr()).run();
+      const gstinClean = String(b.gstin || '').trim().toUpperCase();
+      const gstinErr = gstinProblem(gstinClean); if (gstinErr) return json({ ok: false, error: gstinErr }, 400);
+      const dup = await findPartyMatch(env, { gstin: gstinClean, pan: b.pan, phone: b.phone, name });
+      const r = await env.DB.prepare('INSERT INTO pro_professionals (name, profession, firm, phone, email, gstin, pan_enc, notes, created_at, vendor_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(name, String(b.profession || '').trim().slice(0, 60), String(b.firm || '').slice(0, 120), String(b.phone || '').slice(0, 20), String(b.email || '').slice(0, 120), gstinClean.slice(0, 20), pan, String(b.notes || '').slice(0, 500), nowStr(), b.vendor_id ? Number(b.vendor_id) : null).run();
+      const party = await ensureParty(env, { table: 'professional', id: r.meta.last_row_id, name, gstin: gstinClean, pan: b.pan, phone: b.phone, now: nowStr() });
       await audit(env, req.user, 'create', r.meta.last_row_id, `Added professional "${name}" (${b.profession || ''})`).run();
-      return json({ ok: true, data: { id: r.meta.last_row_id } });
+      const warning = dup
+        ? (dup.matched_on === 'gstin' || dup.matched_on === 'pan'
+          ? `This ${dup.matched_on === 'pan' ? 'PAN' : 'GSTIN'} is already on "${dup.name}". The new record has been linked to that party.`
+          : `Another party already uses this ${dup.matched_on === 'phone' ? 'phone number' : 'name'}: ${dup.name}. Check Parties if this is the same firm.`)
+        : null;
+      return json({ ok: true, data: { id: r.meta.last_row_id, party_id: party.id, warning } });
     } catch (e) { return serverError(e, 'prof-create'); }
   }));
 
