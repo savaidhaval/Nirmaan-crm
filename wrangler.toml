@@ -4,7 +4,9 @@ compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
 
 # The CRM is served only from this custom domain. The *.workers.dev address and preview URLs are switched off.
-routes = [{ pattern = "crm.mysociety.tech", custom_domain = true }]
+# crm.ssavai.com is the CRM's address. crm.mysociety.tech (the old address) stays attached only so old links and
+# installed home-screen apps are sent on to crm.ssavai.com (src/core/tenants.js redirects any address not in TENANTS).
+routes = [{ pattern = "crm.ssavai.com", custom_domain = true }, { pattern = "crm.mysociety.tech", custom_domain = true }]
 workers_dev = false
 preview_urls = false
 
@@ -24,16 +26,16 @@ crons = ["30 2 * * *", "30 13 * * *", "30 * * * *", "30 20 * * *", "*/15 * * * *
 
 [vars]
 ENVIRONMENT = "production"
-EXTERNAL_URL = "https://crm.mysociety.tech"
+EXTERNAL_URL = "https://crm.ssavai.com"
 # Company directory (src/core/tenants.js). Each company: its own web address(es) and its own D1 database binding.
 # To add a company: create its database (npx wrangler d1 create nirmaan-db-<slug>), add a [[d1_databases]] block with
 # binding DB_<SLUG>, add an entry here, set its secrets (OWNER_PASSWORD_<SLUG>), then deploy. Deploy applies the
 # migrations to every database listed above. See docs/MULTI_COMPANY.md.
-TENANTS = '[{"slug":"st","name":"S&T Corporation","hosts":["crm.mysociety.tech"],"db":"DB","status":"active","primary":true}]'
+TENANTS = '[{"slug":"st","name":"S&T Corporation","hosts":["crm.ssavai.com"],"db":"DB","status":"active","primary":true}]'
 
 [env.staging]
 name = "nirmaan-crm-staging"
-workers_dev = false     # the *.workers.dev address is switched off; crm.mysociety.tech is the only public address
+workers_dev = false     # the *.workers.dev address is switched off; crm.ssavai.com is the only public address
 preview_urls = false
 
 [[env.staging.d1_databases]]

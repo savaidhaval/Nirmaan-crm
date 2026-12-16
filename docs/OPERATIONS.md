@@ -30,7 +30,7 @@ Test on staging first: `npx wrangler deploy --env staging`.
 
 
 ## Website enquiry form (WP-24)
-1. In the Cloudflare dashboard open Turnstile and add a widget for crm.mysociety.tech (free). Copy the Site key and the Secret key.
+1. In the Cloudflare dashboard open Turnstile and add a widget for crm.ssavai.com (free). Copy the Site key and the Secret key.
 2. Set the Secret as a Worker secret named TURNSTILE_SECRET (wrangler secret put TURNSTILE_SECRET) and the Site key as TURNSTILE_SITE_KEY (a plain variable). Never type either into a chat or a file in the repository.
 3. Open "Website form" in the Sales group to copy the link or the embed code. Until both values are set the form shows "not switched on" and accepts nothing.
 Troubleshooting: "We could not confirm you are a person" means the Turnstile check failed (ad blocker, wrong site key, or a bot). "Too many enquiries" is the per-connection limit (5 an hour).
