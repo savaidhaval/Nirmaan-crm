@@ -60,6 +60,7 @@ key TEXT PK, value INTEGER NN
 id INTEGER PK, project_id INTEGER, module TEXT, entity TEXT, entity_id INTEGER, title TEXT NN, category TEXT, kind TEXT NN, r2_key TEXT, external_url TEXT, blob_id INTEGER, mime TEXT, size_bytes INTEGER, uploaded_by INTEGER, created_at TEXT, deleted_at TEXT, series_key TEXT, version INTEGER NN, is_latest INTEGER NN, supersedes_id INTEGER, audience TEXT NN, language TEXT, store TEXT, drive_file_id TEXT, drive_folder_id TEXT, thumb_drive_file_id TEXT, md5 TEXT, drive_status TEXT NN, drive_checked_at TEXT
 ### drive_folders
 id INTEGER PK, path_key TEXT NN, project_id INTEGER, drive_folder_id TEXT NN, created_at TEXT
+path_key values (Dec 2026, `src/core/drivefolders.js`): `top:projects|company|backups|archive`, `p:<project id>` (project folder), `p:<project id>:<section>`, `p:0` (Company folder, formerly General), `c:<section>`, `b:<YYYY-MM>` (backup month), `tidy:company` / `tidy:p:<id>` (markers: already moved into the layout). Sections: land, drawings, sales, site, purchase, accounts, possession, other.
 ### drw_drawings
 id INTEGER PK, project_id INTEGER NN, code TEXT NN, title TEXT NN, discipline TEXT, zone TEXT, waiting_consultant INTEGER NN, created_at TEXT, deleted_at TEXT
 ### drw_revisions

@@ -1,0 +1,76 @@
+# Photo credits
+
+Every photo in public/img/photos comes from Pexels (pexels.com). The Pexels licence allows free use, including in business software, with no payment and no credit required; credits are kept here anyway. Each screen and card has its own photo; none is used twice. Files: <name>.webp (1600 x 1000) and <name>-800.webp (800 x 500), cropped to 16:10.
+
+| File | Used on | Pexels photo |
+|---|---|---|
+| home.webp | home | https://www.pexels.com/photo/31684126/ |
+| welcome.webp | welcome | https://www.pexels.com/photo/17175425/ |
+| dashboard.webp | dashboard | https://www.pexels.com/photo/7947999/ |
+| bd.webp | bd | https://www.pexels.com/photo/12737419/ |
+| projects.webp | projects | https://www.pexels.com/photo/30399017/ |
+| tasks.webp | tasks | https://www.pexels.com/photo/8960942/ |
+| approvals.webp | approvals | https://www.pexels.com/photo/8482861/ |
+| redevelopment.webp | redevelopment | https://www.pexels.com/photo/38179316/ |
+| siteboard.webp | siteboard | https://www.pexels.com/photo/6615235/ |
+| feasibility.webp | feasibility | https://www.pexels.com/photo/7651738/ |
+| sales.webp | sales | https://www.pexels.com/photo/10376015/ |
+| reception.webp | reception | https://www.pexels.com/photo/5511103/ |
+| tokens.webp | tokens | https://www.pexels.com/photo/8292791/ |
+| updates.webp | updates | https://www.pexels.com/photo/13890649/ |
+| stacking.webp | stacking | https://www.pexels.com/photo/26563647/ |
+| pricing.webp | pricing | https://www.pexels.com/photo/6963030/ |
+| brochures.webp | brochures | https://www.pexels.com/photo/8837623/ |
+| enquiryform.webp | enquiryform | https://www.pexels.com/photo/16345589/ |
+| drawings.webp | drawings | https://www.pexels.com/photo/11269741/ |
+| site.webp | site | https://www.pexels.com/photo/1216589/ |
+| quality.webp | quality | https://www.pexels.com/photo/34842259/ |
+| stores.webp | stores | https://www.pexels.com/photo/29519165/ |
+| procurement.webp | procurement | https://www.pexels.com/photo/3089685/ |
+| gatephotos.webp | gatephotos | https://www.pexels.com/photo/15370207/ |
+| contractors.webp | contractors | https://www.pexels.com/photo/2209529/ |
+| budget.webp | budget | https://www.pexels.com/photo/7054399/ |
+| costmeter.webp | costmeter | https://www.pexels.com/photo/5466250/ |
+| boq.webp | boq | https://www.pexels.com/photo/4134179/ |
+| petty.webp | petty | https://www.pexels.com/photo/4427643/ |
+| demandletters.webp | demandletters | https://www.pexels.com/photo/8815877/ |
+| collections.webp | collections | https://www.pexels.com/photo/33813215/ |
+| letters.webp | letters | https://www.pexels.com/photo/7641993/ |
+| rera.webp | rera | https://www.pexels.com/photo/14907378/ |
+| bank.webp | bank | https://www.pexels.com/photo/29978157/ |
+| tally.webp | tally | https://www.pexels.com/photo/8296974/ |
+| finance.webp | finance | https://www.pexels.com/photo/8962465/ |
+| reports.webp | reports | https://www.pexels.com/photo/669609/ |
+| possession.webp | possession | https://www.pexels.com/photo/7642008/ |
+| snags.webp | snags | https://www.pexels.com/photo/6474459/ |
+| dlp.webp | dlp | https://www.pexels.com/photo/32009173/ |
+| chs.webp | chs | https://www.pexels.com/photo/12826230/ |
+| people.webp | people | https://www.pexels.com/photo/7691722/ |
+| professionals.webp | professionals | https://www.pexels.com/photo/6615281/ |
+| documents.webp | documents | https://www.pexels.com/photo/8872667/ |
+| share.webp | share | https://www.pexels.com/photo/7289717/ |
+| users.webp | users | https://www.pexels.com/photo/9301258/ |
+| branding.webp | branding | https://www.pexels.com/photo/16698508/ |
+| settings.webp | settings | https://www.pexels.com/photo/33827321/ |
+| audit.webp | audit | https://www.pexels.com/photo/268457/ |
+| expiry.webp | expiry | https://www.pexels.com/photo/7580856/ |
+| ai.webp | ai | https://www.pexels.com/photo/17489163/ |
+| storage.webp | storage | https://www.pexels.com/photo/4508751/ |
+| card-land.webp | card-land | https://www.pexels.com/photo/6614835/ |
+| card-sales.webp | card-sales | https://www.pexels.com/photo/8292822/ |
+| card-site.webp | card-site | https://www.pexels.com/photo/29506754/ |
+| card-accounts.webp | card-accounts | https://www.pexels.com/photo/7688365/ |
+| card-possession.webp | card-possession | https://www.pexels.com/photo/7641899/ |
+| card-people.webp | card-people | https://www.pexels.com/photo/3184360/ |
+| card-library.webp | card-library | https://www.pexels.com/photo/3791185/ |
+| card-admin.webp | card-admin | https://www.pexels.com/photo/7993894/ |
+| login.webp | login | https://www.pexels.com/photo/16583796/ |
+| project-1.webp | project-1 | https://www.pexels.com/photo/30398494/ |
+| project-2.webp | project-2 | https://www.pexels.com/photo/16846525/ |
+| project-3.webp | project-3 | https://www.pexels.com/photo/15175963/ |
+| project-4.webp | project-4 | https://www.pexels.com/photo/38543683/ |
+| project-5.webp | project-5 | https://www.pexels.com/photo/17343501/ |
+| project-6.webp | project-6 | https://www.pexels.com/photo/34334648/ |
+| project-7.webp | project-7 | https://www.pexels.com/photo/35338099/ |
+| project-8.webp | project-8 | https://www.pexels.com/photo/38815110/ |
+| project-redev.webp | project-redev | https://www.pexels.com/photo/5845471/ |
