@@ -1,4 +1,4 @@
-// pages50.js — "Aurora Blocks" theme motion and art (pairs with genz.css).
+// pages51.js — "Aurora Blocks" theme motion and art (pairs with genz.css).
 // Presentation only: adds a small 3D-style SVG illustration to each screen's hero (one per section),
 // a soft rise-in when the screen changes, and a gentle tilt of the hero photo that follows the mouse
 // on desktop. No network calls, no data access. Everything stays still for people who turn motion off.
@@ -185,9 +185,9 @@
   }
 
   if (typeof renderApp === 'function') {
-    const _ra50 = renderApp;
+    const _ra51 = renderApp;
     renderApp = function () {
-      const res = _ra50.apply(this, arguments);
+      const res = _ra51.apply(this, arguments);
       try { paintArt(); enter(); bindTilt(); } catch (e) { /* decoration only */ }
       return res;
     };

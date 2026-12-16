@@ -7,7 +7,7 @@ const text = async (p) => { const r = await fetch(BASE + p); return { status: r.
 
 const idx = (await text('/')).body;
 ok('index.html loads genz.css after limestone.css', idx.indexOf('/genz.css') > idx.indexOf('/limestone.css') && idx.includes('/genz.css'));
-ok('index.html loads pages50.js after pages49.js', idx.indexOf('pages50.js') > idx.indexOf('pages49.js') && idx.includes('pages50.js'));
+ok('index.html loads pages51.js after pages49.js', idx.indexOf('pages51.js') > idx.indexOf('pages49.js') && idx.includes('pages51.js'));
 for (const page of ['/login.html', '/signup-review.html']) {
   const h = (await text(page)).body;
   ok(`${page} loads genz.css after limestone.css`, h.includes('/genz.css') && h.indexOf('/genz.css') > h.indexOf('/limestone.css'));
@@ -20,14 +20,14 @@ ok('genz.css keeps the high-contrast (sunlight) mode', css.body.includes('body.h
 ok('genz.css never targets [class*="ai-fab"] (body has class has-ai-fab)', !css.body.includes('[class*="ai-fab"]'));
 ok('genz.css has no external font or image host', !/url\(\s*['"]?https?:/i.test(css.body));
 
-const js = await text('/pages50.js');
+const js = await text('/pages51.js');
 const arts = ['towers', 'land', 'house', 'site', 'coins', 'key', 'shield', 'radar', 'people', 'books', 'spark', 'chart', 'cloud', 'phone', 'case', 'palette', 'admin'];
-ok('pages50.js has a 3D graphic for every section', js.status === 200 && arts.every((a) => new RegExp(`\\b${a}: \\(\\) =>`).test(js.body)), arts.filter((a) => !new RegExp(`\\b${a}: \\(\\) =>`).test(js.body)).join(','));
-ok('pages50.js makes no network calls', !/fetch\(|XMLHttpRequest|api\(/.test(js.body));
-ok('pages50.js respects reduced motion', js.body.includes('prefers-reduced-motion'));
+ok('pages51.js has a 3D graphic for every section', js.status === 200 && arts.every((a) => new RegExp(`\\b${a}: \\(\\) =>`).test(js.body)), arts.filter((a) => !new RegExp(`\\b${a}: \\(\\) =>`).test(js.body)).join(','));
+ok('pages51.js makes no network calls', !/fetch\(|XMLHttpRequest|api\(/.test(js.body));
+ok('pages51.js respects reduced motion', js.body.includes('prefers-reduced-motion'));
 
 const sw = (await text('/sw.js')).body;
-ok('service worker caches genz.css and pages50.js', sw.includes("'/genz.css'") && sw.includes("'/pages50.js'"));
+ok('service worker caches genz.css and pages51.js', sw.includes("'/genz.css'") && sw.includes("'/pages51.js'"));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
