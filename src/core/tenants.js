@@ -1,7 +1,7 @@
 // tenants.js — one CRM, many companies, one database each (multi-company phase 1).
 //
 // The company list lives in the TENANTS variable (wrangler.toml [vars], JSON). Each entry:
-//   { "slug": "st", "name": "S&T Corporation", "hosts": ["crm.mysociety.tech"], "db": "DB",
+//   { "slug": "st", "name": "S&T Corporation", "hosts": ["crm.ssavai.com"], "db": "DB",
 //     "status": "active", "primary": true, "owner_email": "owner@company.in" }
 // - slug: short lowercase id (a-z, 0-9, -). Used to name per-company secrets: OWNER_PASSWORD_<SLUG>, APP_KEY_<SLUG>, ...
 // - hosts: the web addresses that open this company. The first one is its public address (links in emails).
