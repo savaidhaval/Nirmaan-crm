@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `crm.ssavai.com` is now the only address: `crm.mysociety.tech` is removed from the Worker (route and custom domain) and no longer opens or redirects.
 - Multi-company phase 1: one CRM, many companies, one database each (`docs/MULTI_COMPANY.md`).
   - New `src/core/tenants.js`: the company directory (`TENANTS` in `wrangler.toml`) maps each web address to that company's own D1 database. Every request and every nightly/hourly job runs with that company's database, public address and keys; routes are unchanged and still use `env.DB`.
   - The current data is company #1 (`st`, primary) on `crm.mysociety.tech`. It keeps every existing secret and key, so nothing already stored changes; behaviour for the team is the same as before.

@@ -14,7 +14,7 @@ Status: **plan only, nothing built.** Needs your answers at the bottom. Written 
 
 ## Recommended route (free, works for all three portals)
 **Email-to-lead.** Cloudflare Email Routing is free and can hand each incoming email to our Worker. Steps:
-1. Make one address, for example `leads@crm.mysociety.tech`. Set it as the lead-notification address in each portal account (or auto-forward the portal emails to it).
+1. Make one address, for example `leads@crm.ssavai.com`. Set it as the lead-notification address in each portal account (or auto-forward the portal emails to it).
 2. The Worker reads the email, recognises the portal from the sender, pulls out name, mobile, email, project / listing and message, and makes the lead through the same code as the webhook (so duplicates, assignment and notifications behave the same).
 3. Anything it cannot read goes to a "Leads to check" list (raw text kept 30 days) instead of being lost.
 Cost: nothing. Free-plan fit: one request per email, about 5 database statements, a small text parse (well under the 10 ms CPU cap; no attachments read).
@@ -36,7 +36,7 @@ Cost: nothing. Free-plan fit: one request per email, about 5 database statements
 
 ## Needs you
 1. Which portals do you actually pay for today, and do you have a login for each (to change the lead-notification email)?
-2. Can you create `leads@crm.mysociety.tech` in Cloudflare Email Routing (needs your Cloudflare login), or shall I give click-by-click steps?
+2. Can you create `leads@crm.ssavai.com` in Cloudflare Email Routing (needs your Cloudflare login), or shall I give click-by-click steps?
 3. Meta: is there a Facebook Page and Business account for the project, and will you be the admin who approves the app? (Review takes days; start early.)
 4. Please forward one real sample enquiry email from each portal (remove nothing; I will not store it). The parser depends on exact wording.
 5. Which project does each portal listing belong to (a short list is enough)?
