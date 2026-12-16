@@ -1274,7 +1274,21 @@ async function loadStorageStatus() {
     if (d.gdriveStatus === 'connected') {
       card.innerHTML = `<div class="row"><div><h2>Google Drive</h2><p class="muted">Connected as <b>${esc(d.accountEmail || 'your Google account')}</b></p></div>${chip('Connected', 'good')}</div>
         ${d.quota ? `<p style="margin-top:10px">Account storage: <b>${gb(d.quota.usage)} GB</b> of ${gb(d.quota.limit)} GB (${d.quota.percent}%)</p>` : '<p class="muted" style="margin-top:10px">Storage meter unavailable.</p>'}
-        <div class="row-btns"><button class="btn btn-primary" id="drv-test">Test upload</button><button class="btn" id="drv-off" style="color:#dc2626">Disconnect</button></div><div id="drv-result"></div>`;
+        <div class="row-btns"><button class="btn btn-primary" id="drv-test">Test upload</button><button class="btn" id="drv-tidy">Tidy Drive folders</button><button class="btn" id="drv-off" style="color:#dc2626">Disconnect</button></div><div id="drv-result"></div>
+        <p class="help">Files are kept in NirmaanCRM › Projects › <i>code - project name</i> › numbered sections (01 Land &amp; Approvals … 09 Other), Company for files without a project, Backups by month and Archive. <b>Tidy Drive folders</b> moves files saved before this layout into it.</p>`;
+      $('drv-tidy').onclick = async () => {
+        const btn = $('drv-tidy'); btn.disabled = true; let total = 0;
+        try {
+          for (let i = 0; i < 60; i++) {
+            $('drv-result').innerHTML = `<p class="muted">Tidying… ${total} moved so far.</p>`;
+            const r = (await api('/api/storage/google/tidy', { method: 'POST' })).data;
+            total += r.moved;
+            if (!r.remaining || !r.moved) break;
+          }
+          $('drv-result').innerHTML = `<p style="color:#15803d"><b>Done.</b> ${total ? total + ' item(s) moved into place.' : 'Everything was already in place.'}</p>`;
+        } catch (e) { $('drv-result').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+        btn.disabled = false;
+      };
       $('drv-test').onclick = async () => {
         $('drv-result').innerHTML = '<p class="muted">Testing...</p>';
         try { const r = await api('/api/storage/test', { method: 'POST' }); $('drv-result').innerHTML = `<p style="color:#15803d"><b>Works.</b> ${esc(r.data.steps.join(' → '))}</p>`; }

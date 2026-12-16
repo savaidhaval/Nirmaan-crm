@@ -14,6 +14,7 @@ import { sendMail, retryFailedEmails, sendDigest, buildDigest, notifyMissingDprs
 import { buildWorkQueue } from './core/workqueue.js';
 import { bookingFileChecklist, setFileChecklistItem, fileItemLabel } from './core/checklists.js';
 import * as gdrive from './core/gdrive.js';
+import * as driveFolders from './core/drivefolders.js';
 import { registerSalesOps, expireHolds, LEAD_TRANSITIONS, shared as salesShared } from './routes/sales_ops.js';
 import { registerSales3, ensureDemandNumber, handoverDueSweep } from './routes/sales3.js';
 import { registerM2Gaps, partnerPayBlock, leadSlaReassign } from './routes/m2gaps.js';
@@ -1793,6 +1794,7 @@ router.post('/api/sales/bookings/:id/file-checklist', async (req, env) => {
 router.get('/api/procurement/rfqs/:id/quotes', async (req, env) => {
   return withAuth(req, env, 'procurement', 'V', async (req, env) => {
     const rfq = await env.DB.prepare('SELECT * FROM pro_rfqs WHERE id = ? AND deleted_at IS NULL').bind(Number(req.params.id)).first();
+    if (!rfq) return json({ ok: false, error: 'Quote request not found.' }, 404);
     if (rfq.project_id && !(await visibleProjectIds(env, req.user)).includes(rfq.project_id)) return json({ ok: false, error: 'Not allowed.' }, 403);
     const rows = await env.DB.prepare('SELECT q.*, v.name AS vendor FROM pro_quotes q JOIN pro_vendors v ON v.id = q.vendor_id WHERE q.rfq_id = ? ORDER BY q.amount_paise').bind(rfq.id).all();
     const last = rfq.title ? await env.DB.prepare(`SELECT i.rate_paise, i.unit, p.po_no FROM pro_po_items i JOIN pro_pos p ON p.id = i.po_id WHERE p.status IN ('approved','received','part_received') AND lower(i.description) LIKE lower(?) ORDER BY p.id DESC LIMIT 1`).bind('%' + String(rfq.material || rfq.title).slice(0, 40) + '%').first() : null;
@@ -2022,9 +2024,8 @@ async function buildExport(env, part = 1) {
 
 async function uploadBackupFile(env, name, body) {
   await withDrive(env, async (token) => {
-    const root = await getSettingRaw(env, 'storage.gdrive.root_folder_id');
-    const found = await gdrive.findDriveFolder(env, token, 'Backups', root);
-    const folder = (found.files && found.files[0]) ? found.files[0].id : (await gdrive.createDriveFolder(env, token, 'Backups', root)).id;
+    const day = (String(name).match(/\d{4}-\d{2}-\d{2}/) || [new Date(Date.now() + 19800000).toISOString().slice(0, 10)])[0];
+    const folder = await driveFolders.backupFolder(env, token, day);   // Backups/<YYYY-MM>
     const session = await gdrive.resumableUploadInit(env, token, name, 'application/json', folder, body.byteLength);
     await gdrive.resumableUploadPut(env, token, session, body, body.byteLength, 'application/json');
   });
@@ -2147,17 +2148,7 @@ router.post('/api/projects/:id/archive', async (req, env) => {
     let driveNote = 'Files stay where they are.';
     try {
       if (await driveReady(env)) {
-        const f = await env.DB.prepare('SELECT drive_folder_id FROM drive_folders WHERE path_key = ?').bind('p:' + id).first();
-        if (f) {
-          await withDrive(env, async (token) => {
-            const root = await getSettingRaw(env, 'storage.gdrive.root_folder_id');
-            const found = await gdrive.findDriveFolder(env, token, '_archive', root);
-            const arch = (found.files && found.files[0]) ? found.files[0].id : (await gdrive.createDriveFolder(env, token, '_archive', root)).id;
-            const res = await fetch(`https://www.googleapis.com/drive/v3/files/${f.drive_folder_id}?addParents=${arch}&removeParents=${root}&fields=id`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } });
-            if (!res.ok) throw new Error('Drive move failed (' + res.status + ')');
-          });
-          driveNote = 'Its Drive folder was moved into _archive.';
-        }
+        if (await withDrive(env, (token) => driveFolders.setProjectArchived(env, token, id, true))) driveNote = 'Its Drive folder was moved into Archive.';
       }
     } catch (e) { driveNote = 'Project archived, but the Drive folder could not be moved: ' + e.message; }
     await env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, 'archive', 'projects', ?, ?, ?)`).bind(req.user.user_id, id, `Archived project ${p.name}`, nowStr()).run();
@@ -2175,12 +2166,7 @@ router.post('/api/projects/:id/restore', async (req, env) => {
     await env.DB.prepare('UPDATE projects SET status = ? WHERE id = ?').bind(prev, id).run();
     try {
       if (await driveReady(env)) {
-        const f = await env.DB.prepare('SELECT drive_folder_id FROM drive_folders WHERE path_key = ?').bind('p:' + id).first();
-        if (f) await withDrive(env, async (token) => {
-          const root = await getSettingRaw(env, 'storage.gdrive.root_folder_id');
-          const found = await gdrive.findDriveFolder(env, token, '_archive', root);
-          if (found.files && found.files[0]) await fetch(`https://www.googleapis.com/drive/v3/files/${f.drive_folder_id}?addParents=${root}&removeParents=${found.files[0].id}&fields=id`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } });
-        });
+        await withDrive(env, (token) => driveFolders.setProjectArchived(env, token, id, false));
       }
     } catch (e) { /* folder move is best effort */ }
     await env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, 'restore', 'projects', ?, ?, ?)`).bind(req.user.user_id, id, `Restored project ${p.name}`, nowStr()).run();
@@ -2557,23 +2543,11 @@ async function withDrive(env, fn) {
   }
 }
 
-async function driveFolderFor(env, token, projectId) {
-  const key = 'p:' + (projectId || 0);
-  const hit = await env.DB.prepare('SELECT drive_folder_id FROM drive_folders WHERE path_key = ?').bind(key).first();
-  if (hit) return hit.drive_folder_id;
-  const root = await getSettingRaw(env, 'storage.gdrive.root_folder_id');
-  const proj = projectId ? await env.DB.prepare('SELECT code FROM projects WHERE id = ?').bind(projectId).first() : null;
-  const name = proj ? proj.code : 'General';
-  const found = await gdrive.findDriveFolder(env, token, name, root);
-  const id = (found.files && found.files[0]) ? found.files[0].id : (await gdrive.createDriveFolder(env, token, name, root)).id;
-  await env.DB.prepare('INSERT OR IGNORE INTO drive_folders (path_key, project_id, drive_folder_id) VALUES (?, ?, ?)').bind(key, projectId || null, id).run();
-  return id;
-}
-
-async function driveUpload(env, file, projectId) {
+// doc = { module, category }: decides the section folder (core/drivefolders.js).
+async function driveUpload(env, file, projectId, doc = {}) {
   const buf = await file.arrayBuffer();
   return withDrive(env, async (token) => {
-    const folder = await driveFolderFor(env, token, projectId);
+    const folder = await driveFolders.uploadFolder(env, token, projectId, doc);
     const session = await gdrive.resumableUploadInit(env, token, file.name || 'file', file.type, folder, buf.byteLength);
     const meta = await gdrive.resumableUploadPut(env, token, session, buf, buf.byteLength, file.type);
     return { fileId: meta.id, md5: meta.md5Checksum || null, folder };
@@ -2989,7 +2963,7 @@ router.post('/api/files/upload', async (req, env) => {
       if (file.size > maxMb * 1048576) return json({ ok: false, error: `This file is bigger than the ${maxMb} MB limit.` }, 413);
       let driveInfo = null;
       if (await driveReady(env) && !(seriesKey && String(seriesKey).startsWith('brand:'))) {
-        try { driveInfo = await driveUpload(env, file, projectId ? Number(projectId) : null); }
+        try { driveInfo = await driveUpload(env, file, projectId ? Number(projectId) : null, { module, category }); }
         catch (e) { if (file.size > 1500000) return json({ ok: false, error: 'Google Drive is paused right now (ask the Owner to reconnect it). Files over 1.5 MB cannot be saved until then.' }, 503); }
       }
       const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
@@ -3368,7 +3342,7 @@ router.post('/api/storage/test', async (req, env) => {
     const steps = [];
     try {
       const file = new File([`NirmaanCRM test ${new Date().toISOString()}`], 'nirmaan-test.txt', { type: 'text/plain' });
-      const up = await driveUpload(env, file, null);
+      const up = await driveUpload(env, file, null, { module: 'other' });
       steps.push('Uploaded a test file');
       const back = await withDrive(env, (t) => gdrive.getDriveFile(env, t, up.fileId, null));
       await back.text();
@@ -3378,6 +3352,21 @@ router.post('/api/storage/test', async (req, env) => {
       return json({ ok: true, data: { steps } });
     } catch (e) {
       return json({ ok: false, error: `${steps.length ? 'After "' + steps[steps.length - 1] + '": ' : ''}${e.message}`.slice(0, 400), data: { steps } }, 502);
+    }
+  });
+});
+
+// Owner: move files saved before the folder layout into it, a few at a time (the Storage screen repeats the call).
+router.post('/api/storage/google/tidy', async (req, env) => {
+  return withAuth(req, env, 'users_settings', 'E', async (req, env) => {
+    if (req.user.role !== 'owner') return json({ ok: false, error: 'Only the Owner can tidy the Drive folders.' }, 403);
+    if ((await getSettingRaw(env, 'storage.gdrive.status')) !== 'connected') return json({ ok: false, error: 'Google Drive is not connected.' }, 400);
+    try {
+      const r = await withDrive(env, (token) => driveFolders.tidyStep(env, token, 6));
+      if (r.moved) await env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, 'drive_tidy', 'drive_folders', NULL, ?, ?)`).bind(req.user.user_id, r.done.join('; ').slice(0, 500), nowStr()).run();
+      return json({ ok: true, data: r });
+    } catch (e) {
+      return json({ ok: false, error: 'Drive tidy stopped: ' + String(e.message).slice(0, 300) }, 502);
     }
   });
 });
