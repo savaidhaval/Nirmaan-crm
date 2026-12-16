@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Photos: every screen banner, home card, project card and the sign-in page now has its own photo (70 in all, none repeated), replacing the 10 photos that were shared across about 60 screens. All are free Pexels photos (free for business use, no credit needed; list in `docs/PHOTO_CREDITS.md`), stored as WebP at 1600 x 1000 with an 800 x 500 copy that phones load. The app no longer downloads every photo at install; each photo is kept for offline use after it is first seen (service worker v65).
 - Fix: `GET /api/procurement/rfqs/:id/quotes` returned a server error for a quote request that does not exist; it now answers 404.
 - Google Drive folder layout (`src/core/drivefolders.js`). New files go to `NirmaanCRM / Projects / <CODE - Project name> / <section>` with sections 01 Land & Approvals, 02 Drawings, 03 Sales & Buyers, 04 Site & Quality, 05 Purchase & Stores, 06 Accounts, 07 Possession & Handover, 09 Other (chosen from the file's module, then its category). Files with no project go to `Company / <section>`, nightly backups to `Backups / <YYYY-MM>`, archived projects to `Archive`. Section folders are made only when a file needs them.
   - Storage screen: **Tidy Drive folders** (Owner) moves files saved under the old flat layout into place, six Drive moves per call, repeated by the screen until done: General becomes Company, project folders move under Projects (or Archive) with their names, files go into their sections, old backup files into month folders. Audited as `drive_tidy`. `POST /api/storage/google/tidy`.
