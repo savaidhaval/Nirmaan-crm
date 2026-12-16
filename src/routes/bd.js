@@ -29,7 +29,7 @@ export async function bdSweep(env) {
 }
 
 export function registerBd(router, h) {
-  const { withAuth, json, serverError, nowStr, getSetting, defaultBrandId, loadMumbaiTemplate, feasibilityFromStudy, societyForProject } = h;
+  const { withAuth, json, serverError, nowStr, getSetting, defaultBrandId, loadMumbaiTemplate, feasibilityFromStudy, societyForProject, limitRefusal, companyCity } = h;
   const audit = (env, user, action, id, summary) => env.DB.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(user.user_id, action, 'bd_opportunities', id || 0, String(summary).slice(0, 300), nowStr());
   const bad = (m, s = 400, code) => json({ ok: false, error: m, ...(code ? { code } : {}) }, s);
   async function steps79a(env) { const l = String((await getSetting(env, 'bd.steps_79a')) || '').split(/\n|;/).map((x) => x.trim()).filter(Boolean); return l.length ? l : DEFAULT_79A; }
@@ -271,13 +271,14 @@ export function registerBd(router, h) {
         start = ['da_registered', o.da_registered_on, o.da_reg_no, o.da_doc_id];
       }
       const b = await req.json();
+      const overLimit = await limitRefusal(env, 'projects'); if (overLimit) return bad(overLimit, 403, 'plan_limit');
       const code = str(b.code, 20).toUpperCase(); if (!code) return bad('Give the project a short code (used in PO numbers).');
       if (await env.DB.prepare('SELECT 1 AS x FROM projects WHERE code = ?').bind(code).first()) return bad('That project code is taken.', 409);
       const name = str(b.name, 150) || o.name; const redev = o.kind === 'society';
       const study = await env.DB.prepare('SELECT * FROM bd_studies WHERE opportunity_id = ? ORDER BY version DESC LIMIT 1').bind(o.id).first();
       const now = nowStr();
       const p = await env.DB.prepare(`INSERT INTO projects (name, code, address, ward, city, type, status, rera_no, budget_paise, notes, created_at, members_count, plot_area_sqm, brand_id, start_basis, started_on, start_ref, start_doc_id)
-        VALUES (?, ?, ?, ?, 'Mumbai', ?, 'planning', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(name, code, o.address || '', o.ward || '', redev ? 'redevelopment' : 'new_build', study && study.est_cost_paise ? study.est_cost_paise : 0,
+        VALUES (?, ?, ?, ?, ?, ?, 'planning', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(name, code, o.address || '', o.ward || '', companyCity(env), redev ? 'redevelopment' : 'new_build', study && study.est_cost_paise ? study.est_cost_paise : 0,
         o.da_registered_on ? `From Business Development: DA ${o.da_reg_no || ''} registered ${o.da_registered_on}` : `From Business Development: ${start[0] === 'appointment_letter' ? 'appointment letter' : 'sale deed'} ${start[2] || ''} dated ${start[1]}`,
         now, o.members_count, o.plot_area_sqm, await defaultBrandId(env), start[0], start[1], start[2] || null, start[3] || null).run();
       const pid = p.meta.last_row_id;

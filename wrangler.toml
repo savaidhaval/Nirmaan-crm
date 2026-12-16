@@ -30,7 +30,7 @@ EXTERNAL_URL = "https://crm.ssavai.com"
 # To add a company: create its database (npx wrangler d1 create nirmaan-db-<slug>), add a [[d1_databases]] block with
 # binding DB_<SLUG>, add an entry here, set its secrets (OWNER_PASSWORD_<SLUG>), then deploy. Deploy applies the
 # migrations to every database listed above. See docs/MULTI_COMPANY.md.
-TENANTS = '[{"slug":"st","name":"S&T Corporation","hosts":["crm.ssavai.com"],"db":"DB","status":"active","primary":true}]'
+TENANTS = '[{"slug":"st","name":"S&T Corporation","hosts":["crm.ssavai.com"],"db":"DB","status":"active","primary":true,"city":"Mumbai"}]'
 
 [env.staging]
 name = "nirmaan-crm-staging"

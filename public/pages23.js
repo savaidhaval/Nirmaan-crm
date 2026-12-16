@@ -208,7 +208,7 @@ newProject = async function () {
     { name: 'code', label: 'Short code', required: true, placeholder: 'e.g. SHIV-A', help: 'Used in PO numbers. Must be unique.' },
     ...(brands.length > 1 && currentUser.role === 'owner' ? [{ name: 'brand_id', label: 'Brand', type: 'select', options: brands.map((b) => [b.id, b.name + (b.is_default ? ' (default)' : '')]) }] : []),
     { name: 'type', label: 'Type', type: 'select', options: [['redevelopment', 'Redevelopment'], ['new_build', 'New build']] },
-    { name: 'address', label: 'Address' }, { name: 'city', label: 'City', value: 'Mumbai' }, { name: 'rera_no', label: 'MahaRERA number' },
+    { name: 'address', label: 'Address' }, { name: 'city', label: 'City', value: (window.COMPANY && window.COMPANY.city) || '' }, { name: 'rera_no', label: 'MahaRERA number' },
     ...profileFields(ch)] });
   if (!v) return;
   const base = { name: v.name, code: v.code, type: v.type, address: v.address, city: v.city, rera_no: v.rera_no, ward: v.ward };

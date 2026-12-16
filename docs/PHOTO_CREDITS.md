@@ -74,3 +74,4 @@ Every photo in public/img/photos comes from Pexels (pexels.com). The Pexels lice
 | project-7.webp | project-7 | https://www.pexels.com/photo/35338099/ |
 | project-8.webp | project-8 | https://www.pexels.com/photo/38815110/ |
 | project-redev.webp | project-redev | https://www.pexels.com/photo/5845471/ |
+| platform.webp | platform | https://www.pexels.com/photo/7868971/ |

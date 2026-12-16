@@ -1,4 +1,5 @@
 // src/modules/projects/api.js — Projects CRUD API (§7.1)
+import { companyCity } from '../../core/platform.js';
 
 export const routes = [
   { method: 'GET', path: '/api/projects', handler: listProjects, perm: ['projects', 'V'] },
@@ -35,7 +36,7 @@ async function createProject(req, env) {
   const result = await run(env.DB, `
     INSERT INTO projects (name, code, address, ward, city, type, status, rera_no, rera_expiry, start_date, target_date, budget_paise, notes, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `, [name, code, address || '', ward || '', city || 'Mumbai', type || 'new_build', status || 'planning', rera_no || '', rera_expiry || '', start_date || '', target_date || '', budget_paise || 0, notes || '', now]);
+  `, [name, code, address || '', ward || '', city || companyCity(env), type || 'new_build', status || 'planning', rera_no || '', rera_expiry || '', start_date || '', target_date || '', budget_paise || 0, notes || '', now]);
   await audit(env, user.user_id, 'create', 'projects', result.meta.last_row_id, `Created project "${name}" (${code})`);
   return Response.json({ ok: true, data: { id: result.meta.last_row_id } });
 }

@@ -3,6 +3,7 @@
 import { makeSalt, hashPassword, bytesToBase64, hmacOtpHash, randomSixDigits, verifyHmacOtp } from '../core/auth.js';
 import { phoneDigits } from '../core/inputs.js';
 import { roleLabel, roleOneLine } from '../core/permissions.js';
+import { limitRefusal } from '../core/platform.js';
 
 const SIGNUP_ROLES = ['pm', 'site', 'sales', 'accounts', 'purchase', 'hr', 'viewer'];
 const OTP_MINUTES = 10;
@@ -329,6 +330,7 @@ export function registerSignup(router, h) {
 
     const dup = await env.DB.prepare('SELECT id FROM users WHERE lower(email) = ? AND deleted_at IS NULL').bind(row.email.toLowerCase()).first();
     if (dup) return bad('A user with this email already exists in Users & access.', 409);
+    const overLimit = await limitRefusal(env, 'users'); if (overLimit) return bad(overLimit, 403);
 
     const pids = Array.isArray(projects) ? [...new Set(projects.map(Number).filter((x) => Number.isInteger(x) && x > 0))] : [];
     const canChoose = pids.length > 0 ? 0 : 1;
