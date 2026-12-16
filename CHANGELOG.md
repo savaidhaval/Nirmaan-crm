@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- AI assistant moved to a floating **Ask me anything** button on every screen (Dhaval's request). It is gone from the side menu and the More screen; the button opens a panel over the current screen (bottom sheet on a phone, side panel on a computer). The assistant now has one section, Ask me anything (the daily brief plus free questions); the Write a message and Summarise sections are removed from the screen. Their server routes stay unchanged for now. Roles without AI (HR) see no button. New file `public/pages49.js`; service-worker cache v67.
 - AI assistant ("Ask Nirmaan AI") made more useful, without any new paid service, table or cron:
   - **What needs my attention today?** One tap gives a short, role-aware briefing: your open tasks (from the same list as the Tasks screen) plus the two or three topics that matter for your role (Owner: overdue customers, vendor bills, approvals; PM: site reports, approvals, stock; Accounts: customers, bills, petty cash; Purchase: POs, bills, stock; Sales: leads; Site: reports, stock). Asking "what is urgent today?" in words does the same.
   - New topic **your open tasks**: "what is waiting on me?" answers from the work queue, with what is yours and what is late.

@@ -4,6 +4,8 @@
 
 **Switch:** off by default. Owner turns it on in More → Settings → "AI assistant". Daily team cap: "AI: most requests per day" (default 300). One person can make 12 requests per 5 minutes.
 
+**Where it is:** a floating "Ask me anything" button on every screen (`public/pages49.js`), not in the menu. The screen shows only Ask me anything (brief + questions). Write-a-message and summary routes still exist on the server but have no screen.
+
 **Four things it does**
 0. **What needs my attention today?** One button (or a question like "what is urgent today?"). It reads your open tasks plus the topics that matter for your role (see `briefTopics` in `src/routes/ai_facts.js`) and asks the model for at most 6 bullets, most urgent first. Topics your role cannot see are skipped quietly.
 1. **Ask the CRM.** The question is matched to topics (your open tasks, vendor bills, customer dues, approvals, budget, stock, petty cash, contractors, leads, site reports, expiring contracts, purchase orders). The server runs fixed read-only queries for the topics the person's role may see, in the projects they may see, and gives the model only those lines. The answer shows "Based on" and the facts. Amounts in the answer that are not in the facts are flagged.
