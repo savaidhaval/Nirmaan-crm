@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The CRM moved to `crm.ssavai.com` (custom domain, `EXTERNAL_URL`, company #1's address). `crm.mysociety.tech` stays attached: the Worker redirects its API and link requests (308) and the new `public/moved.js`, loaded first by every page, sends its pages to the same path on the new address. Service-worker cache v64.
 - Multi-company phase 1: one CRM, many companies, one database each (`docs/MULTI_COMPANY.md`).
   - New `src/core/tenants.js`: the company directory (`TENANTS` in `wrangler.toml`) maps each web address to that company's own D1 database. Every request and every nightly/hourly job runs with that company's database, public address and keys; routes are unchanged and still use `env.DB`.
   - The current data is company #1 (`st`, primary) on `crm.mysociety.tech`. It keeps every existing secret and key, so nothing already stored changes; behaviour for the team is the same as before.
