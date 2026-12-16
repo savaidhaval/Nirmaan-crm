@@ -86,6 +86,14 @@ jobs:
         env:
           BASE: http://localhost:8788
         run: node tests/platform.mjs
+      - name: Company isolation checks
+        env:
+          BASE: http://localhost:8788
+        run: node tests/isolation.mjs
+      - name: Restore drill for each company
+        run: |
+          HOST=alpha.test OWNER_EMAIL=owner@alpha.test OWNER_PASSWORD=AlphaStrong-12345 FORBID="owner@beta.test,ISO-BETA-" node scripts/restore-drill.mjs http://localhost:8788
+          HOST=beta.test OWNER_EMAIL=owner@beta.test OWNER_PASSWORD=BetaStrong-12345 FORBID="owner@alpha.test,ISO-ALPHA-,Delta Owner" node scripts/restore-drill.mjs http://localhost:8788
       - name: Worker log on failure
         if: failure()
         run: tail -60 tenants.log
