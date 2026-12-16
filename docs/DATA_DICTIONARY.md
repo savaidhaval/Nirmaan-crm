@@ -344,7 +344,7 @@ id TEXT PK, source TEXT, seen_at TEXT
 
 ## 0021-0022 additions
 - pro_professionals: register of architects, engineers, advocates, CAs and other consultants (PAN encrypted). pro_party_docs.kind = contract | document, and party_type can now be 'professional' as well as 'vendor' and 'contractor'.
-- ai_log: AI usage counts only (no questions or answers stored). See docs/AI.md.
+- ai_log: AI usage counts only (no questions or answers stored). `feature` is one of ask, brief, draft, summary. See docs/AI.md.
 
 ## 0023 additions (WP-11 to WP-14, sales completeness)
 - Numbers: receipts `RC-<project>-<FY>-00001`, demand letters `DL-<project>-<FY>-0001` (given when first printed or sent), credit/debit/adjustment notes `CN|DN|AD-<project>-<FY>-0001`. FY = April to March in IST. Counters keys `rcpt:|dem:|cn:|dn:|ad:<project>:<FY>`; the number is taken in the same batch as the document. Older receipts keep their old `RC-<project>-00001` numbers.

@@ -1,4 +1,4 @@
-// pages10.js — AI assistant: ask the CRM, write a message, summarise. Everything it produces is a draft for a person to check.
+// pages10.js — AI assistant: brief me, ask the CRM, write a message, summarise. Everything it produces is a draft for a person to check.
 
 const AI_SUGGEST = ['Which vendor bills are due this week?', 'What stock is running low?', 'Which leads need a follow-up?', 'What is over budget?', 'Which contracts expire soon?', 'Which approvals are pending?', 'How much petty cash is in hand?', 'Which customers are overdue?'];
 
@@ -14,10 +14,17 @@ async function renderAi(main) {
   const draftKinds = [...(['owner', 'pm', 'sales'].includes(r) ? [['lead_followup', 'Follow up a lead', 'lead']] : []), ...(['owner', 'pm', 'accounts'].includes(r) ? [['payment_reminder', 'Remind a customer about a payment', 'demand']] : []),
     ...(['owner', 'pm', 'purchase', 'accounts'].includes(r) ? [['vendor_po_followup', 'Ask a vendor for delivery status', 'vendor'], ['vendor_payment_status', 'Tell a vendor about their payment', 'vendor'], ['vendor_quote_request', 'Ask a vendor for a quotation', 'vendor']] : [])];
   const sumKinds = [...(['owner', 'pm', 'sales'].includes(r) ? [['lead', 'A lead\'s history', 'lead']] : []), ['project_week', 'A project\'s week', 'project'], ['text', 'Text I paste', null]];
+  // Answers follow the project picked at the top of the app; with no project picked they cover all of the person's projects.
+  let scopeName = '';
+  if (typeof scopeProject !== 'undefined' && scopeProject) { try { const p = (await getProjects()).find((x) => x.id === scopeProject); scopeName = p ? p.name : ''; } catch (e) { /* all projects */ } }
+  const sugg = (st.suggestions && st.suggestions.length ? st.suggestions : AI_SUGGEST).slice(0, 6);
   $('ai-body').innerHTML = `<p class="muted">Free daily allowance: ${st.used_today} of ${st.daily_limit} used today by the team. AI can make mistakes. It never changes anything and never sends anything: check what it writes before you use it.</p>
 
+    <div class="card"><h3>Your day</h3><p class="muted">${scopeName ? `Only for <b>${esc(scopeName)}</b>. Pick “All projects” at the top to see everything.` : 'Covers all the projects you are on.'}</p>
+      <button class="btn btn-primary btn-full" id="ai-brief">What needs my attention today?</button><div id="ai-brief-out"></div></div>
+
     <div class="card"><h3>Ask the CRM</h3><div class="field"><input id="ai-q" placeholder="Ask about bills, stock, leads, budget, approvals…" maxlength="400"></div>
-      <div class="row-btns">${AI_SUGGEST.slice(0, 5).map((q) => `<button class="btn small" data-sug="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+      <div class="row-btns">${sugg.map((q) => `<button class="btn small" data-sug="${esc(q)}">${esc(q)}</button>`).join('')}</div>
       <button class="btn btn-primary btn-full" id="ai-ask" style="margin-top:8px">Ask</button><div id="ai-out"></div></div>
 
     ${draftKinds.length ? `<div class="card"><h3>Write a message</h3><div class="field"><label>What for?</label><select id="dr-kind">${draftKinds.map(([k, l, t]) => `<option value="${k}" data-pick="${t}">${esc(l)}</option>`).join('')}</select></div>
@@ -36,16 +43,26 @@ async function renderAi(main) {
   const factsBlock = (facts) => (facts && facts.length ? `<details style="margin-top:8px"><summary class="muted">The facts this is based on</summary>${facts.map((l) => `<p class="muted" style="margin:2px 0">${esc(l)}</p>`).join('')}</details>` : '');
   const busy = (btn, on) => { btn.disabled = on; btn.dataset.t = btn.dataset.t || btn.textContent; btn.textContent = on ? 'Thinking…' : btn.dataset.t; };
 
-  // ----- ask -----
+  // ----- ask and brief -----
+  const showAnswer = (out, d) => {
+    const links = (d.links || []).filter((l) => typeof PAGES !== 'undefined' && PAGES[l.route]);
+    out.innerHTML = `<div class="card" style="margin-top:10px;background:#f8fafc">${d.project ? `<p class="muted">Project: ${esc(d.project)}</p>` : ''}<p style="white-space:pre-wrap">${esc(d.answer)}</p>${(d.warnings || []).map((w) => `<p style="color:#92400e"><b>⚠ ${esc(w)}</b></p>`).join('')}
+      ${d.facts_only ? (d.facts || []).map((l) => `<p style="margin:2px 0">${esc(l)}</p>`).join('') : ''}
+      ${d.model_used ? '<p class="muted">AI answer. Check important numbers against the facts below.</p>' : ''}${d.based_on && d.based_on.length ? `<p class="muted">Based on: ${esc(d.based_on.join(', '))}</p>` : ''}
+      ${links.length ? `<div class="row-btns">${links.map((l) => `<button class="btn" data-go="${esc(l.route)}">Open ${esc(l.label)}</button>`).join('')}</div>` : ''}${d.facts_only ? '' : factsBlock(d.facts)}</div>`;
+    out.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => navigate(b.dataset.go); });
+  };
+  const project_id = (typeof scopeProject !== 'undefined' && scopeProject) || undefined;
   const doAsk = async () => {
     const q = $('ai-q').value.trim(); if (q.length < 3) { toast('Type your question first'); return; }
     busy($('ai-ask'), true);
-    try {
-      const d = (await api('/api/ai/ask', { method: 'POST', body: { question: q } })).data;
-      $('ai-out').innerHTML = `<div class="card" style="margin-top:10px;background:#f8fafc"><p style="white-space:pre-wrap">${esc(d.answer)}</p>${(d.warnings || []).map((w) => `<p style="color:#92400e"><b>⚠ ${esc(w)}</b></p>`).join('')}
-        ${d.model_used ? '<p class="muted">AI answer. Check important numbers against the facts below.</p>' : ''}${d.based_on && d.based_on.length ? `<p class="muted">Based on: ${esc(d.based_on.join(', '))}</p>` : ''}${factsBlock(d.facts)}</div>`;
-    } catch (e) { aiError($('ai-out'), e); }
+    try { showAnswer($('ai-out'), (await api('/api/ai/ask', { method: 'POST', body: { question: q, project_id } })).data); } catch (e) { aiError($('ai-out'), e); }
     busy($('ai-ask'), false);
+  };
+  $('ai-brief').onclick = async () => {
+    busy($('ai-brief'), true);
+    try { showAnswer($('ai-brief-out'), (await api('/api/ai/ask', { method: 'POST', body: { brief: true, project_id } })).data); } catch (e) { aiError($('ai-brief-out'), e); }
+    busy($('ai-brief'), false);
   };
   $('ai-ask').onclick = doAsk; $('ai-q').onkeydown = (e) => { if (e.key === 'Enter') doAsk(); };
   document.querySelectorAll('[data-sug]').forEach((b) => { b.onclick = () => { $('ai-q').value = b.dataset.sug; doAsk(); }; });

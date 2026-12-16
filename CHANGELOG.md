@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- AI assistant ("Ask Nirmaan AI") made more useful, without any new paid service, table or cron:
+  - **What needs my attention today?** One tap gives a short, role-aware briefing: your open tasks (from the same list as the Tasks screen) plus the two or three topics that matter for your role (Owner: overdue customers, vendor bills, approvals; PM: site reports, approvals, stock; Accounts: customers, bills, petty cash; Purchase: POs, bills, stock; Sales: leads; Site: reports, stock). Asking "what is urgent today?" in words does the same.
+  - New topic **your open tasks**: "what is waiting on me?" answers from the work queue, with what is yours and what is late.
+  - **Project focus**: answers follow the project picked at the top of the app, or a project named in the question; they never go beyond the projects the person is on.
+  - Every answer has **Open ...** buttons that go straight to the screen (Procurement, Tasks, Stores and so on).
+  - Suggested questions now match the person's role (Sales no longer sees vendor-bill questions).
+  - When the team's daily AI allowance is used up, or the AI service is down, **Ask** still shows the plain facts from the data instead of an error. Drafts and summaries still stop with the plain message.
+  - Faster: the topics are read side by side, and the daily-count query now uses its index. Measured locally: Ask/Brief at most 18 database statements per request (cap 50).
+  - Tests: 9 new checks in `tests/ai.mjs` (47 in all).
 - `crm.ssavai.com` is now the only address: `crm.mysociety.tech` is removed from the Worker (route and custom domain) and no longer opens or redirects.
 - Multi-company phase 1: one CRM, many companies, one database each (`docs/MULTI_COMPANY.md`).
   - New `src/core/tenants.js`: the company directory (`TENANTS` in `wrangler.toml`) maps each web address to that company's own D1 database. Every request and every nightly/hourly job runs with that company's database, public address and keys; routes are unchanged and still use `env.DB`.

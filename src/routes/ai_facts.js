@@ -2,6 +2,7 @@
 // Every topic checks the asker's permission and project access first, returns short plain lines, and never includes phone numbers,
 // emails, PAN, Aadhaar, bank details or file contents. The model only ever sees these lines.
 import { budgetOverview } from './budget.js';
+import { buildWorkQueue, summarizeQueue } from '../core/workqueue.js';
 
 const rupees = (p) => '₹' + Math.round(Number(p) / 100).toLocaleString('en-IN');
 const day = (s) => String(s || '').substring(0, 10);
@@ -10,8 +11,21 @@ const istDate = (offsetDays = 0) => new Date(Date.now() + 19800000 + offsetDays 
 
 // topic key -> { words, label, module, roles?, build(env, ctx) -> string[] }
 export const TOPICS = {
+  my_work: {
+    route: 'tasks', ask: 'What is waiting on me?', label: 'your open tasks', words: /\b(tasks?|to.?dos?|my work|pending work|work queue|waiting on me|assigned to me|my plate)\b/i, module: 'projects',
+    async build(env, c) {
+      const all = await buildWorkQueue(env, c.user, c.ids, 0, 0, c.userCan);
+      if (!all.length) return ['No open tasks in your projects right now.'];
+      const me = Number(c.user.user_id); const mine = all.filter((t) => t.user_id === me); const late = all.filter((t) => t.late);
+      const rank = (t) => (t.user_id === me ? 0 : 2) + (t.late ? 0 : 1);
+      const top = [...all].sort((a, b) => rank(a) - rank(b)).slice(0, 10);
+      const pname = (id) => (c.names && c.names[id]) || '';
+      return [`Open tasks in your projects: ${summarizeQueue(all).total}. Assigned to you: ${mine.length}. Past their expected date: ${late.length}.`,
+        ...top.map((t) => `${t.label}: ${String(t.title || '').slice(0, 90)}${pname(t.project_id) ? ' (' + pname(t.project_id) + ')' : ''}${t.age_days != null ? ', waiting ' + t.age_days + ' days' : ''}${t.due ? ', expected by ' + t.due : ''}${t.late ? ' (LATE)' : ''}${t.user_id === me ? ' (yours)' : t.in_charge ? ', with ' + t.in_charge : ', nobody in charge'}`)];
+    },
+  },
   bills_due: {
-    label: 'vendor bills due', words: /\b(bill|bills|payable|vendor payment|pay(ing)? vendors?|invoices?)\b/i, module: 'procurement', not: ['site'],
+    route: 'procurement', ask: 'Which vendor bills are due this week?', label: 'vendor bills due', words: /\b(bill|bills|payable|vendor payment|pay(ing)? vendors?|invoices?)\b/i, module: 'procurement', not: ['site'],
     async build(env, c) {
       const { sql, args } = inList(c.ids); if (!sql) return [];
       const rows = (await env.DB.prepare(`SELECT v.name AS vendor, b.bill_no, b.due_date, b.amount_paise - b.tds_paise - COALESCE((SELECT SUM(x.amount_paise) FROM pro_payments x WHERE x.bill_id = b.id AND x.reversed_at IS NULL), 0) AS due
@@ -22,7 +36,7 @@ export const TOPICS = {
     },
   },
   receivables: {
-    label: 'customer payments overdue', words: /\b(receivable|collections?|overdue|customers? (owe|due|pending)|demand|demands|outstanding|dues?)\b/i, module: 'sales', roles: ['owner', 'pm', 'accounts'],
+    route: 'sales', ask: 'Which customers are overdue?', label: 'customer payments overdue', words: /\b(receivable|collections?|overdue|customers? (owe|due|pending)|demand|demands|outstanding|dues?)\b/i, module: 'sales', roles: ['owner', 'pm', 'accounts'],
     async build(env, c) {
       const { sql, args } = inList(c.ids); if (!sql) return [];
       const rows = (await env.DB.prepare(`SELECT b.customer_name, i.unit_no, d.label, d.due_date, d.amount_paise + COALESCE(d.gst_paise, 0) - d.settled_paise AS due
@@ -33,7 +47,7 @@ export const TOPICS = {
     },
   },
   approvals: {
-    label: 'approvals and permissions', words: /\b(approval|approvals|rera|noc|permission|permissions|licen[cs]e|sanction|plan|ward|commencement)\b/i, module: 'approvals',
+    route: 'approvals', ask: 'Which approvals are pending?', label: 'approvals and permissions', words: /\b(approval|approvals|rera|noc|permission|permissions|licen[cs]e|sanction|plan|ward|commencement)\b/i, module: 'approvals',
     async build(env, c) {
       const { sql, args } = inList(c.ids); if (!sql) return [];
       const rows = (await env.DB.prepare(`SELECT p.name AS project, a.name, a.status, a.valid_till FROM apr_items a JOIN projects p ON p.id = a.project_id
@@ -43,7 +57,7 @@ export const TOPICS = {
     },
   },
   budget: {
-    label: 'budget by cost head', words: /\b(budget|over budget|cost head|committed|overrun|variance)\b/i, module: 'budget',
+    route: 'budget', ask: 'What is over budget?', label: 'budget by cost head', words: /\b(budget|over budget|cost head|committed|overrun|variance)\b/i, module: 'budget',
     async build(env, c) {
       const out = [];
       for (const pid of c.ids.slice(0, 4)) {
@@ -57,7 +71,7 @@ export const TOPICS = {
     },
   },
   stock: {
-    label: 'store and stock', words: /\b(stock|store|stores|material|reorder|low stock|cement|steel|sand|bags)\b/i, module: 'stores',
+    route: 'stores', ask: 'What stock is running low?', label: 'store and stock', words: /\b(stock|store|stores|material|reorder|low stock|cement|steel|sand|bags)\b/i, module: 'stores',
     async build(env, c) {
       const { sql, args } = inList(c.ids); if (!sql) return [];
       const low = (await env.DB.prepare(`SELECT i.name, i.unit, p.name AS project, b.qty, b.reorder_level FROM stk_balance b JOIN stk_items i ON i.id = b.item_id JOIN projects p ON p.id = b.project_id
@@ -68,7 +82,7 @@ export const TOPICS = {
     },
   },
   petty: {
-    label: 'petty cash', words: /\b(petty|petty cash|cash in hand|float)\b/i, module: 'petty',
+    route: 'petty', ask: 'How much petty cash is in hand?', label: 'petty cash', words: /\b(petty|petty cash|cash in hand|float)\b/i, module: 'petty',
     async build(env, c) {
       let where = 'f.active = 1', args = [];
       if (c.user.role === 'site') { where += ' AND f.custodian_user_id = ?'; args = [c.user.user_id]; }
@@ -81,7 +95,7 @@ export const TOPICS = {
     },
   },
   contractors: {
-    label: 'contractor payments', words: /\b(contractor|contractors|retention|ra bill|ra bills|work order|work orders|advance)\b/i, module: 'contractors', not: ['site'], needsContractors: true,
+    route: 'contractors', ask: 'What do we owe contractors?', label: 'contractor payments', words: /\b(contractor|contractors|retention|ra bill|ra bills|work order|work orders|advance)\b/i, module: 'contractors', not: ['site'], needsContractors: true,
     async build(env, c) {
       const { sql, args } = inList(c.ids); if (!sql) return [];
       const due = (await env.DB.prepare(`SELECT c.name, SUM(r.net_paise - COALESCE((SELECT SUM(x.amount_paise) FROM con_payments x WHERE x.ra_id = r.id AND x.kind = 'ra' AND x.reversed_at IS NULL), 0)) AS due
@@ -93,7 +107,7 @@ export const TOPICS = {
     },
   },
   leads: {
-    label: 'sales leads', words: /\b(lead|leads|follow.?ups?|enquir(y|ies)|prospects?|visits?|site visit)\b/i, module: 'sales',
+    route: 'sales', ask: 'Which leads need a follow-up?', label: 'sales leads', words: /\b(lead|leads|follow.?ups?|enquir(y|ies)|prospects?|visits?|site visit)\b/i, module: 'sales',
     async build(env, c) {
       const l = inList(c.ids);
       const mine = c.seeAllLeads ? '' : ' AND l.assigned_to = ?';
@@ -107,7 +121,7 @@ export const TOPICS = {
     },
   },
   site: {
-    label: 'site reports and snags', words: /\b(dpr|daily report|reports?|snag|snags|site|labour|progress)\b/i, module: 'site',
+    route: 'site', ask: 'Which sites missed their daily report?', label: 'site reports and snags', words: /\b(dpr|daily report|reports?|snag|snags|site|labour|progress)\b/i, module: 'site',
     async build(env, c) {
       const { sql, args } = inList(c.ids); if (!sql) return [];
       const y = istDate(-1);
@@ -119,14 +133,14 @@ export const TOPICS = {
     },
   },
   documents: {
-    label: 'contracts and documents expiring', words: /\b(contract|contracts|expir\w*|insurance|agreement|agreements|documents?)\b/i, module: 'procurement', roles: ['owner', 'pm', 'purchase', 'accounts'],
+    route: 'expiry', ask: 'Which contracts expire soon?', label: 'contracts and documents expiring', words: /\b(contract|contracts|expir\w*|insurance|agreement|agreements|documents?)\b/i, module: 'procurement', roles: ['owner', 'pm', 'purchase', 'accounts'],
     async build(env) {
       const rows = (await env.DB.prepare(`SELECT party_label, doc_type, kind, valid_till FROM pro_party_docs WHERE deleted_at IS NULL AND superseded_by IS NULL AND valid_till IS NOT NULL AND valid_till <= date('now', '+45 days') ORDER BY valid_till LIMIT 12`).all()).results;
       return [`Contracts and documents expiring within 45 days or already expired: ${rows.length}.`, ...rows.map((r) => `${r.party_label}: ${r.doc_type} (${r.kind}), ${r.valid_till < istDate() ? 'EXPIRED on' : 'valid till'} ${day(r.valid_till)}`)];
     },
   },
   purchase: {
-    label: 'purchase orders', words: /\b(po|pos|purchase order|purchase orders|indent|indents|procurement|supplier|suppliers)\b/i, module: 'procurement', not: ['site'],
+    route: 'procurement', ask: 'Which purchase orders need approval?', label: 'purchase orders', words: /\b(po|pos|purchase order|purchase orders|indent|indents|procurement|supplier|suppliers)\b/i, module: 'procurement', not: ['site'],
     async build(env, c) {
       const { sql, args } = inList(c.ids); if (!sql) return [];
       const pend = (await env.DB.prepare(`SELECT p.po_no, v.name AS vendor, p.total_paise FROM pro_pos p JOIN pro_vendors v ON v.id = p.vendor_id WHERE p.project_id IN (${sql}) AND p.deleted_at IS NULL AND p.status = 'pending_approval' ORDER BY p.id DESC LIMIT 10`).bind(...args).all()).results;
@@ -142,17 +156,26 @@ export function pickTopics(question) {
   return Object.entries(TOPICS).filter(([, t]) => t.words.test(question)).map(([k]) => k).slice(0, 3);
 }
 
-// Run the topics the asker is allowed to see. Returns { sections: [{key,label,lines}], blocked: [labels] }.
+// "Brief me": a question about the day as a whole gets the topics that matter most for the person's role.
+export const BRIEF_WORDS = /\b(brief|briefing|attention|today|my day|start (of )?(my|the) day|what should i|what('s| is) urgent|anything urgent|what('s| is) pending)\b/i;
+const BRIEF = {
+  owner: ['my_work', 'receivables', 'bills_due', 'approvals'], pm: ['my_work', 'site', 'approvals', 'stock'], accounts: ['my_work', 'receivables', 'bills_due', 'petty'],
+  purchase: ['my_work', 'purchase', 'bills_due', 'stock'], sales: ['my_work', 'leads'], site: ['my_work', 'site', 'stock'],
+};
+export const briefTopics = (role) => BRIEF[role] || ['my_work', 'approvals', 'site'];
+
+export async function topicAllowed(env, ctx, t) {
+  return ctx.userCan(ctx.user, t.module, 'V') && !(t.not || []).includes(ctx.user.role) && (!t.roles || t.roles.includes(ctx.user.role))
+    && (!t.needsContractors || (await ctx.getSetting(env, 'con.enabled')) === 'on');
+}
+
+// Run the topics the asker is allowed to see, side by side. Returns { sections: [{key,label,route,lines}], blocked: [labels] }.
 export async function gatherFacts(env, ctx, keys) {
-  const sections = [], blocked = [];
-  for (const k of keys) {
-    const t = TOPICS[k];
-    const allowed = ctx.userCan(ctx.user, t.module, 'V') && !(t.not || []).includes(ctx.user.role) && (!t.roles || t.roles.includes(ctx.user.role))
-      && (!t.needsContractors || (await ctx.getSetting(env, 'con.enabled')) === 'on');
-    if (!allowed) { blocked.push(t.label); continue; }
-    sections.push({ key: k, label: t.label, lines: await t.build(env, ctx) });
-  }
-  return { sections, blocked };
+  const ok = await Promise.all(keys.map((k) => topicAllowed(env, ctx, TOPICS[k])));
+  const blocked = keys.filter((k, i) => !ok[i]).map((k) => TOPICS[k].label);
+  const run = keys.filter((k, i) => ok[i]);
+  const built = await Promise.all(run.map((k) => TOPICS[k].build(env, ctx)));
+  return { sections: run.map((k, i) => ({ key: k, label: TOPICS[k].label, route: TOPICS[k].route, lines: built[i] })), blocked };
 }
 
 // ---------- facts about one record, for drafts and summaries (no phone, email, PAN or bank details) ----------
