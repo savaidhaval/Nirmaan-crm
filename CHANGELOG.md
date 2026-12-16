@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Multi-company phase 2 (`docs/MULTI_COMPANY.md`):
+  - **Admin > Companies** screen for the main Owner: every company with users, projects, last sign-in and last backup; Pause/Resume (within a minute, data kept; the main company cannot be paused); limits on users and projects with a note; **Add first Owner** with a one-time password. New table `platform_companies` (migration 0065) in the main company's database, in backup and export. Audited.
+  - Limits are enforced when adding a user, approving a signup and creating a project (also from Business Development), with a plain message. They never apply to the main company.
+  - **Add a company** GitHub workflow plus `scripts/new-company.mjs`: creates the database and opens a pull request that adds the company to `wrangler.toml`.
+  - S&T/Mumbai wording removed from shared screens: the sign-in caption now shows the company's name and city (`GET /api/public/company`), terms/privacy/cheat sheet no longer name a fixed address, new projects and AI answers use the company's city (`city` in `TENANTS`; the main company is Mumbai). Regional rules (approvals checklist, agreement template, metro cess) unchanged.
+  - Tests: `tests/platform.mjs` (32 checks) and `tests/new_company_unit.mjs` (18 checks) in the `tenants` CI job, now with four test companies. Service-worker cache v68.
 - AI assistant moved to a floating **Ask me anything** button on every screen (Dhaval's request). It is gone from the side menu and the More screen; the button opens a panel over the current screen (bottom sheet on a phone, side panel on a computer). The assistant now has one section, Ask me anything (the daily brief plus free questions); the Write a message and Summarise sections are removed from the screen. Their server routes stay unchanged for now. Roles without AI (HR) see no button. New file `public/pages49.js`; service-worker cache v67.
 - AI assistant ("Ask Nirmaan AI") made more useful, without any new paid service, table or cron:
   - **What needs my attention today?** One tap gives a short, role-aware briefing: your open tasks (from the same list as the Tasks screen) plus the two or three topics that matter for your role (Owner: overdue customers, vendor bills, approvals; PM: site reports, approvals, stock; Accounts: customers, bills, petty cash; Purchase: POs, bills, stock; Sales: leads; Site: reports, stock). Asking "what is urgent today?" in words does the same.

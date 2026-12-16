@@ -2,12 +2,15 @@
 //
 // The company list lives in the TENANTS variable (wrangler.toml [vars], JSON). Each entry:
 //   { "slug": "st", "name": "S&T Corporation", "hosts": ["crm.ssavai.com"], "db": "DB",
-//     "status": "active", "primary": true, "owner_email": "owner@company.in" }
+//     "status": "active", "primary": true, "owner_email": "owner@company.in", "city": "Mumbai" }
 // - slug: short lowercase id (a-z, 0-9, -). Used to name per-company secrets: OWNER_PASSWORD_<SLUG>, APP_KEY_<SLUG>, ...
 // - hosts: the web addresses that open this company. The first one is its public address (links in emails).
 // - db: the name of this company's D1 binding in wrangler.toml. Every company has its own database, so one
 //   company's queries can never reach another company's rows.
 // - status: "active" or "suspended" (suspended companies get a "paused" page and no nightly jobs).
+// - city: the company's home city (optional). New projects start with it and the assistant mentions it.
+// - The operator's control panel (core/platform.js) can pause a company or set its limits without a deploy;
+//   those choices live in the primary company's database and are checked on every request.
 // - primary: the original company. It keeps the Worker-wide secrets exactly as before, so nothing already
 //   encrypted or signed changes. Addresses that match no company (old links, bare IPs) are sent to it.
 //
@@ -55,6 +58,7 @@ export function loadTenants(env) {
       name: String(t.name || slug),
       primary: !!t.primary,
       owner_email: t.owner_email ? String(t.owner_email).trim().toLowerCase() : null,
+      city: t.city ? String(t.city).trim().slice(0, 60) : '',
     };
   });
   if (primaries !== 1) throw new Error('TENANTS: exactly one company must be marked "primary": true.');
@@ -91,7 +95,8 @@ export function tenantEnv(env, tenant) {
   if (!db || typeof db.prepare !== 'function') throw new Error(`Company "${tenant.slug}" has no database binding ${tenant.db}.`);
   const over = {
     DB: db,
-    TENANT: { slug: tenant.slug, name: tenant.name, primary: tenant.primary, status: tenant.status },
+    TENANT: { slug: tenant.slug, name: tenant.name, primary: tenant.primary, status: tenant.status, city: tenant.city || '' },
+    RAW_ENV: env,   // the Worker's own env: only the operator's control panel (core/platform.js) reads other companies' databases
     EXTERNAL_URL: `https://${tenant.hosts[0]}`,
   };
   if (!tenant.primary) {

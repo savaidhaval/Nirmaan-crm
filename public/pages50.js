@@ -1,0 +1,102 @@
+// pages50.js — Companies: the operator's control panel (multi-company phase 2).
+// Only the primary Owner of the main company sees it. Lists every company renting the CRM with its users, projects,
+// last sign-in and last backup; pauses or resumes a company; sets its limits; adds a new company's first Owner.
+function platformDate50(s) { return s ? esc(String(s).slice(0, 16).replace('T', ' ')) : '—'; }
+
+async function renderPlatform(main) {
+  if (!window.IS_OPERATOR) { main.innerHTML = '<div class="error">Only the NirmaanCRM operator can open this screen.</div>'; return; }
+  main.innerHTML = `<h1>Companies</h1>
+    <p class="help">Every company using NirmaanCRM. Each has its own database and address. Pause a company that has not paid (its team cannot sign in, nothing is deleted), set how many users and projects it may have, or add a new company's first Owner.</p>
+    <p class="help">To add a new company, ask for its database and address first (GitHub → Actions → "Add a company"). It then appears here.</p>
+    <div id="pf-body">Loading…</div>`;
+  const load = async () => {
+    const box = $('pf-body'); if (!box) return;
+    try {
+      const d = (await api('/api/platform/companies')).data;
+      if (!d.companies.length) { box.innerHTML = '<div class="empty-state"><p>No companies yet.</p></div>'; return; }
+      box.innerHTML = d.companies.map((c) => `<div class="card" style="margin:12px 0">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">
+          <div><h2 style="margin:0">${esc(c.name)}</h2><div class="help">${c.address ? esc(c.address) : 'No address yet'}${c.city ? ' · ' + esc(c.city) : ''}${c.primary ? ' · your company' : ''}</div></div>
+          ${chip(c.status === 'paused' ? 'Paused' : 'Active', c.status === 'paused' ? 'bad' : 'good')}
+        </div>
+        ${c.error ? `<div class="error" style="margin-top:8px">${esc(c.error)}</div>` : `<div class="grid" style="margin-top:8px">
+          <div><b>${c.users}</b>${c.max_users ? ' of ' + c.max_users : ''} active users</div>
+          <div><b>${c.projects}</b>${c.max_projects ? ' of ' + c.max_projects : ''} projects</div>
+          <div>Last sign-in: ${platformDate50(c.last_login_at)}</div>
+          <div>Last backup: ${c.last_backup ? platformDate50(c.last_backup.at) + ' (' + esc(c.last_backup.status) + ')' : 'none yet'}</div>
+        </div>`}
+        ${c.note ? `<p class="help" style="margin-top:8px">Note: ${esc(c.note)}</p>` : ''}
+        ${c.paused_in === 'settings_file' ? '<p class="help">Paused in the settings file (wrangler.toml); resume it there.</p>' : ''}
+        ${d.can_change ? `<div class="row-btns" style="margin-top:10px">
+          ${c.primary ? '' : `<button class="btn" data-pf-status="${esc(c.slug)}" data-to="${c.status === 'paused' ? 'active' : 'suspended'}">${c.status === 'paused' ? 'Resume' : 'Pause'}</button>`}
+          ${c.primary ? '' : `<button class="btn" data-pf-limits="${esc(c.slug)}">Limits &amp; note</button>`}
+          ${!c.primary && !c.error && !c.owners ? `<button class="btn btn-primary" data-pf-owner="${esc(c.slug)}">Add first Owner</button>` : ''}
+        </div>` : ''}
+      </div>`).join('');
+      const byslug = new Map(d.companies.map((c) => [c.slug, c]));
+      box.querySelectorAll('[data-pf-status]').forEach((b) => { b.onclick = async () => {
+        const c = byslug.get(b.dataset.pfStatus); const pause = b.dataset.to === 'suspended';
+        if (pause && !confirm(`Pause ${c.name}? Their team will not be able to sign in until you resume. Nothing is deleted.`)) return;
+        try { await api('/api/platform/companies/' + encodeURIComponent(c.slug), { method: 'POST', body: { status: b.dataset.to } }); toast(pause ? 'Paused (takes up to a minute).' : 'Resumed (takes up to a minute).'); load(); } catch (e) { toast(e.message, 6000); }
+      }; });
+      box.querySelectorAll('[data-pf-limits]').forEach((b) => { b.onclick = () => platformLimits50(byslug.get(b.dataset.pfLimits), load); });
+      box.querySelectorAll('[data-pf-owner]').forEach((b) => { b.onclick = () => platformOwner50(byslug.get(b.dataset.pfOwner), load); });
+    } catch (e) { box.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
+  load();
+}
+
+function platformLimits50(c, done) {
+  const box = $('pf-body');
+  const form = document.createElement('div');
+  form.className = 'card'; form.style.margin = '12px 0';
+  form.innerHTML = `<h2>${esc(c.name)}: limits</h2><p class="help">Leave a box empty for no limit.</p>
+    <div class="grid"><div class="field"><label>Most active users</label><input id="pf-mu" type="number" min="1" inputmode="numeric" value="${c.max_users || ''}"></div>
+    <div class="field"><label>Most projects</label><input id="pf-mp" type="number" min="1" inputmode="numeric" value="${c.max_projects || ''}"></div></div>
+    <div class="field"><label>Note (plan, renewal date…)</label><input id="pf-note" maxlength="500" value="${esc(c.note || '')}"></div>
+    <div class="row-btns"><button class="btn btn-primary" id="pf-save">Save</button><button class="btn" id="pf-cancel">Cancel</button></div>`;
+  box.prepend(form); form.scrollIntoView({ behavior: 'smooth' });
+  $('pf-cancel').onclick = () => form.remove();
+  $('pf-save').onclick = async () => {
+    try {
+      await api('/api/platform/companies/' + encodeURIComponent(c.slug), { method: 'POST', body: { max_users: $('pf-mu').value ? Number($('pf-mu').value) : null, max_projects: $('pf-mp').value ? Number($('pf-mp').value) : null, note: $('pf-note').value } });
+      toast('Saved.'); done();
+    } catch (e) { toast(e.message, 6000); }
+  };
+}
+
+function platformOwner50(c, done) {
+  const box = $('pf-body');
+  const form = document.createElement('div');
+  form.className = 'card'; form.style.margin = '12px 0';
+  form.innerHTML = `<h2>${esc(c.name)}: first Owner</h2><p class="help">They get a one-time password, shown only once here. At first sign-in they choose their own and then add their team.</p>
+    <div class="grid"><div class="field"><label>Name</label><input id="pf-on" maxlength="100"></div>
+    <div class="field"><label>Email</label><input id="pf-oe" type="email" value="${esc(c.owner_email || '')}"></div></div>
+    <div class="row-btns"><button class="btn btn-primary" id="pf-osave">Add Owner</button><button class="btn" id="pf-ocancel">Cancel</button></div><div id="pf-oout"></div>`;
+  box.prepend(form); form.scrollIntoView({ behavior: 'smooth' });
+  $('pf-ocancel').onclick = () => form.remove();
+  $('pf-osave').onclick = async () => {
+    try {
+      const r = (await api('/api/platform/companies/' + encodeURIComponent(c.slug) + '/owner', { method: 'POST', body: { name: $('pf-on').value, email: $('pf-oe').value } })).data;
+      $('pf-osave').remove();
+      $('pf-oout').innerHTML = `<div class="card" style="margin-top:12px;background:#FFF8E6"><p><b>Give these to the Owner now. The password is shown only once.</b></p>
+        <p>Address: <b>${esc(r.address || '(not set)')}</b><br>Email: <b>${esc(r.email)}</b><br>One-time password: <b style="font-size:22px;letter-spacing:2px">${esc(r.temporaryPassword)}</b></p></div>`;
+      $('pf-ocancel').textContent = 'Done';
+      $('pf-ocancel').onclick = () => done();
+    } catch (e) { toast(e.message, 6000); }
+  };
+}
+
+PAGES.platform = (m) => renderPlatform(m);
+Object.assign(ROUTE_TITLES, { platform: 'Companies' });
+Object.assign(ICONS, { platform: 'M3 21h18M5 21V7l7-4 7 4v14M9 9h1M14 9h1M9 13h1M14 13h1M9 17h1M14 17h1' });
+
+const _sidebarItemsPlatform = sidebarItems;
+sidebarItems = function (role) {
+  const groups = _sidebarItemsPlatform(role);
+  if (role === 'owner' && window.IS_OPERATOR && !groups.some(([, items]) => items.some((i) => i.route === 'platform'))) {
+    const g = groups.find((x) => x[0] === 'Admin') || groups.find((x) => x[0] === 'Settings') || groups[groups.length - 1];
+    if (g) g[1].push({ label: 'Companies', route: 'platform', icon: 'platform' });
+  }
+  return groups;
+};

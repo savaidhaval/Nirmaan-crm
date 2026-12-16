@@ -66,6 +66,7 @@
     audit: { img: '/img/photos/audit.webp', mod: 'Governance', title: 'Audit Log & Owner Controls', desc: 'Immutable record of approvals, waivers, overrides, and Owner-only deletions.', tag: 'Audit Trail' },
     expiry: { img: '/img/photos/expiry.webp', mod: 'Compliance Radar', title: 'Upcoming Expiries', desc: 'Rolling 60-day calendar of NOCs, contractor licences, vendor agreements, and insurances.', tag: 'Compliance' },
     ai: { img: '/img/photos/ai.webp', mod: 'Intelligence', title: 'Ask Nirmaan AI', desc: 'Query live receivables, pending site work, and procurement status in plain English.', tag: 'Live Insights' },
+    platform: { img: '/img/photos/platform.webp', mod: 'NirmaanCRM Operator', title: 'Companies', desc: 'Every company renting the CRM: users, projects, backups, pause and limits.', tag: 'Control Panel' },
     storage: { img: '/img/photos/storage.webp', mod: 'Cloud Backup', title: 'Google Drive & Export', desc: 'Manage connected cloud backup folders and full database recovery archives.', tag: 'Data Safety' },
   };
 
@@ -169,7 +170,11 @@
     if (lc && !lc.querySelector('.ls-login-banner')) {
       const box = document.createElement('div');
       box.className = 'ls-login-banner';
-      box.innerHTML = '<img src="/img/photos/login-800.webp" srcset="/img/photos/login-800.webp 800w, /img/photos/login.webp 1600w" sizes="(min-width: 600px) 480px, 100vw" alt="Residential tower"><div class="ls-login-cap">NIRMAN CONSTRUCTION ERP · MUMBAI</div>';
+      box.innerHTML = '<img src="/img/photos/login-800.webp" srcset="/img/photos/login-800.webp 800w, /img/photos/login.webp 1600w" sizes="(min-width: 600px) 480px, 100vw" alt="Residential tower"><div class="ls-login-cap">NIRMAN CONSTRUCTION CRM</div>';
+      fetch('/api/public/company').then((r) => r.json()).then((r) => {
+        const d = r && r.data; const cap = box.querySelector('.ls-login-cap');
+        if (cap && d && (d.name || d.city)) cap.textContent = [d.name, d.city].filter(Boolean).join(' · ').toUpperCase();
+      }).catch(() => {});
       const br = lc.querySelector('.brand');
       if (br) br.after(box); else lc.insertBefore(box, lc.firstChild);
     }

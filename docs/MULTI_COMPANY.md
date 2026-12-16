@@ -1,4 +1,4 @@
-# One CRM, many companies (multi-company phase 1)
+# One CRM, many companies (multi-company phases 1-2)
 
 NirmaanCRM can serve many real estate companies from one Worker and one copy of the code. **Every company has its own
 D1 database**, chosen from the web address the person opens. One company's people, projects, buyers and money records
@@ -29,32 +29,52 @@ to another.
 
 With `TENANTS` unset the CRM runs as one company exactly as before (staging uses this).
 
-## Adding a company (manual for now; phase 2 adds a control panel)
+## Adding a company (phase 2)
 Needs the Workers Paid plan first. The free plan allows 10 databases per account, 50 database statements per cron run
 (shared by every company in that run) and 100,000 requests a day for all companies together.
-1. Create its database: `npx wrangler d1 create nirmaan-db-<slug>` and copy the `database_id` it prints.
-2. In `wrangler.toml` add, next to the existing one:
-   ```toml
-   [[d1_databases]]
-   binding = "DB_<SLUG>"
-   database_name = "nirmaan-db-<slug>"
-   database_id = "<the id>"
-   ```
-3. Add its address to `routes`: `{ pattern = "<slug>.yourdomain.in", custom_domain = true }`.
-4. Add it to `TENANTS`: `{"slug":"<slug>","name":"<Company name>","hosts":["<slug>.yourdomain.in"],"db":"DB_<SLUG>","status":"active","owner_email":"<owner email>"}`.
-5. Set its first-login password: `npx wrangler secret put OWNER_PASSWORD_<SLUG>` (and optionally `APP_KEY_<SLUG>`).
-6. Merge to main. The deploy applies all migrations to the new database and publishes the Worker. The Owner signs in at
-   their address with that password and chooses their own.
 
-To pause a company, set its `status` to `suspended` and deploy. To resume, set it back to `active`.
+**Easy way: GitHub "Add a company" button** (`.github/workflows/add-company.yml`).
+1. GitHub > Actions > **Add a company** > Run workflow. Fill in slug (2-12 lower-case letters/digits), company name,
+   web address (for example `abc.ssavai.com`), first Owner's email, city, and tick "Workers Paid plan is on".
+2. The job creates the company's database (`nirmaan-db-<slug>`), adds it to `wrangler.toml` with
+   `scripts/new-company.mjs` (TENANTS entry, route, database binding) and opens a pull request `add-company/<slug>`.
+   A pull request opened by GitHub Actions does not start the test run by itself: open it, check the change, merge.
+3. The deploy applies all migrations to the new database and publishes the Worker.
+4. Sign in to the primary company as the main Owner, open **Admin > Companies**, press **Add first Owner** on the new
+   company and give the one-time password to that Owner. They must choose their own password at first sign-in.
+   (Or set `OWNER_PASSWORD_<SLUG>` with `npx wrangler secret put` as in phase 1.)
+
+By hand: `node scripts/new-company.mjs --slug abc --name "ABC Builders" --host abc.ssavai.com --email owner@abc.in --city Pune --db-id <id>`
+edits `wrangler.toml` the same way (`--check` only validates).
+
+## Companies screen (Admin > Companies)
+Only the main Owner of the primary company sees it (role Owner, primary Owner, signed in on the primary company's address).
+- One card per company: address, city, users, owners, projects, last sign-in, last nightly backup, paused or active.
+- **Pause / Resume**: a paused company cannot sign in or use the API and its scheduled jobs stop; its data is kept. Takes
+  effect within a minute (settings cached 60 s per Worker). The primary company cannot be paused. A company marked
+  `suspended` in `wrangler.toml` stays paused whatever the screen says.
+- **Limits & note**: most active users and most projects (blank = no limit). Adding a user, approving a signup or
+  creating a project past the limit is refused with a plain message. Limits never apply to the primary company.
+- **Add first Owner**: for a company with no active Owner; shows a one-time password once.
+- Settings are stored in `platform_companies` in the primary company's database (migration 0065). Every change is
+  audited (`platform_update`, `platform_owner`).
+
+## Company name and city
+Each `TENANTS` entry may carry `city` (for example `"Mumbai"`). New projects default to that city, AI answers say
+"in <city>", and the sign-in page shows the company's name and city (`GET /api/public/company`, public, no database query).
+Terms, privacy and the cheat sheet no longer name S&T or a fixed address. Mumbai-specific content that is real
+regional law (approvals checklist, agreement template, metro cess) stays as it is for now.
 
 ## Not yet (later phases)
-Control panel for creating, pausing and limiting companies (phase 2); removing S&T wording from login, terms and privacy
-pages (phase 2); project picker as the home screen (phase 3); each company's own Google Drive, email sender and Google
-sign-in addresses (phase 4; each company's address must be added to the Google OAuth client); plans and billing (phase 5).
+Project picker as the home screen (phase 3); each company's own Google Drive, email sender and Google sign-in
+addresses (phase 4; each company's address must be added to the Google OAuth client); plans and billing (phase 5);
+isolation tests and restore drill per company (phase 6).
 
 ## Tests
 - `tests/tenants_unit.mjs`: directory checks, address lookup, keys and Owner login per company (no Worker needed).
 - `tests/tenants.mjs` against `tests/tenants/wrangler.toml` (three companies, three local databases): addresses, suspended
   company, logins and sessions do not cross over, same project code allowed in two companies, lists show only own data,
   nightly jobs run per active company. Both run in CI (job `tenants`).
+- `tests/new_company_unit.mjs`: the add-a-company script edits `wrangler.toml` correctly and refuses bad input.
+- `tests/platform.mjs` (run once on fresh test databases, after `tests/tenants.mjs`): Companies screen access, pause and
+  resume, limits on users and projects, first Owner, company name and city.
