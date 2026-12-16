@@ -26,3 +26,9 @@ document.getElementById('toggle-password').addEventListener('click', () => {
         errorEl.style.display = 'block';
       }
     });
+
+// The sign-in banner names this company (each company has its own address and database).
+fetch('/api/public/company').then((r) => r.json()).then((r) => {
+  const d = r && r.data; const cap = document.querySelector('.ls-login-cap');
+  if (cap && d && (d.name || d.city)) cap.textContent = [d.name, d.city].filter(Boolean).join(' · ').toUpperCase();
+}).catch(() => {});
