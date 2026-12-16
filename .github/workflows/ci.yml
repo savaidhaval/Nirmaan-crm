@@ -69,10 +69,12 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Company directory unit checks
         run: node tests/tenants_unit.mjs
-      - name: Start a local three-company Worker
+      - name: Add-a-company script checks
+        run: node tests/new_company_unit.mjs
+      - name: Start a local four-company Worker
         run: |
           printf 'SESSION_SECRET=t-session-secret-0123456789\nAPP_KEY=t-app-key-0123456789abcdef0123456789\nOWNER_EMAIL=owner@alpha.test\nOWNER_PASSWORD=AlphaChange12345\nOWNER_PASSWORD_BETA=BetaChange12345\nOWNER_PASSWORD_GAMMA=GammaChange12345\nMAIL_MOCK=1\nAI_MOCK=1\nTURNSTILE_MOCK=1\nQCOUNT_LOG=1\n' > tests/tenants/.dev.vars
-          for d in tenant-a tenant-b tenant-c; do npx wrangler d1 migrations apply $d --local -c tests/tenants/wrangler.toml --persist-to .wrangler/tenants-state; done
+          for d in tenant-a tenant-b tenant-c tenant-d; do npx wrangler d1 migrations apply $d --local -c tests/tenants/wrangler.toml --persist-to .wrangler/tenants-state; done
           (npx wrangler dev -c tests/tenants/wrangler.toml --port 8788 --persist-to .wrangler/tenants-state --test-scheduled > tenants.log 2>&1 &)
           for i in $(seq 1 40); do curl -sf localhost:8788/api/health && break; sleep 2; done
       - name: Company separation checks
@@ -80,6 +82,10 @@ jobs:
           BASE: http://localhost:8788
           LOG: tenants.log
         run: node tests/tenants.mjs
+      - name: Company control panel checks
+        env:
+          BASE: http://localhost:8788
+        run: node tests/platform.mjs
       - name: Worker log on failure
         if: failure()
         run: tail -60 tenants.log

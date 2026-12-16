@@ -70,6 +70,8 @@ import { registerImporter } from './routes/importer.js';
 import { registerPrivacy } from './routes/privacy.js';
 import { registerSignup } from './routes/signup.js';
 import { registerDelete } from './routes/delete.js';
+import { registerPlatform } from './routes/platform.js';
+import { isPaused, limitRefusal, companyInfo, companyCity } from './core/platform.js';
 import { gateOf, GATE_DEPS, GATE_LABEL, approvalState, saleBlock, todayIST, isDate, holdFor } from './core/gates.js';
 
 const router = new Router();
@@ -207,7 +209,13 @@ router.get('/api/auth/me', async (req, env) => {
   if (!user.active || user.deactivated_at) return json({ ok: false, error: 'Account deactivated.' }, 403);
   const mfaRoles = await mfaRequiredRoles(env);
   const needsProjectChoice = !!(user.can_choose_projects && user.role !== 'owner' && Number(user.project_count || 0) === 0);
-  return json({ ok: true, data: { user: safeUser(user), must_change_password: !!user.must_change_password, mfa_enrolled: !!user.mfa_enabled_at, mfa_enroll_required: mfaRoles.includes(user.role) && !user.mfa_enabled_at, needs_project_choice: needsProjectChoice } });
+  return json({ ok: true, data: { user: safeUser(user), must_change_password: !!user.must_change_password, mfa_enrolled: !!user.mfa_enabled_at, mfa_enroll_required: mfaRoles.includes(user.role) && !user.mfa_enabled_at, needs_project_choice: needsProjectChoice, company: companyInfo(env), operator: user.role === 'owner' && !!user.is_primary_owner && (!env.TENANT || !!env.TENANT.primary) } });
+});
+
+// The company's name and city for its sign-in page. Public: it is the company's own address, and nothing else is shown.
+router.get('/api/public/company', async (req, env) => {
+  const c = companyInfo(env);
+  return json({ ok: true, data: { name: env.TENANT ? c.name : '', city: c.city } });
 });
 
 router.post('/api/auth/change-password', async (req, env) => {
@@ -259,13 +267,14 @@ router.post('/api/projects', async (req, env) => {
         return json({ ok: false, error: 'Project name and code are required.' }, 400);
       }
       const wrong = projectFieldError(body); if (wrong) return json({ ok: false, error: wrong }, 400);
+      const overLimit = await limitRefusal(env, 'projects'); if (overLimit) return json({ ok: false, error: overLimit, code: 'plan_limit' }, 403);
       const wantBrand = req.user.role === 'owner' ? (Number(body.brand_id) || null) : null; // only the Owner picks a brand
       const newBrand = wantBrand && (await env.DB.prepare('SELECT id FROM brands WHERE id = ? AND deleted_at IS NULL').bind(wantBrand).first()) ? wantBrand : await defaultBrandId(env);
       const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
       const result = await env.DB.prepare(`
         INSERT INTO projects (name, code, address, ward, city, type, status, rera_no, rera_expiry, start_date, target_date, budget_paise, notes, brand_id, created_at, start_basis)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).bind(name, code, address || '', ward || '', city || 'Mumbai', type || 'new_build', status || 'planning', rera_no || '', rera_expiry || '', start_date || '', target_date || '', budget_paise || 0, notes || '', newBrand, now,
+      `).bind(name, code, address || '', ward || '', city || companyCity(env), type || 'new_build', status || 'planning', rera_no || '', rera_expiry || '', start_date || '', target_date || '', budget_paise || 0, notes || '', newBrand, now,
         // opened here, not from Business Development: it waits for its start paper (appointment letter or sale deed), core/projgate.js
         (await startGateOn(env)) ? 'pending' : null).run();
       await env.DB.batch([
@@ -397,6 +406,7 @@ router.post('/api/users', async (req, env) => {
     if (existing) {
       return json({ ok: false, error: 'A user with this email already exists.' }, 400);
     }
+    const overLimit = await limitRefusal(env, 'users'); if (overLimit) return json({ ok: false, error: overLimit, code: 'plan_limit' }, 403);
     const tempPassword = makeTempPassword();
     const salt = makeSalt();
     const hash = await hashPassword(tempPassword, salt);
@@ -2004,7 +2014,7 @@ router.get('/api/export/:what', async (req, env) => {
 });
 
 // Tables are read in parts so one request or cron run never goes near the free plan's 50-queries-per-run cap.
-const EXPORT_TABLES = ['projects', 'parties', 'apr_items', 'apr_events', 'approval_delegates', 'drw_drawings', 'drw_revisions', 'site_milestones', 'site_dprs', 'site_snags', 'pro_vendors', 'pro_rfqs', 'pro_quotes', 'pro_pos', 'pro_po_items', 'pro_grns', 'pro_bills',
+const EXPORT_TABLES = ['projects', 'platform_companies', 'parties', 'apr_items', 'apr_events', 'approval_delegates', 'drw_drawings', 'drw_revisions', 'site_milestones', 'site_dprs', 'site_snags', 'pro_vendors', 'pro_rfqs', 'pro_quotes', 'pro_pos', 'pro_po_items', 'pro_grns', 'pro_bills',
     'sal_leads', 'sal_activities', 'sal_visits', 'sal_inventory', 'sal_partners', 'sal_bookings', 'sal_plan_stages', 'sal_demands', 'sal_receipts', 'documents', 'audit_log',
     'pro_grn_items', 'pro_payments', 'ppl_staff', 'ppl_hiring', 'ppl_candidates', 'sal_brokerage_payments', 'sal_refunds', 'sal_interest_waivers', 'sal_hold_log', 'sal_hold_tokens', 'sal_checkins', 'sal_tds_credits', 'sal_letter_templates', 'sal_possession_funds', 'dlp_tickets', 'chs_vault_items', 'plan_library', 'sal_handover_slots', 'sal_fitout_noc', 'chs_expenses', 'chs_society', 'chs_committee', 'site_ms_signoffs', 'site_wing_progress', 'sal_price_matrix', 'sal_plc_rules', 'mkt_spend', 'brands', 'counters',
     'pro_indents', 'pro_indent_items', 'pro_rfq_items', 'pro_quote_items',
@@ -2590,7 +2600,7 @@ registerFeasibility(router, { withAuth, json, serverError, visibleProjectIds, no
 registerVisits(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, leadAccess, csvBom });
 registerProjectPlus(router, { withAuth, json, serverError, visibleProjectIds, nowStr, getSetting, userCan });
 registerProjStart(router, { withAuth, json, serverError, nowStr });
-registerBd(router, { withAuth, json, serverError, nowStr, getSetting, defaultBrandId, loadMumbaiTemplate, feasibilityFromStudy, societyForProject });
+registerBd(router, { withAuth, json, serverError, nowStr, getSetting, defaultBrandId, loadMumbaiTemplate, feasibilityFromStudy, societyForProject, limitRefusal, companyCity });
 registerQuality(router, { withAuth, json, serverError, visibleProjectIds, nowStr, getSetting, userCan });
 registerRera(router, { withAuth, json, serverError, visibleProjectIds, nowStr, getSetting, csvBom });
 registerAi(router, { withAuth, json, serverError, visibleProjectIds, nowStr, getSetting, userCan, checkRateLimit });
@@ -2625,6 +2635,7 @@ registerM2Step2(router, { withAuth, json, serverError, visibleProjectIds, getSet
 registerSales3(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, encryptSetting, decryptSetting, csvBom, printBrand, shared: salesShared });
 registerSignup(router, { withAuth, json, serverError, nowStr, getCurrentUser, authFailure, mfaRequiredRoles, sendMail, escHtml, publicBase, clientIp, checkRateLimit });
 registerDelete(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
+registerPlatform(router, { withAuth, json });
 
 // ---------- Branding routes ----------
 router.get('/api/branding', async (req, env) => {
@@ -3724,6 +3735,7 @@ async function scheduled(event, rawEnv, ctx) {
     for (const tenant of tenants) {
       let env;
       try { env = tenantEnv(rawEnv, tenant); } catch (e) { console.error('cron skipped', tenant && tenant.slug, e.message); continue; }
+      if (await isPaused(rawEnv, tenant)) continue;   // paused from the control panel: no nightly jobs, data kept
       await scheduledOne(event, Object.assign(Object.create(env), { DB: withLongInLists(env.DB) }));   // lists of more than 100 projects (core/db.js)
     }
   })());
@@ -3809,7 +3821,7 @@ export default {
       // Which company is this address? Each company has its own database (core/tenants.js).
       const t = resolveTenant(rawEnv, url.hostname);
       if (t.mode === 'redirect') return Response.redirect(`https://${t.tenant.hosts[0]}${url.pathname}${url.search}`, 308);
-      if (t.mode === 'tenant' && t.tenant.status === 'suspended' && path !== '/api/health') return suspendedResponse(t.tenant, path);
+      if (t.mode === 'tenant' && path !== '/api/health' && await isPaused(rawEnv, t.tenant)) return suspendedResponse(t.tenant, path);   // paused in TENANTS or from the control panel
       env = tenantEnv(rawEnv, t.tenant);
     } catch (err) {
       console.error('Company lookup failed:', err.message);

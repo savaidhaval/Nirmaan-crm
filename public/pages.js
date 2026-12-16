@@ -345,6 +345,8 @@ async function loadUser() {
   try {
     const data = await api('/api/auth/me');
     currentUser = data.data.user;
+    window.COMPANY = data.data.company || null;   // this company's name and home city (multi-company)
+    window.IS_OPERATOR = !!data.data.operator;     // the NirmaanCRM operator sees the Companies screen
     if (data.data.must_change_password) { renderChangePassword($('app-main'), true); return; }
     await loadBrandChrome();
     renderApp();
@@ -470,7 +472,7 @@ async function newProject() {
       { name: 'name', label: 'Project name', required: true },
       { name: 'code', label: 'Short code', required: true, placeholder: 'e.g. SHIV-A', help: 'Used in PO numbers. Letters, digits and dashes.' },
       { name: 'address', label: 'Address' }, { name: 'ward', label: 'MCGM ward' },
-      { name: 'city', label: 'City', value: 'Mumbai' },
+      { name: 'city', label: 'City', value: (window.COMPANY && window.COMPANY.city) || '' },
       { name: 'type', label: 'Type', type: 'select', options: [['new_build', 'New build'], ['redevelopment', 'Redevelopment']] },
       { name: 'rera_no', label: 'MahaRERA number' },
     ],
