@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Multi-company phase 3, the project picker as the home screen (`public/pages51.js`):
+  - Project cards on the Welcome page show a few figures: units sold out of total, overdue dues (count and amount) and the date of the last site report. Each figure only for roles that may see it (`GET /api/projects/cards`, at most 5 database statements whatever the number of projects).
+  - Last-opened projects come first, the most recent marked "Last opened". More than 6 projects: a "Find a project" search box.
+  - Someone on exactly one project (not the Owner) goes straight into it after signing in.
+  - The project chip in the top bar opens a quick switcher (recent first, search, All projects) and keeps you on the same screen in the new project when it applies there.
+  - The Welcome line shows the company's name when the CRM runs for several companies.
+  - Tests: `tests/projpicker.mjs` (8 checks), added to CI. Service-worker cache v69.
 - Multi-company phase 2 (`docs/MULTI_COMPANY.md`):
   - **Admin > Companies** screen for the main Owner: every company with users, projects, last sign-in and last backup; Pause/Resume (within a minute, data kept; the main company cannot be paused); limits on users and projects with a note; **Add first Owner** with a one-time password. New table `platform_companies` (migration 0065) in the main company's database, in backup and export. Audited.
   - Limits are enforced when adding a user, approving a signup and creating a project (also from Business Development), with a plain message. They never apply to the main company.

@@ -596,3 +596,5 @@ id TEXT PK, source TEXT, seen_at TEXT
 - TENANTS (wrangler.toml var) entries may carry `city` (text, up to 60 characters): default city for new projects, AI wording and the sign-in caption.
 - Routes: GET /api/platform/companies, POST /api/platform/companies/:slug, POST /api/platform/companies/:slug/owner (main Owner of the primary company only); GET /api/public/company (public: name when multi-company, city).
 
+## Phase 3 project picker (no migration)
+- Route GET /api/projects/cards: per visible project, units / sold (Sales view), overdue_count / overdue_paise (Sales view), last_dpr (Site view). Browser keeps the last-opened project ids in localStorage `nirmaan.recentProjects`.
