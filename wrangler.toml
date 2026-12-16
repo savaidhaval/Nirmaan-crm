@@ -4,9 +4,8 @@ compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
 
 # The CRM is served only from this custom domain. The *.workers.dev address and preview URLs are switched off.
-# crm.ssavai.com is the CRM's address. crm.mysociety.tech (the old address) stays attached only so old links and
-# installed home-screen apps are sent on to crm.ssavai.com (src/core/tenants.js redirects any address not in TENANTS).
-routes = [{ pattern = "crm.ssavai.com", custom_domain = true }, { pattern = "crm.mysociety.tech", custom_domain = true }]
+# crm.ssavai.com is the CRM's only address (crm.mysociety.tech was removed in Dec 2026).
+routes = [{ pattern = "crm.ssavai.com", custom_domain = true }]
 workers_dev = false
 preview_urls = false
 
