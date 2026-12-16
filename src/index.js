@@ -9,6 +9,7 @@ import {
 import { userCan, visibleProjectIds } from './core/permissions.js';
 import { getSetting, setSetting, appKeyBytes } from './core/settings.js';
 import { query, withLongInLists } from './core/db.js';
+import { resolveTenant, tenantEnv, cronTenants, tenantKey, suspendedResponse } from './core/tenants.js';
 import { sendMail, retryFailedEmails, sendDigest, buildDigest, notifyMissingDprs, getEmailConfig, esc as escHtml } from './core/mail.js';
 import { buildWorkQueue } from './core/workqueue.js';
 import { bookingFileChecklist, setFileChecklistItem, fileItemLabel } from './core/checklists.js';
@@ -72,11 +73,12 @@ import { gateOf, GATE_DEPS, GATE_LABEL, approvalState, saleBlock, todayIST, isDa
 
 const router = new Router();
 
-let bootstrapped = false;
+const bootstrapped = new Set();   // per company: one isolate can serve several companies
 async function ensureBootstrap(env) {
-  if (!bootstrapped) {
+  const k = tenantKey(env);
+  if (!bootstrapped.has(k)) {
     await ensureBootstrapOwner(env);
-    bootstrapped = true;
+    bootstrapped.add(k);
   }
 }
 
@@ -85,12 +87,15 @@ function json(data, status = 200) {
 }
 
 // Roles that must use two-step sign-in (Owner sets this under More → Security). Cached for a minute per isolate.
-let mfaRolesCache = { at: 0, roles: [] };
+const mfaRolesCache = new Map();   // per company
 async function mfaRequiredRoles(env) {
-  if (Date.now() - mfaRolesCache.at < 60000) return mfaRolesCache.roles;
+  const k = tenantKey(env);
+  const hit = mfaRolesCache.get(k);
+  if (hit && Date.now() - hit.at < 60000) return hit.roles;
   const v = await getSetting(env, 'security.require_mfa_roles');
-  mfaRolesCache = { at: Date.now(), roles: Array.isArray(v) ? v : [] };
-  return mfaRolesCache.roles;
+  const entry = { at: Date.now(), roles: Array.isArray(v) ? v : [] };
+  mfaRolesCache.set(k, entry);
+  return entry.roles;
 }
 
 // Returns an error Response when the user may not proceed, else null.
@@ -686,7 +691,7 @@ router.post('/api/settings/:key', async (req, env) => {
       const { value } = await req.json();
       const wrong = checkSetting(key, value); if (wrong) return json({ ok: false, error: wrong, code: 'bad_input' }, 400);
       await setSetting(env, key, value, req.user.user_id);
-      if (key === 'security.require_mfa_roles') mfaRolesCache.at = 0;
+      if (key === 'security.require_mfa_roles') mfaRolesCache.delete(tenantKey(env));
       await env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, 'update', 'settings', 0, ?, ?)`).bind(req.user.user_id, `Changed setting ${key}`, nowStr()).run();
       return json({ ok: true, data: { key, value } });
     } catch (e) {
@@ -3720,18 +3725,31 @@ async function leadSlaNudges(env) {
   }
 }
 
-async function scheduled(event, env, ctx) {
-  env = Object.assign(Object.create(env), { DB: withLongInLists(env.DB) });   // lists of more than 100 projects (core/db.js)
-  if (env.ENVIRONMENT === 'staging') return; // staging guard
+async function scheduled(event, rawEnv, ctx) {
+  if (rawEnv.ENVIRONMENT === 'staging') return; // staging guard
+  // Every active company gets its own run, one after another, each on its own database.
+  // Sequential, so one company's run never competes with another's for connections.
+  let tenants;
+  try { tenants = cronTenants(rawEnv); } catch (e) { console.error('cron skipped: company list', e.message); return; }
+  ctx.waitUntil((async () => {
+    for (const tenant of tenants) {
+      let env;
+      try { env = tenantEnv(rawEnv, tenant); } catch (e) { console.error('cron skipped', tenant && tenant.slug, e.message); continue; }
+      await scheduledOne(event, Object.assign(Object.create(env), { DB: withLongInLists(env.DB) }));   // lists of more than 100 projects (core/db.js)
+    }
+  })());
+}
+
+function scheduledOne(event, env) {
   const cron = event.cron;
+  const who = env.TENANT ? ` [${env.TENANT.slug}]` : '';
 
   if (env.QCOUNT_LOG) {   // test builds only: count the database statements one sweep run uses (the free plan allows about 50)
     let n = 0; const db = env.DB; const t0 = Date.now();
     const counted = Object.assign(Object.create(env), { DB: new Proxy(db, { get(t, k) { if (k === 'prepare') return (q) => { n++; return t.prepare(q); }; const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } }) });
-    ctx.waitUntil(runCron(cron, counted).then(() => console.log('QCRON', cron, n, Date.now() - t0)).catch((e) => console.error('cron failed', cron, e.message)));
-    return;
+    return runCron(cron, counted).then(() => console.log('QCRON', cron + who, n, Date.now() - t0)).catch((e) => console.error('cron failed', cron + who, e.message));
   }
-  ctx.waitUntil(runCron(cron, env).catch((e) => console.error('cron failed', cron, e.message)));
+  return runCron(cron, env).catch((e) => console.error('cron failed', cron + who, e.message));
 }
 
 async function runCron(cron, env) {
@@ -3794,19 +3812,30 @@ async function runCron(cron, env) {
 
 // ---------- Main fetch handler ----------
 export default {
-  async fetch(request, env, ctx) {
-    env = Object.assign(Object.create(env), { DB: withLongInLists(env.DB) });   // lists of more than 100 projects (core/db.js)
+  async fetch(request, rawEnv, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+    let env;
+    try {
+      // Which company is this address? Each company has its own database (core/tenants.js).
+      const t = resolveTenant(rawEnv, url.hostname);
+      if (t.mode === 'redirect') return Response.redirect(`https://${t.tenant.hosts[0]}${url.pathname}${url.search}`, 308);
+      if (t.mode === 'tenant' && t.tenant.status === 'suspended' && path !== '/api/health') return suspendedResponse(t.tenant, path);
+      env = tenantEnv(rawEnv, t.tenant);
+    } catch (err) {
+      console.error('Company lookup failed:', err.message);
+      return json({ ok: false, error: 'This address is not set up correctly. Please contact support.' }, 503);
+    }
+    env = Object.assign(Object.create(env), { DB: withLongInLists(env.DB) });   // lists of more than 100 projects (core/db.js)
     try {
       // Only one address serves the CRM: anything else (old workers.dev link, a bare IP, another domain) is sent to it.
-      if (env.EXTERNAL_URL) {
+      if (!env.TENANT && env.EXTERNAL_URL) {
         const want = new URL(env.EXTERNAL_URL);
         const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
         if (!local && url.hostname !== want.hostname) return Response.redirect(`${want.origin}${url.pathname}${url.search}`, 308);
       }
       if (path === '/api/health') {
-        return json({ ok: true, env: env.ENVIRONMENT || 'production' });
+        return json({ ok: true, env: env.ENVIRONMENT || 'production', ...(env.TENANT ? { company: env.TENANT.slug } : {}) });
       }
       await ensureBootstrap(env);
       if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/b/') || path.startsWith('/brand/')) {
