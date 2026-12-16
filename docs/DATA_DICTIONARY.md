@@ -2,6 +2,11 @@
 
 Source: replaying migrations/*.sql into an empty SQLite DB. Live D1 not verified (see docs/STATE.md). Money = paise INTEGER, percentages = basis points (_bp). NN = NOT NULL, PK = primary key.
 
+## Companies (multi-company phase 1, Dec 2026)
+No table: each company is a separate D1 database with the full schema below. The company directory is the `TENANTS`
+variable in `wrangler.toml` (slug, name, hosts, db binding, status, primary, owner_email); see `docs/MULTI_COMPANY.md`.
+Uniques such as `users.email` and `projects.code` are therefore unique per company, not across companies.
+
 ## Drift from guide v1.3
 - projects.brand_id, projects.percent_complete
 - tables not in guide: brands, mfa_challenges, user_totp, user_recovery_codes, sal_interest_waivers, sal_refunds, mkt_spend, webhook_seen

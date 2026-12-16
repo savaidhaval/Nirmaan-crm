@@ -25,6 +25,11 @@ crons = ["30 2 * * *", "30 13 * * *", "30 * * * *", "30 20 * * *", "*/15 * * * *
 [vars]
 ENVIRONMENT = "production"
 EXTERNAL_URL = "https://crm.mysociety.tech"
+# Company directory (src/core/tenants.js). Each company: its own web address(es) and its own D1 database binding.
+# To add a company: create its database (npx wrangler d1 create nirmaan-db-<slug>), add a [[d1_databases]] block with
+# binding DB_<SLUG>, add an entry here, set its secrets (OWNER_PASSWORD_<SLUG>), then deploy. Deploy applies the
+# migrations to every database listed above. See docs/MULTI_COMPANY.md.
+TENANTS = '[{"slug":"st","name":"S&T Corporation","hosts":["crm.mysociety.tech"],"db":"DB","status":"active","primary":true}]'
 
 [env.staging]
 name = "nirmaan-crm-staging"

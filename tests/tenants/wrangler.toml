@@ -1,0 +1,35 @@
+# Test-only config for tests/tenants.mjs: the same Worker with three companies, each on its own local database.
+# Never deployed. Run from the repo root:
+#   npx wrangler d1 migrations apply tenant-a --local -c tests/tenants/wrangler.toml   (and tenant-b, tenant-c)
+#   npx wrangler dev -c tests/tenants/wrangler.toml --port 8788 --persist-to .wrangler/tenants-state
+name = "nirmaan-crm-tenants-test"
+main = "../../src/index.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tenant-a"
+database_id = "00000000-0000-0000-0000-00000000000a"
+migrations_dir = "../../migrations"
+
+[[d1_databases]]
+binding = "DB_BETA"
+database_name = "tenant-b"
+database_id = "00000000-0000-0000-0000-00000000000b"
+migrations_dir = "../../migrations"
+
+[[d1_databases]]
+binding = "DB_GAMMA"
+database_name = "tenant-c"
+database_id = "00000000-0000-0000-0000-00000000000c"
+migrations_dir = "../../migrations"
+
+[assets]
+binding = "ASSETS"
+directory = "../../public"
+run_worker_first = ["/api/*", "/s/*", "/c/*", "/h/*", "/brand/*"]
+
+[vars]
+ENVIRONMENT = "test"
+TENANTS = '[{"slug":"alpha","name":"Alpha Builders","hosts":["alpha.test"],"db":"DB","status":"active","primary":true},{"slug":"beta","name":"Beta Homes","hosts":["beta.test","www.beta.test"],"db":"DB_BETA","status":"active","owner_email":"owner@beta.test"},{"slug":"gamma","name":"Gamma Realty","hosts":["gamma.test"],"db":"DB_GAMMA","status":"suspended","owner_email":"owner@gamma.test"}]'

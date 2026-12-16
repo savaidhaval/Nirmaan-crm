@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Multi-company phase 1: one CRM, many companies, one database each (`docs/MULTI_COMPANY.md`).
+  - New `src/core/tenants.js`: the company directory (`TENANTS` in `wrangler.toml`) maps each web address to that company's own D1 database. Every request and every nightly/hourly job runs with that company's database, public address and keys; routes are unchanged and still use `env.DB`.
+  - The current data is company #1 (`st`, primary) on `crm.mysociety.tech`. It keeps every existing secret and key, so nothing already stored changes; behaviour for the team is the same as before.
+  - Other companies get their own encryption and signing keys, their own first Owner (`owner_email` + secret `OWNER_PASSWORD_<SLUG>`) and never inherit the original Owner login or webhook secret. Sessions from one company are refused by every other.
+  - A suspended company cannot sign in or call the API (plain "account paused" message) and its scheduled jobs stop; its data is kept.
+  - Cron runs loop over active companies one after another (still 5 cron triggers). Per-company caches (first-Owner setup, two-step sign-in roles) are now keyed by company.
+  - Deploy applies migrations to every production database in `wrangler.toml` (`scripts/tenant-dbs.mjs`).
+  - No migration, no new table, no change to money calculations or permissions. Unknown addresses still redirect to the main address.
+  - Tests: `tests/tenants_unit.mjs` (26 checks) and `tests/tenants.mjs` (26 checks: three companies on three local databases; addresses, suspension, logins, sessions, same project code in two companies, lists, nightly jobs per company), new CI job `tenants`.
 - The party check (`POST /api/parties/sync`) now reads the party list once, matches in memory and caps its writes so one request stays under the free-plan statement budget (measured 41, cap 50). It works newest records first and the Parties screen repeats the call until the register is done, so a large vendor list can no longer push a request over the limit.
 - `parties` and `approval_delegates` are now part of the nightly backup export and the restore order, so a restore brings them back. Buyer file links (`sal_buyer_links`) are deliberately left out, like the other expiring-link tables: only token hashes live there and a restored link should not work.
 - Phase 3L of the workflow review: approvals on a phone.
