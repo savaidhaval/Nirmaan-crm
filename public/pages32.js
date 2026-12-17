@@ -1,4 +1,4 @@
-// pages32.js — Module 5 screens: Possession & handover (every booked flat and where its handover stands) and Snags (all snags in one place).
+// pages32.js — Module 5 screens: Flat handover (every booked flat and where its handover stands) and Snags (all snags in one place).
 // The flat's own handover checklist, dues and possession letter stay in the booking; this list opens it.
 const PS = { stage: 'all', snag: 'open' };
 const _sidebarItems32 = sidebarItems;
@@ -6,25 +6,25 @@ sidebarItems = function (role) {
   const groups = _sidebarItems32(role).map((g) => [g[0], g[1].slice()]);
   const has = (r) => groups.some((g) => g[1].some((i) => i.route === r));
   const add = [];
-  if (['owner', 'pm', 'sales', 'accounts', 'viewer'].includes(role) && !has('possession')) add.push({ label: 'Possession & handover', route: 'possession', icon: 'possession' });
+  if (['owner', 'pm', 'sales', 'accounts', 'viewer'].includes(role) && !has('possession')) add.push({ label: 'Flat handover', route: 'possession', icon: 'possession' });
   if (['owner', 'pm', 'site', 'viewer'].includes(role) && !has('snags')) add.push({ label: 'Snags', route: 'snags', icon: 'snags' });
-  if (add.length) groups.push(['Module 5', add]);   // pages31.js moves them under "5. Possession & Society"
+  if (add.length) groups.push(['Module 5', add]);   // pages31.js moves them under "5. Handover & Society"
   return groups;
 };
 PAGES.possession = (m) => renderPossession(m);
 PAGES.snags = (m) => renderSnags(m);
-Object.assign(ROUTE_TITLES, { possession: 'Possession & handover', snags: 'Snags' });
+Object.assign(ROUTE_TITLES, { possession: 'Flat handover', snags: 'Snags' });
 Object.assign(ICONS, { possession: 'M8 15a4 4 0 110-8 4 4 0 010 8zM11 11h10M18 11v3M21 11v3M4 21h16', snags: 'M12 3l10 18H2zM12 10v5M12 18h.01' });
 
 async function renderPossession(main) {
-  main.innerHTML = '<h1>Possession &amp; handover</h1><p class="muted">Loading…</p>';
-  let d; try { d = (await api('/api/possession')).data; } catch (e) { main.innerHTML = `<h1>Possession &amp; handover</h1><div class="error">${esc(e.message)}</div>`; return; }
+  main.innerHTML = '<h1>Flat handover</h1><p class="muted">Loading…</p>';
+  let d; try { d = (await api('/api/possession')).data; } catch (e) { main.innerHTML = `<h1>Flat handover</h1><div class="error">${esc(e.message)}</div>`; return; }
   const scoped = (typeof scopeProject !== 'undefined' && scopeProject) ? d.flats.filter((f) => f.project_id === scopeProject) : d.flats;
   const cnt = { not_started: 0, in_progress: 0, handed_over: 0 }; scoped.forEach((f) => { cnt[f.stage]++; });
   const tabs = [['all', 'All', scoped.length], ['in_progress', 'In progress', cnt.in_progress], ['not_started', 'Not started', cnt.not_started], ['handed_over', 'Handed over', cnt.handed_over]];
   const list = scoped.filter((f) => PS.stage === 'all' || f.stage === PS.stage);
   const chipFor = { not_started: chip('Not started', ''), in_progress: chip('In progress', 'warn'), handed_over: chip('Handed over', 'good') };
-  main.innerHTML = `<h1>Possession &amp; handover</h1><p class="help">Every booked flat and where its handover stands. Tap a flat to open its checklist, dues and possession letter.</p>
+  main.innerHTML = `<h1>Flat handover</h1><p class="help">Every booked flat and where its handover stands. Tap a flat to open its checklist, dues and possession letter.</p>
     <div class="row-btns">${tabs.map(([k, l, n]) => `<button class="btn small${PS.stage === k ? ' btn-primary' : ''}" data-ps="${k}">${l} (${n})</button>`).join('')}</div>
     ${list.length ? list.map((f) => `<div class="card"><div class="row"><div><b>${esc((f.wing ? f.wing + '-' : '') + f.unit_no)}</b>${f.customer_name ? ' · ' + esc(f.customer_name) : ''}<p class="muted">${esc(f.project)}${f.possession_given_on ? ' · handed over ' + esc(f.possession_given_on) : f.possession_offered_on ? ' · offered ' + esc(f.possession_offered_on) : ''}</p>
       <p class="muted">${f.stage === 'not_started' ? (f.agreement_date ? 'Ready to open the handover' : 'Agreement not registered yet') : `${f.open_items} checklist item(s) open`} · ${f.open_snags} snag(s) open</p></div><div>${chipFor[f.stage]}</div></div>

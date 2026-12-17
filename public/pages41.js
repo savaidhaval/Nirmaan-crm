@@ -1,7 +1,7 @@
 // pages41.js — Module 5, step 1: snag pins and work orders, the six-point no-dues panel and possession funds on a booking,
 // the defect-liability helpdesk, and the society (CHS) handover vault. Loaded after pages40.js.
 Object.assign(ICONS, { dlp: 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4', vault: 'M4 5h16v14H4zM8 9h8M8 13h5' });
-Object.assign(ROUTE_TITLES, { dlp: 'Defect helpdesk', chsvault: 'Society handover vault' });
+Object.assign(ROUTE_TITLES, { dlp: 'Defect helpdesk', chsvault: 'Society papers' });
 Object.assign(PAGES, { dlp: (m) => renderDlp(m), chsvault: (m) => renderChsVault(m) });
 
 const _sidebarItems41 = sidebarItems;
@@ -10,8 +10,8 @@ sidebarItems = function (role) {
   const has = (r) => groups.some((g) => g[1].some((i) => i.route === r));
   const add = [];
   if (['owner', 'pm', 'site', 'accounts', 'viewer'].includes(role) && !has('dlp')) add.push({ label: 'Defect helpdesk', route: 'dlp', icon: 'dlp' });
-  if (['owner', 'pm', 'accounts', 'viewer'].includes(role) && !has('chsvault')) add.push({ label: 'Society handover vault', route: 'chsvault', icon: 'vault' });
-  if (add.length) { const g = groups.find((x) => x[0] === '5. Possession & Society'); if (g) g[1].push(...add); else groups.push(['5. Possession & Society', add]); }
+  if (['owner', 'pm', 'accounts', 'viewer'].includes(role) && !has('chsvault')) add.push({ label: 'Society papers', route: 'chsvault', icon: 'vault' });
+  if (add.length) { const g = groups.find((x) => x[0] === '5. Handover & Society'); if (g) g[1].push(...add); else groups.push(['5. Handover & Society', add]); }
   return groups;
 };
 
@@ -150,13 +150,13 @@ async function renderDlp(main) {
   main.querySelectorAll('[data-bcc]').forEach((b) => { b.onclick = async () => { if (confirm('The repair bill is in. Deduct this amount from the contractor\'s retention?') && await act(api(`/api/dlp/tickets/${b.dataset.bcc}/backcharge/clear`, { method: 'POST', body: {} }), 'Deducted')) again(); }; });
 }
 
-// ---------- society handover vault ----------
+// ---------- Society papers screen ----------
 async function renderChsVault(main) {
-  main.innerHTML = '<h1>Society handover vault</h1><p class="muted">Loading…</p>';
-  const pid = await proj41(); if (!pid) { main.innerHTML = '<h1>Society handover vault</h1><div class="card"><p>Create a project first.</p></div>'; return; }
-  let d; try { d = (await api('/api/chs/vault?project_id=' + pid)).data; } catch (e) { main.innerHTML = `<h1>Society handover vault</h1><div class="error">${esc(e.message)}</div>`; return; }
+  main.innerHTML = '<h1>Society papers</h1><p class="muted">Loading…</p>';
+  const pid = await proj41(); if (!pid) { main.innerHTML = '<h1>Society papers</h1><div class="card"><p>Create a project first.</p></div>'; return; }
+  let d; try { d = (await api('/api/chs/vault?project_id=' + pid)).data; } catch (e) { main.innerHTML = `<h1>Society papers</h1><div class="error">${esc(e.message)}</div>`; return; }
   const edit = ['owner', 'pm'].includes(currentUser.role);
-  main.innerHTML = `<h1>Society handover vault</h1><p class="help">Every statutory paper and equipment warranty the society needs. The project cannot be marked completed until each one is uploaded and the society secretary has acknowledged it.</p>
+  main.innerHTML = `<h1>Society papers</h1><p class="help">Every statutory paper and equipment warranty the society needs. The project cannot be marked completed until each one is uploaded and the society secretary has acknowledged it.</p>
     <p>${d.complete ? chip('Complete', 'good') : chip(`${d.progress.uploaded} of ${d.progress.required} uploaded · ${d.progress.acknowledged} acknowledged`, 'warn')}</p>
     ${d.empty ? (edit ? '<button class="btn btn-primary btn-full" id="cv-load">Load the standard checklist</button>' : '<div class="card"><p class="muted">The checklist has not been set up yet.</p></div>') : ''}
     ${d.items.map((it) => `<div class="card"><div class="row"><div><b>${esc(it.label)}</b>${it.required ? '' : ' <span class="muted">(optional)</span>'}<p class="muted">${it.document_id ? 'File: ' + esc(it.doc_title || 'attached') + ' · ' + esc(it.uploaded_on || '') : 'Not uploaded'}${it.valid_till ? ' · valid till ' + esc(it.valid_till) : ''}${it.ack_on ? ' · acknowledged by ' + esc(it.ack_by_name) + ' on ' + esc(it.ack_on) : ''}</p></div><div>${it.ack_on ? chip('Acknowledged', 'good') : it.document_id ? chip('Uploaded', 'info') : chip('Missing', 'bad')}</div></div>
