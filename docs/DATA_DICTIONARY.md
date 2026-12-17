@@ -601,3 +601,9 @@ id TEXT PK, source TEXT, seen_at TEXT
 
 ## 0066 shared email sender
 - platform_companies.shared_mail (INTEGER NULL): NULL or 1 = a company without its own email settings sends through the primary company's sender under its own name; 0 = off. GET /api/email/settings adds `shared_sender` (true when that is in use) and shows only the company's own settings.
+
+## 0067 plans, trial dates and trial requests (phase 5, no billing)
+- platform_companies.plan (TEXT NULL, up to 40 characters): plan name the operator writes for the company (for example "Trial" or "Standard"). Label only; nothing is charged.
+- platform_companies.trial_ends_on (TEXT NULL, YYYY-MM-DD, IST): last day of the company's trial. Shown on Admin > Companies with days left; nothing is blocked automatically when it passes.
+- platform_trial_requests (id INTEGER PK, company_name, contact_name, phone (+91), email, city, project_count INTEGER, message, consent_at, status 'new' | 'contacted' | 'added' | 'declined', handled_by, handled_at, created_at). Index (status, created_at). Written by the public "Try NirmaanCRM" form (/trial.html) into the primary company's database. In nightly backup and Export everything.
+- Routes: GET /api/public/trial-config, POST /api/public/trial-request (public, Turnstile, 3 per IP per hour, 50 per day, hidden trap field); GET /api/platform/trials, POST /api/platform/trials/:id {status} (main Owner of the primary company only, audited `platform_trial`). POST /api/platform/companies/:slug also takes `plan` and `trial_ends_on`.
