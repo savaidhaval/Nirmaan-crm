@@ -244,6 +244,18 @@ body .ai-fab:active { transform: scale(.96); box-shadow: 0 8px 28px rgba(0, 0, 0
 .ls-login-banner { border-radius: 16px; border: 0; }
 .ls-login-cap { background: linear-gradient(transparent, rgba(0, 0, 0, .7)); }
 #toggle-password { color: var(--ap-accent); }
+/* "Forgot password?" link and the reset screens (public/pwreset.js) */
+.ap-forgot-row { display: flex; justify-content: flex-end; margin: -6px 0 14px; }
+.ap-linkbtn { background: none; border: 0; padding: 12px 4px; min-height: 48px; font: inherit; font-size: 17px; font-weight: 500; color: var(--ap-accent); cursor: pointer; border-radius: 10px; }
+.ap-linkbtn:hover { text-decoration: underline; }
+.ap-linkbtn:focus-visible { outline: 3px solid var(--ap-accent-soft); outline-offset: 2px; }
+.ap-reset-icon { width: 64px; height: 64px; margin: 4px auto 12px; border-radius: 50%; display: grid; place-items: center; background: var(--ap-accent-soft); color: var(--ap-accent); }
+.ap-reset-icon svg { width: 30px; height: 30px; }
+.ap-reset-done { text-align: center; }
+.ap-reset-done p { color: var(--ap-ink-2); font-size: 18px; line-height: 1.5; }
+.ap-pw-meter { height: 6px; border-radius: 3px; background: var(--ap-fill); margin-top: 8px; overflow: hidden; }
+.ap-pw-meter > i { display: block; height: 100%; width: 0; background: var(--ap-orange); transition: width .25s var(--ap-ease), background .25s var(--ap-ease); }
+.ap-pw-meter.ok > i { background: #248A3D; }
 
 /* ---------- 14. Comfort settings ---------- */
 @media (prefers-reduced-motion: reduce) {

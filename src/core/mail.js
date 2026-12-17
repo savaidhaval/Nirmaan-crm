@@ -7,6 +7,9 @@ import { companyControls } from './platform.js';
 import { buildWorkQueue, escalationMap } from './workqueue.js';
 import { collectExpiry } from '../routes/expiry.js';
 
+// Emails that carry a secret (login code, reset link): the log keeps this note instead of the body, and a failed one is never retried (its body is gone).
+const SECRET_TEMPLATES = { otp: '(login code not stored)', pwreset: '(password reset link not stored)' };
+
 const nowStr = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
 export const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -53,7 +56,7 @@ export async function sendMail(env, to, subject, html, opts = {}) {
   let logId = opts.logId;
   if (!logId) {
     const r = await env.DB.prepare(`INSERT INTO email_log (to_email, subject, body_html, status, provider, template, created_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)`)
-      .bind(toEmail, subject, opts.template === 'otp' ? '(login code not stored)' : html, cfg.provider, opts.template || null, nowStr()).run();
+      .bind(toEmail, subject, SECRET_TEMPLATES[opts.template] || html, cfg.provider, opts.template || null, nowStr()).run();
     logId = r.meta.last_row_id;
   }
   try {
@@ -65,7 +68,7 @@ export async function sendMail(env, to, subject, html, opts = {}) {
     return { sent: true, error: null, logId };
   } catch (e) {
     const msg = String(e.message || e).slice(0, 400);
-    await env.DB.prepare(`UPDATE email_log SET status = 'failed', error = ?, attempts = attempts + ? WHERE id = ?`).bind(msg, opts.template === 'otp' ? 3 : 1, logId).run();
+    await env.DB.prepare(`UPDATE email_log SET status = 'failed', error = ?, attempts = attempts + ? WHERE id = ?`).bind(msg, SECRET_TEMPLATES[opts.template] ? 3 : 1, logId).run();
     return { sent: false, error: msg, logId };
   }
 }

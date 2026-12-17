@@ -252,3 +252,34 @@ export async function verifyOtpCode(env, email, code) {
   if (!user) return { ok: false, error: 'This account is not active.' };
   return { ok: true, user };
 }
+
+// ---------- "Forgot password?" links ----------
+// The link carries 32 random bytes; only their SHA-256 is stored (like sessions). 30 minutes, one use, newest link only.
+export const RESET_MINUTES = 30;
+
+export async function createPasswordReset(env, userId) {
+  const bytes = makeSessionToken();
+  const now = new Date();
+  const fmt = (d) => d.toISOString().replace('T', ' ').substring(0, 19);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM password_resets WHERE user_id = ?').bind(userId),   // asking again cancels the older link
+    env.DB.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)')
+      .bind(userId, await hashToken(bytes), fmt(new Date(now.getTime() + RESET_MINUTES * 60 * 1000)), fmt(now)),
+  ]);
+  return toUrlSafe(bytes);
+}
+
+// Returns the active user the link belongs to and marks the link used, or null when it is wrong, expired, used or the person was removed.
+export async function consumePasswordReset(env, token) {
+  const t = String(token || '');
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(t)) return null;
+  let tokenHash;
+  try { tokenHash = await hashToken(fromUrlSafe(t)); } catch (e) { return null; }
+  const row = await env.DB.prepare(`SELECT r.id AS reset_id, u.id, u.email, u.name FROM password_resets r JOIN users u ON u.id = r.user_id
+    WHERE r.token_hash = ? AND r.used_at IS NULL AND r.expires_at > datetime('now') AND u.active = 1 AND u.deleted_at IS NULL AND u.deactivated_at IS NULL`).bind(tokenHash).first();
+  if (!row) return null;
+  const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
+  const upd = await env.DB.prepare('UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL').bind(now, row.reset_id).run();
+  if (!upd.meta || upd.meta.changes !== 1) return null;   // two clicks at once: only one wins
+  return row;
+}
