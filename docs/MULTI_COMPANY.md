@@ -1,4 +1,4 @@
-# One CRM, many companies (multi-company phases 1-4)
+# One CRM, many companies (multi-company phases 1-4 and 6)
 
 NirmaanCRM can serve many real estate companies from one Worker and one copy of the code. **Every company has its own
 D1 database**, chosen from the web address the person opens. One company's people, projects, buyers and money records
@@ -82,8 +82,7 @@ Someone on a single project goes straight into it. Inside a project, the chip at
   Drive it fails and tells that company's Owner; the Companies screen shows each company's last backup.
 
 ## Not yet (later phases)
-Plans and billing (phase 5);
-isolation tests and restore drill per company (phase 6).
+Plans and billing (phase 5).
 
 ## Tests
 - `tests/tenants_unit.mjs`: directory checks, address lookup, keys and Owner login per company (no Worker needed).
@@ -93,3 +92,9 @@ isolation tests and restore drill per company (phase 6).
 - `tests/new_company_unit.mjs`: the add-a-company script edits `wrangler.toml` correctly and refuses bad input.
 - `tests/platform.mjs` (run once on fresh test databases, after `tests/tenants.mjs`): Companies screen access, pause and
   resume, limits on users and projects, first Owner, company name and city.
+- `tests/isolation.mjs` (phase 6, after `tests/platform.mjs`): data made in one company never shows in another's lists,
+  search, record addresses, changes or export; sign-ins never cross.
+- Restore drill per company: `HOST=beta.test OWNER_EMAIL=... OWNER_PASSWORD=... FORBID="text of another company"
+  node scripts/restore-drill.mjs http://localhost:8788` restores that company's backup into an empty database, compares
+  every table and fails if another company's text is inside. On production, run the drill for a company before trusting
+  its backups (docs/RESTORE.md).

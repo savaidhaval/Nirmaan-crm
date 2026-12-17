@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Multi-company phase 6, proof that companies stay apart:
+  - `tests/isolation.mjs` (20 checks, CI): records made in one company never show in the other's 25 main lists, search, direct record addresses, changes or full export; sign-ins never cross.
+  - `scripts/restore-drill.mjs` takes `HOST` (which company) and `FORBID` (texts that must not be in that company's backup); CI now restores each test company's backup into an empty database and compares every table.
 - Multi-company phase 4, each company's own Google Drive and email:
   - Google Drive: every company's Owner connects their own Drive from Storage as before, but Google now returns every company's sign-in to the main address (`crm.ssavai.com/api/storage/google/callback`) with the company named in the sign-in's state; the Worker answers it from that company's database and sends the Owner back to their own address. The Google OAuth client needs only that one redirect address, however many companies there are. The main company's sign-in is unchanged.
   - Email: a company that has not set up its own email (Email settings) sends its login codes, demands and reminders through the main company's sender, under its own company name, so it works from day one. Its Email settings screen says so and never shows the main sender's details. The operator can switch this off per company (Admin > Companies > Limits and email). Migration 0066 adds `platform_companies.shared_mail`.
