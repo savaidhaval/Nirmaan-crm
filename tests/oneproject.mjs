@@ -54,6 +54,8 @@ const p33 = await t('/pages33.js');
 ok('the project list page has no mixed "My work" list', !p33.includes('<h2>My work') && p33.includes('Choose your project'));
 const op = await t('/oneproject.js');
 ok('inside a project, drop-downs list only that project', op.includes('getAllProjects') && op.includes('all.filter((p) => p.id === scopeProject)'));
+const ap = await t('/apple.js');
+ok('tapping a project card opens it (the same-tab scroll does not swallow it)', ap.includes('navScope'));
 const sw = await t('/sw.js');
 ok('service worker caches oneproject.js', sw.includes("'/oneproject.js'"));
 
