@@ -45,11 +45,11 @@ export async function noDuesPoints(env, getSetting, booking) {
   return { points, all_green: points.every((p) => p.ok), handover_status: ho ? ho.status : null, funds: f };
 }
 
-// The society handover vault: every required item uploaded and acknowledged. Returns a plain message, or null.
+// The Society papers screen: every required item uploaded and acknowledged. Returns a plain message, or null.
 export async function vaultBlock(env, projectId) {
   const r = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN document_id IS NULL THEN 1 ELSE 0 END), 0) AS nodoc, COALESCE(SUM(CASE WHEN document_id IS NOT NULL AND ack_on IS NULL THEN 1 ELSE 0 END), 0) AS noack FROM chs_vault_items WHERE project_id = ? AND required = 1 AND deleted_at IS NULL").bind(projectId).first();
-  if (!r.n) return 'The society handover vault has no items yet. Open the project\'s Society handover vault and load the checklist.';
-  if (r.nodoc || r.noack) return `The society handover vault is not complete: ${r.nodoc} item${r.nodoc === 1 ? '' : 's'} not uploaded, ${r.noack} not yet acknowledged by the society secretary.`;
+  if (!r.n) return 'Society papers has no items yet. Open Society papers for this project and load the checklist.';
+  if (r.nodoc || r.noack) return `Society papers is not complete: ${r.nodoc} item${r.nodoc === 1 ? '' : 's'} not uploaded, ${r.noack} not yet acknowledged by the society secretary.`;
   return null;
 }
 
