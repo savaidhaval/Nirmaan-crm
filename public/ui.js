@@ -10,11 +10,21 @@ function setScopeProject(id) {
   scopeProject = Number(id) || 0;
   try { scopeProject ? localStorage.setItem('nirmaan.project', String(scopeProject)) : localStorage.removeItem('nirmaan.project'); } catch (e) { /* ignore */ }
 }
-const SCOPED_PATHS = /^\/api\/(approvals|drawings|site\/|procurement\/(pos|pos-to-receive|rfqs|bills|grns|indents|scorecard|vendors\/\d+\/ledger)|contractors\/work-orders|sales\/(leads|bookings)|documents|brochures|dashboard)/;
+// Inside a project, every read is narrowed to that project, so two projects' details never mix on one screen
+// (Dhaval, Dec 2026). Only company-wide reads are left alone: the project list itself, sign-in, settings, people
+// and access, email, the person's own notifications, and the company control panel.
+const UNSCOPED_PATHS = /^\/api\/(projects(\/cards)?(\?|$)|me(\?|$|\/)|auth\/|public\/|platform\/|settings|users|access\/|email\/|notifications|storage\/|audit|health)/;
+// Company screens (people, library, admin, you): they read company-wide even while a project is open.
+const COMPANY_SCREENS = new Set(['parties', 'delegation', 'platform', 'bd', 'projects', 'team', 'people', 'professionals', 'branding', 'sharelinks',
+  'users', 'audit', 'datatools', 'storage', 'email', 'settings', 'profile', 'workreport', 'security', 'notifications', 'password', 'help']);
+const onCompanyScreen = () => typeof currentPage !== 'undefined' && COMPANY_SCREENS.has(currentPage);
 
 async function api(path, options = {}) {
-  if (scopeProject && (options.method || 'GET') === 'GET' && SCOPED_PATHS.test(path) && !/[?&]project_id=/.test(path)) {
+  const isGet = (options.method || 'GET') === 'GET';
+  if (scopeProject && isGet && /^\/api\//.test(path) && !UNSCOPED_PATHS.test(path) && !onCompanyScreen() && !/[?&]project_id=/.test(path)) {
     path += (path.includes('?') ? '&' : '?') + 'project_id=' + scopeProject;
+  } else if (!scopeProject && isGet && /^\/api\/documents(\?|$)/.test(path) && !/[?&](project_id|company)=/.test(path)) {
+    path += (path.includes('?') ? '&' : '?') + 'company=1';   // the company library outside a project: company files only
   }
   const headers = {
     'Content-Type': 'application/json',

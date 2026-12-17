@@ -58,7 +58,7 @@
       fab.onclick = open; document.body.appendChild(fab);
     }
     const ownerCanSwitchOn = st && !st.enabled && currentUser.role === 'owner';
-    fab.hidden = !st || (!st.enabled && !ownerCanSwitchOn) || currentPage === 'ai';
+    fab.hidden = !st || (!st.enabled && !ownerCanSwitchOn) || currentPage === 'ai' || !scopeProject;   // answers are for one project: open a project first
     document.body.classList.toggle('has-ai-fab', !fab.hidden);
   };
 

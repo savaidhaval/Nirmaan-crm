@@ -167,7 +167,7 @@ Object.assign(ROUTE_TITLES, { approve: 'Approvals' });
 Object.assign(ICONS, { approve: 'M9 12l2 2 4-4M7 4h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6a2 2 0 012-2z' });
 
 // A company-wide screen: without this, opening it with no project chosen bounces to Welcome.
-ORG_ROUTES.add('approve');
+// approvals are read one project at a time (Dhaval, Dec 2026), so this screen needs a project like the others
 
 // Sidebar: one entry for the people who can actually decide (Owner, PM, and anyone who may be covering them).
 const _sidebarItemsApprovals = sidebarItems;

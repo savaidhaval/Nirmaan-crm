@@ -7,10 +7,11 @@ async function renderPlatform(main) {
   if (!window.IS_OPERATOR) { main.innerHTML = '<div class="error">Only the NirmaanCRM operator can open this screen.</div>'; return; }
   main.innerHTML = `<h1>Companies</h1>
     <p class="help">Every company using NirmaanCRM. Each has its own database and address. Pause a company that has not paid (its team cannot sign in, nothing is deleted), set how many users and projects it may have, or add a new company's first Owner.</p>
-    <p class="help">To add a new company, ask for its database and address first (GitHub → Actions → "Add a company"). It then appears here.</p>
+    <div id="pf-add"></div>
     <div id="pf-trials"></div>
     <div id="pf-body">Loading…</div>`;
   platformTrials50();
+  platformAdd50();
   const load = async () => {
     const box = $('pf-body'); if (!box) return;
     try {
@@ -123,9 +124,53 @@ async function platformTrials50() {
       <p>${esc(r.contact_name)} · <a href="tel:${esc(r.phone)}">${esc(r.phone)}</a> · <a href="mailto:${esc(r.email)}">${esc(r.email)}</a></p>
       <p class="help">${r.city ? esc(r.city) + ' · ' : ''}${r.project_count != null ? esc(String(r.project_count)) + ' projects · ' : ''}asked ${platformDate50(r.created_at)}</p>
       ${r.message ? `<p>${esc(r.message)}</p>` : ''}
-      ${r.status === 'new' || r.status === 'contacted' ? `<div class="row-btns">${r.status === 'new' ? `<button class="btn" data-tr="${r.id}" data-to="contacted">Contacted</button>` : ''}<button class="btn btn-primary" data-tr="${r.id}" data-to="added">Added as a company</button><button class="btn" data-tr="${r.id}" data-to="declined">Declined</button></div>` : ''}</div>`).join('')
+      ${r.status === 'new' || r.status === 'contacted' ? `<div class="row-btns">${r.status === 'new' ? `<button class="btn" data-tr="${r.id}" data-to="contacted">Contacted</button>` : ''}<button class="btn btn-primary" data-tr-add="${r.id}">Add this company</button><button class="btn" data-tr="${r.id}" data-to="added">Added as a company</button><button class="btn" data-tr="${r.id}" data-to="declined">Declined</button></div>` : ''}</div>`).join('')
       : '<div class="empty-state"><p>No requests yet.</p></div>'}`;
+  box.querySelectorAll('[data-tr-add]').forEach((b) => { b.onclick = () => {
+    const r = reqs.find((x) => String(x.id) === b.dataset.trAdd); if (!r || !window.platformOpenAdd50) return;
+    window.platformOpenAdd50({ name: r.company_name, city: r.city || '', owner_email: r.email || '' });
+  }; });
   box.querySelectorAll('[data-tr]').forEach((b) => { b.onclick = async () => {
     try { await api('/api/platform/trials/' + b.dataset.tr, { method: 'POST', body: { status: b.dataset.to } }); toast('Saved.'); platformTrials50(); } catch (e) { toast(e.message, 6000); }
   }; });
+}
+
+// Add a company from here (Dec 2026): the CRM asks GitHub to make the company's database and address, check, merge and
+// deploy. About 15 minutes; the company then appears in the list below with an "Add first Owner" button.
+async function platformAdd50(prefill) {
+  const box = $('pf-add'); if (!box) return;
+  let d = null;
+  try { d = (await api('/api/platform/company-requests')).data; } catch (e) { box.innerHTML = ''; return; }
+  if (!d.can_add) { box.innerHTML = ''; return; }
+  const label = { sent: 'Being added (about 15 minutes)', live: 'Live', failed: 'Could not finish' };
+  const tone = { sent: 'warn', live: 'good', failed: 'bad' };
+  box.innerHTML = `<div class="row-btns" style="margin:8px 0 4px"><button class="btn btn-primary" id="pf-add-btn">+ Add a company</button></div>
+    ${d.key_set ? '' : '<p class="help">Before the first company: put the GitHub key in Cloudflare (GITHUB_DISPATCH_TOKEN). Steps: docs/MULTI_COMPANY.md, "Adding a company from the CRM".</p>'}
+    ${d.requests.length ? d.requests.map((r) => `<div class="card" style="margin:10px 0"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(r.name)}</b>${chip(label[r.status] || r.status, tone[r.status] || 'info')}</div>
+      <p class="help">${esc(r.host)}${r.city ? ' · ' + esc(r.city) : ''} · asked ${platformDate50(r.created_at)}</p>
+      ${r.status === 'failed' ? `<p class="error">${esc(r.error || 'GitHub could not finish.')} <a href="${esc(d.progress_url)}" target="_blank" rel="noopener">See why</a></p>` : ''}
+      ${r.status === 'sent' ? `<p class="help">GitHub is making its database and address, checking and publishing. <a href="${esc(d.progress_url)}" target="_blank" rel="noopener">Watch progress</a></p>` : ''}</div>`).join('') : ''}`;
+  if (window.__pfPoll50) clearTimeout(window.__pfPoll50);
+  if (d.requests.some((r) => r.status === 'sent')) window.__pfPoll50 = setTimeout(() => { if ($('pf-add')) platformAdd50(); }, 60000);
+  const open = async (pre = {}) => {
+    const slugOf = (n) => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+    const v = await openForm({ title: 'Add a company', submit: 'Add company',
+      intro: 'The CRM makes the company its own database and web address, checks everything and publishes it. It takes about 15 minutes. Nothing changes for your own company.',
+      fields: [
+        { name: 'name', label: 'Company name', required: true, value: pre.name || '' },
+        { name: 'slug', label: 'Short name (letters, digits, dashes; leave empty to make one from the name)', value: pre.slug || '' },
+        { name: 'address', label: 'Web address (leave empty for shortname.ssavai.com)', value: pre.address || '' },
+        { name: 'city', label: 'Home city', value: pre.city || '' },
+        { name: 'owner_email', label: "Owner's email (optional)", type: 'email', value: pre.owner_email || '' },
+        { name: 'paid_plan', type: 'checkbox', label: 'Cloudflare plan', checkLabel: 'Cloudflare is on Workers Paid ($5 a month): needed for a second company' },
+      ] });
+    if (!v) return;
+    const slug = String(v.slug || '').trim() || slugOf(v.name);
+    const main = (location.host.split('.').slice(-2).join('.')) || 'ssavai.com';
+    const body = { name: v.name, slug, address: String(v.address || '').trim() || `${slug}.${main}`, city: v.city, owner_email: v.owner_email, paid_plan: !!v.paid_plan };
+    try { await api('/api/platform/companies', { method: 'POST', body }); toast(`${body.name} is being added at ${body.address}. About 15 minutes.`, 6000); platformAdd50(); }
+    catch (e) { toast(e.message, 8000); open(v); }
+  };
+  $('pf-add-btn').onclick = () => open(prefill || {});
+  window.platformOpenAdd50 = open;
 }

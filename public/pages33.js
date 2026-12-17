@@ -3,10 +3,10 @@
 // Company-wide things (Business Development, people, library, admin, "you") live on the Welcome page. Loaded last, so it wraps every earlier menu.
 
 // Screens that belong to the company, not to one project. Everything else needs a project to be chosen first.
-const ORG_ROUTES = new Set(['home', 'welcome', 'dashboard', 'ai', 'insights', 'tasks', 'bd', 'projects', 'team', 'people', 'documents', 'professionals', 'branding', 'sharelinks',
+const ORG_ROUTES = new Set(['home', 'welcome', 'bd', 'projects', 'team', 'people', 'documents', 'professionals', 'branding', 'sharelinks',
   'users', 'audit', 'datatools', 'storage', 'email', 'settings', 'profile', 'workreport', 'security', 'notifications', 'help', 'password', 'more', 'parties', 'delegation', 'approve']);
 const ORG_GROUPS = [
-  ['Company', ['bd', 'projects', 'tasks', 'ai', 'insights', 'dashboard']],
+  ['Company', ['bd', 'projects', 'tasks', 'ai', 'insights', 'dashboard']],   // tasks, insights and the dashboard move into each project (oneproject.js)
   ['People', ['team', 'people']],
   ['Library', ['documents', 'professionals', 'branding', 'sharelinks']],
   ['Admin', ['users', 'audit', 'datatools', 'storage', 'email', 'settings']],
@@ -33,9 +33,9 @@ sidebarItems = function (role) {
   if (scopeProject) {
     const docs = all.get('documents'); const m1 = modules.find(([g]) => g.startsWith('1.'));
     if (docs && m1 && !m1[1].some((i) => i.route === 'documents')) m1[1].push(docs);   // project files sit with Land & Approvals
-    return [[null, [{ label: 'Project home', route: 'home', icon: 'home' }, { label: 'All projects', route: 'welcome', icon: 'welcome' }]], ...modules];
+    return [[null, [{ label: 'Project home', route: 'home', icon: 'home' }, { label: 'Choose another project', route: 'welcome', icon: 'welcome' }]], ...modules];
   }
-  const out = [[null, [{ label: 'Welcome', route: 'home', icon: 'welcome' }]]];
+  const out = [[null, [{ label: 'Choose a project', route: 'home', icon: 'welcome' }]]];
   ORG_GROUPS.forEach(([name, routes]) => {
     const items = routes.map((r) => { const i = all.get(r); return i ? (r === 'dashboard' ? { ...i, label: 'Company overview' } : i) : null; }).filter(Boolean);
     if (items.length) out.push([name, items]);
@@ -49,7 +49,7 @@ const projectModulesFor = (role) => { const keep = scopeProject; scopeProject = 
 const _bottom33 = getBottomNavItems;
 getBottomNavItems = function (role) {
   const menu = { label: 'Menu', route: 'more', icon: 'menu' };
-  if (!scopeProject) return [{ label: 'Welcome', route: 'home', icon: 'welcome' }, ...(role === 'owner' ? [{ label: 'Overview', route: 'dashboard', icon: 'dashboard' }] : []), menu];
+  if (!scopeProject) return [{ label: 'Projects', route: 'home', icon: 'welcome' }, menu];
   const have = new Set(sidebarItems(role).flatMap((g) => g[1]).map((i) => i.route));
   const picks = _bottom33(role).filter((i) => i.route !== 'more' && i.route !== 'home' && i.route !== 'dashboard' && have.has(i.route)).slice(0, 3);
   return [{ label: 'Home', route: 'home', icon: 'home' }, ...picks, menu];
@@ -120,26 +120,17 @@ async function renderWelcome(main) {
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   main.innerHTML = `<h1>${greet}, ${esc(first)}</h1><p class="help">${esc(currentUser.role)} · ${esc(new Date(Date.now() + 19800000).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }))}</p><p class="muted" id="wl-load">Loading your projects…</p>`;
   let projects = []; try { projects = await getProjects(true); } catch (e) { projects = []; }
-  let work = null; let mineOnly = !['owner', 'pm'].includes(currentUser.role);
-  const loadWork = async () => { try { work = (await api('/api/tasks' + (mineOnly ? '?mine=1' : ''))).data; } catch (e) { work = null; } };
-  await loadWork();
   if (!$('wl-load')) return;
   const org = orgGroupsFor(currentUser.role);
   const owner = currentUser.role === 'owner', mgr = ['owner', 'pm'].includes(currentUser.role);
-  const names = Object.fromEntries(projects.map((p) => [p.id, p.name]));
   const projCard = (p) => `<button class="card proj-card" data-pick="${p.id}"><b>${esc(p.name)}</b><p class="muted">${esc(p.code || '')} · ${esc(typeLabel33(p))}${p.status && p.status !== 'planning' ? ' · ' + esc(String(p.status).replace(/_/g, ' ')) : ''}</p><span class="btn small btn-primary">Open</span></button>`;
   const orgHtml = org.map(([name, items]) => `<div class="card"><b>${esc(t(name))}</b><div class="row-btns">${items.map((i) => `<button class="btn small" data-org="${i.route}">${esc(t(i.label))}</button>`).join('')}</div></div>`).join('');
   main.innerHTML = `<h1>${greet}, ${esc(first)}</h1><p class="help">${esc(currentUser.role)} · ${esc(new Date(Date.now() + 19800000).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }))}</p>
-    <h2>My work${mgr ? ` <button class="btn small" id="mw-toggle">Only mine</button>` : ''}</h2>
-    <div id="mw-body">${work ? myWorkHtml33(work, names) : '<div class="empty-state"><p>Could not load your work right now.</p></div>'}</div>
-    <h2>Choose your project</h2>
+    <h2>Choose your project</h2><p class="muted">Open one project. Inside it you see only that project's work, money and files.</p>
     ${projects.length ? `<div class="grid">${projects.map(projCard).join('')}</div>` : `<div class="empty-state"><p>${mgr ? 'No project yet. A project starts from Business Development once the society appoints us, or when land is bought.' : 'You are not on any project yet. Ask the Owner to add you.'}</p>${org.some(([, i]) => i.some((x) => x.route === 'bd')) ? '<button class="btn btn-primary" data-org="bd">Open Business Development</button>' : ''}</div>`}
     ${orgHtml ? `<h2>Company</h2>${orgHtml}` : ''}`;
   main.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => { setScopeProject(b.dataset.pick); navigate('home'); }; });
   main.querySelectorAll('[data-org]').forEach((b) => { b.onclick = () => navigate(b.dataset.org); });
-  const mt = $('mw-toggle');
-  if (mt) mt.onclick = async () => { mineOnly = !mineOnly; mt.textContent = mineOnly ? "Everyone's" : 'Only mine'; await loadWork(); const b = $('mw-body'); if (b) b.innerHTML = work ? myWorkHtml33(work, names) : '<div class="empty-state"><p>Could not load your work right now.</p></div>'; };
-  wireMyWork33(main);
   if (owner) {   // everyone except the Owner sees only the projects they are on: say who is on none
     try {
       const un = (await api('/api/access/unassigned')).data;

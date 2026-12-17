@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- One project at a time (Dhaval: "never mix two project details"):
+  - After signing in, the first page is the project list (Choose your project). The mixed "My work" list across projects is gone from it; each project's home keeps its own.
+  - Inside a project every screen reads only that project. Before, about 20 screens (tasks, approvals inbox, possession, defects, budget, areas, expiry, petty cash, several reports, files and every project drop-down) could still show other projects. Checked by visiting all 40 screens in three projects, and by `tests/oneproject.mjs` (10 checks, CI).
+  - The dashboard, tasks, approvals inbox and insights moved from the company menu to the top of each project's menu. The company library outside a project shows company files only. The "Ask me anything" button shows once a project is open. Company screens (Parties, Delegation, Companies) no longer appear inside a project's menu.
+  - New `public/oneproject.js`; service-worker cache v74.
+- Add a company from inside the CRM: Admin > Companies > **+ Add a company** (or **Add this company** on a trial request). GitHub then makes the company's database and address, runs the checks, merges and publishes by itself (about 15 minutes); the screen shows Being added, Live or Could not finish. Needs a one-time GitHub key in Cloudflare (`GITHUB_DISPATCH_TOKEN`, steps in `docs/MULTI_COMPANY.md`). Migration 0068 (`platform_company_requests`). The "Add a company" workflow now starts the checks and Deploy itself; CI and Deploy can be started by it. Tests: 10 more checks in `tests/platform.mjs` (67).
 - Multi-company phase 5, plans and trials (no billing yet, Dhaval's choice):
   - Admin > Companies: each company can carry a plan name and a trial end date (button "Plan & limits"); the card shows the plan and days left, in red once the trial has ended. Nothing is charged and nothing is switched off automatically.
   - New public page "Try NirmaanCRM" (`/trial.html`): a builder fills in company, name, phone, email, city and number of projects. It does not create a company (that needs a new database and a deploy); it lands as a trial request on the Companies screen, notifies the main Owner and emails them. The Owner marks it Contacted, Added as a company or Declined. Protected by Turnstile (the same keys as the enquiry form), a hidden trap field and 3 requests per hour per connection. Migration 0067.
