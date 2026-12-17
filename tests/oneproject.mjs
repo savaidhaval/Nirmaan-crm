@@ -47,7 +47,7 @@ ok('company library lists only company files', co.status === 200 && (co.data.doc
 // app wiring
 const t = async (p) => (await fetch(BASE + p)).text();
 const idx = await t('/');
-ok('index.html loads oneproject.js last', idx.includes('oneproject.js') && idx.indexOf('oneproject.js') > idx.indexOf('pages52.js'));
+ok('index.html loads oneproject.js last', idx.includes('oneproject.js') && idx.lastIndexOf('<script') === idx.indexOf('<script src="oneproject.js"'));
 const ui = await t('/ui.js');
 ok('ui.js narrows every read inside a project', ui.includes('UNSCOPED_PATHS') && ui.includes("'project_id=' + scopeProject") && !/(^|[^N])SCOPED_PATHS =/.test(ui));
 const p33 = await t('/pages33.js');
