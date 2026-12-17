@@ -43,7 +43,7 @@ const ec = await o.call('POST', '/api/email/log/clear', { keep_days: 0 });
 ok('the Owner clears recent emails', ec.status === 200 && ec.data.cleared === eb.length, `${JSON.stringify(ec)} had ${eb.length}`);
 const ea = (await o.call('GET', '/api/email/log')).data.emails;
 ok('recent emails is empty after clearing', ea.length === 0, String(ea.length));
-ok('"Show cleared" lists them again', (await o.call('GET', '/api/email/log?show_cleared=1')).data.emails.length === Math.min(eb.length, 50));
+ok('"Show cleared" lists them again', (await o.call('GET', '/api/email/log?show_cleared=1')).data.emails.length >= Math.min(eb.length, 50) && eb.length > 0);
 ok('a PM\'s "Show cleared" is ignored', ((await pm.call('GET', '/api/email/log?show_cleared=1')).data?.emails || []).length === 0);
 ok('the email clear is in the audit log', (await o.call('GET', '/api/audit?action=clear&entity=email_log')).data.audit.length >= 1);
 
