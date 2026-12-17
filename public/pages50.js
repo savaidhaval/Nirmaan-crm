@@ -104,7 +104,9 @@ const _sidebarItemsPlatform = sidebarItems;
 sidebarItems = function (role) {
   const groups = _sidebarItemsPlatform(role);
   if (role === 'owner' && window.IS_OPERATOR && !groups.some(([, items]) => items.some((i) => i.route === 'platform'))) {
-    const g = groups.find((x) => x[0] === 'Admin') || groups.find((x) => x[0] === 'Settings') || groups[groups.length - 1];
+    const last = groups[groups.length - 1];
+    // never inside a numbered project module (it showed under "5. Handover & Society" once a project was open)
+    const g = groups.find((x) => x[0] === 'Admin') || groups.find((x) => x[0] === 'Settings') || (last && !/^\d\./.test(last[0] || '') ? last : null);
     if (g) g[1].push({ label: 'Companies', route: 'platform', icon: 'platform' });
   }
   return groups;

@@ -15,11 +15,11 @@ const made = [];
 for (let i = (await list()).length; i < 105; i++) {
   const r = await o.call('POST', '/api/projects', { name: `zz-many ${i} ${run}`, code: ('MP' + i + run).toUpperCase().slice(0, 12), type: 'new_build' });
   if (!r.data || !r.data.id) { ok('a test project can be created', false, `${r.status} ${r.err}`); break; }
-  made.push(r.data.id);
+  made.push([r.data.id, `zz-many ${i} ${run}`]);
 }
 const all = await list();
 ok('the Owner sees more than 100 projects', all.length > 100, String(all.length));
-const last = made.length ? made[made.length - 1] : all[all.length - 1].id;
+const last = made.length ? made[made.length - 1][0] : all[all.length - 1].id;
 ok('the newest project is in the list', all.some((p) => p.id === last));
 await o.call('POST', '/api/site/milestones', { project_id: last, name: 'Many-projects slab ' + run });
 const ms = (await o.call('GET', '/api/site/milestones')).data;
@@ -57,6 +57,6 @@ for (let i = 0; i < 10 && !nudged; i++) { await new Promise((r) => setTimeout(r,
 ok('the 7 PM "no site report" reminder reaches the Owner with 100+ projects', nudged);
 await o.call('DELETE', `/api/users/${nu.data.id}`);
 // tidy up: remove the projects this suite made, so later runs start from the same place
-let removed = 0; for (const id of made) if ((await o.call('DELETE', `/api/projects/${id}`)).status === 200) removed++;
+let removed = 0; for (const [id, name] of made) if ((await o.call('DELETE', `/api/projects/${id}`, { confirm_name: name })).status === 200) removed++;
 ok('the test projects are removed again', removed === made.length, `${removed} of ${made.length}`);
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

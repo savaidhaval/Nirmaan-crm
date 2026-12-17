@@ -12,7 +12,7 @@ export const PROJECT_MODULES = [
   { key: 'm2', label: '2. Pre-Sales & Inventory', areas: ['sales', 'brochures', 'share_links'] },
   { key: 'm3', label: '3. Site & Contractors', areas: ['drawings', 'site', 'procurement', 'contractors', 'stores', 'budget', 'petty'] },
   { key: 'm4', label: '4. Collections & RERA', areas: ['rera', 'bank', 'tally'] },
-  { key: 'm5', label: '5. Possession & Society', areas: [] },   // possession and snags use the sales and site permissions
+  { key: 'm5', label: '5. Handover & Society', areas: [] },   // possession and snags use the sales and site permissions
 ];
 // Areas that take new work only after the project has started (everything outside Module 1).
 const AFTER_START = new Set(PROJECT_MODULES.filter((m) => m.key !== 'm1').flatMap((m) => m.areas));

@@ -70,6 +70,7 @@ import { registerImporter } from './routes/importer.js';
 import { registerPrivacy } from './routes/privacy.js';
 import { registerSignup } from './routes/signup.js';
 import { registerDelete } from './routes/delete.js';
+import { registerClearLogs } from './routes/clearlogs.js';
 import { registerProjectCards } from './routes/projcards.js';
 import { registerPlatform } from './routes/platform.js';
 import { isPaused, limitRefusal, companyInfo, companyCity } from './core/platform.js';
@@ -362,21 +363,28 @@ router.delete('/api/projects/:id', async (req, env) => {
     const user = req.user;
     if (user.role !== 'owner') return json({ ok: false, error: 'Only the Owner can delete a project.' }, 403);
     const id = Number(req.params.id);
-    const ids = await visibleProjectIds(env, user);
-    if (!ids.includes(id)) {
+    // One read: the project (archived ones too, so the Owner can delete from the Archived list) and the first reason it must be kept.
+    const p = await env.DB.prepare(`SELECT id, name, code, status, CASE
+      WHEN EXISTS (SELECT 1 FROM sal_bookings WHERE project_id = ?1 AND deleted_at IS NULL AND status != 'cancelled') THEN 'it has active bookings'
+      WHEN EXISTS (SELECT 1 FROM sal_receipts r JOIN sal_bookings b ON b.id = r.booking_id WHERE b.project_id = ?1) THEN 'buyer receipts are recorded against it'
+      WHEN EXISTS (SELECT 1 FROM pro_pos WHERE project_id = ?1 AND deleted_at IS NULL) THEN 'it has purchase orders'
+      WHEN EXISTS (SELECT 1 FROM pro_bills WHERE project_id = ?1) THEN 'it has vendor bills'
+      WHEN EXISTS (SELECT 1 FROM con_work_orders WHERE project_id = ?1 AND deleted_at IS NULL) THEN 'it has work orders'
+      END AS msg FROM projects WHERE id = ?1 AND deleted_at IS NULL`).bind(id).first();
+    if (!p) return json({ ok: false, error: 'Project not found.' }, 404);
+    if (p.status !== 'archived' && !(await visibleProjectIds(env, user)).includes(id)) {
       return json({ ok: false, error: 'Not allowed.' }, 403);
     }
-    const blk = await env.DB.prepare(`SELECT CASE
-      WHEN EXISTS (SELECT 1 FROM sal_bookings WHERE project_id = ?1 AND deleted_at IS NULL AND status != 'cancelled') THEN 'This project has active bookings and cannot be deleted.'
-      WHEN EXISTS (SELECT 1 FROM pro_pos WHERE project_id = ?1 AND deleted_at IS NULL) THEN 'This project has purchase orders and cannot be deleted.'
-      WHEN EXISTS (SELECT 1 FROM pro_bills WHERE project_id = ?1) THEN 'This project has vendor bills and cannot be deleted.'
-      WHEN EXISTS (SELECT 1 FROM con_work_orders WHERE project_id = ?1 AND deleted_at IS NULL) THEN 'This project has work orders and cannot be deleted.'
-      END AS msg`).bind(id).first();
-    if (blk && blk.msg) return json({ ok: false, error: blk.msg }, 409);
+    // Money records are never deleted (guide rule), so a project that holds them can only be archived.
+    if (p.msg) return json({ ok: false, error: `“${p.name}” cannot be deleted because ${p.msg}. Use Archive instead: it disappears from every screen and you can restore it later.` }, 409);
+    const body = await req.json().catch(() => ({}));
+    if (String(body.confirm_name || '').trim().toLowerCase() !== String(p.name).trim().toLowerCase()) {
+      return json({ ok: false, error: 'Type the project name exactly to confirm the delete.' }, 400);
+    }
     const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
     await env.DB.batch([
       env.DB.prepare(`UPDATE projects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`).bind(now, id),
-      env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, 'projects', ?, ?, ?)`).bind(user.user_id, 'delete', id, `Deleted project ${id}`, now),
+      env.DB.prepare(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, 'projects', ?, ?, ?)`).bind(user.user_id, 'delete', id, `Deleted project ${p.name} (${p.code || id})`.slice(0, 300), now),
     ]);
     return json({ ok: true, data: { id } });
   });
@@ -751,6 +759,8 @@ router.get('/api/audit', async (req, env) => {
       if (u.searchParams.get('entity_id')) { where.push('al.entity_id = ?'); params.push(Number(u.searchParams.get('entity_id'))); }
       if (u.searchParams.get('q')) { where.push('al.summary LIKE ?'); params.push('%' + u.searchParams.get('q').replace(/[%_]/g, '') + '%'); }
       if (u.searchParams.get('before_id')) { where.push('al.id < ?'); params.push(Number(u.searchParams.get('before_id'))); }
+      // "Clear audit log" (Owner) hides older entries from this screen; the rows stay in the database because the table is append-only.
+      if (!(u.searchParams.get('show_cleared') === '1' && req.user.role === 'owner')) where.push(`al.id >= COALESCE((SELECT value FROM counters WHERE key = 'audit.cleared_before_id'), 0)`);
       const limit = Math.min(Math.max(Number(u.searchParams.get('limit')) || 100, 1), 200);
       const rows = await env.DB.prepare(`SELECT al.*, u.name, u.email FROM audit_log al LEFT JOIN users u ON u.id = al.user_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY al.id DESC LIMIT ${limit}`).bind(...params).all();
       return json({ ok: true, data: { audit: rows.results } });
@@ -2639,6 +2649,7 @@ registerM2Step2(router, { withAuth, json, serverError, visibleProjectIds, getSet
 registerSales3(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, encryptSetting, decryptSetting, csvBom, printBrand, shared: salesShared });
 registerSignup(router, { withAuth, json, serverError, nowStr, getCurrentUser, authFailure, mfaRequiredRoles, sendMail, escHtml, publicBase, clientIp, checkRateLimit });
 registerDelete(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
+registerClearLogs(router, { withAuth, json, serverError });
 registerPlatform(router, { withAuth, json, clientIp, checkRateLimit, sendMail });
 
 // ---------- Branding routes ----------
@@ -2878,7 +2889,9 @@ router.post('/api/email/retry', async (req, env) => {
 router.get('/api/email/log', async (req, env) => {
   return withAuth(req, env, 'users_settings', 'V', async (req, env) => {
     try {
-      const rows = await env.DB.prepare('SELECT * FROM email_log ORDER BY created_at DESC, id DESC LIMIT 50').all();
+      // "Clear" (Owner) hides older emails from Recent emails; rows stay because the daily send cap and bulk demand runs count them.
+      const all = new URL(req.url).searchParams.get('show_cleared') === '1' && req.user.role === 'owner';
+      const rows = await env.DB.prepare(`SELECT * FROM email_log ${all ? '' : "WHERE id >= COALESCE((SELECT value FROM counters WHERE key = 'email.cleared_before_id'), 0)"} ORDER BY created_at DESC, id DESC LIMIT 50`).all();
       return json({ ok: true, data: { emails: rows.results } });
     } catch (e) {
       return serverError(e, 'email-log');
