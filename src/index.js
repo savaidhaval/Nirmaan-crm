@@ -70,6 +70,7 @@ import { registerImporter } from './routes/importer.js';
 import { registerPrivacy } from './routes/privacy.js';
 import { registerSignup } from './routes/signup.js';
 import { registerDelete } from './routes/delete.js';
+import { registerProjectCards } from './routes/projcards.js';
 import { registerPlatform } from './routes/platform.js';
 import { isPaused, limitRefusal, companyInfo, companyCity } from './core/platform.js';
 import { gateOf, GATE_DEPS, GATE_LABEL, approvalState, saleBlock, todayIST, isDate, holdFor } from './core/gates.js';
@@ -256,6 +257,9 @@ router.get('/api/projects', async (req, env) => {
     }
   });
 });
+
+// before /api/projects/:id so 'cards' is not read as a project number
+registerProjectCards(router, { withAuth, json, serverError });
 
 router.post('/api/projects', async (req, env) => {
   return withAuth(req, env, 'projects', 'C', async (req, env) => {

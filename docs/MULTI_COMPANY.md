@@ -1,4 +1,4 @@
-# One CRM, many companies (multi-company phases 1-2)
+# One CRM, many companies (multi-company phases 1-3)
 
 NirmaanCRM can serve many real estate companies from one Worker and one copy of the code. **Every company has its own
 D1 database**, chosen from the web address the person opens. One company's people, projects, buyers and money records
@@ -65,8 +65,13 @@ Each `TENANTS` entry may carry `city` (for example `"Mumbai"`). New projects def
 Terms, privacy and the cheat sheet no longer name S&T or a fixed address. Mumbai-specific content that is real
 regional law (approvals checklist, agreement template, metro cess) stays as it is for now.
 
+## Project picker (phase 3)
+After signing in, everyone lands on the Welcome page: My work, then **Choose your project** with one card per project they
+are on (figures: units sold, overdue dues, last site report), last-opened first, with a search box above 6 projects.
+Someone on a single project goes straight into it. Inside a project, the chip at the top switches project in two taps.
+
 ## Not yet (later phases)
-Project picker as the home screen (phase 3); each company's own Google Drive, email sender and Google sign-in
+Each company's own Google Drive, email sender and Google sign-in
 addresses (phase 4; each company's address must be added to the Google OAuth client); plans and billing (phase 5);
 isolation tests and restore drill per company (phase 6).
 
