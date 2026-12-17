@@ -179,5 +179,22 @@ const tu = await A.call('POST', '/api/platform/trials/' + (mine && mine.id), { s
 ok('a request can be marked added', tu.status === 200 && tu.data.status === 'added', `${tu.status} ${tu.err}`);
 ok('a wrong status is refused', (await A.call('POST', '/api/platform/trials/' + (mine && mine.id), { status: 'maybe' })).status === 400);
 
+// 9. Adding a company from inside the CRM (GITHUB_MOCK=1: GitHub is not called)
+const nc = { name: 'Epsilon Homes', slug: 'epsilon', address: 'epsilon.test', city: 'Nashik', owner_email: 'owner@epsilon.test', paid_plan: true };
+ok("a customer company's Owner cannot add companies", (await B.call('POST', '/api/platform/companies', nc)).status === 403);
+ok('without the Workers Paid tick it is refused', (await A.call('POST', '/api/platform/companies', { ...nc, paid_plan: false })).status === 400);
+ok('a bad short name is refused', (await A.call('POST', '/api/platform/companies', { ...nc, slug: 'Bad Name!' })).status === 400);
+ok('a short name already in use is refused', (await A.call('POST', '/api/platform/companies', { ...nc, slug: 'beta' })).status === 400);
+ok('an address already in use is refused', (await A.call('POST', '/api/platform/companies', { ...nc, address: 'beta.test' })).status === 400);
+const ncr = await A.call('POST', '/api/platform/companies', nc);
+ok('a proper company is sent to GitHub', ncr.status === 200 && ncr.data.status === 'sent' && ncr.data.host === 'epsilon.test', `${ncr.status} ${ncr.err}`);
+ok('the same company twice is refused while it is being added', (await A.call('POST', '/api/platform/companies', nc)).status === 409);
+const ncl = await A.call('GET', '/api/platform/company-requests');
+const ncm = ncl.data && ncl.data.requests.find((r) => r.slug === 'epsilon');
+ok('the operator sees it as being added', ncm && ncm.status === 'sent' && ncl.data.key_set === true, JSON.stringify(ncl.data));
+ok("a customer company's Owner cannot see the requests", (await B.call('GET', '/api/platform/company-requests')).status === 403);
+const nca = JSON.stringify((await A.call('GET', '/api/audit?limit=20')).data || '');
+ok('adding a company is in the audit log', nca.includes('Epsilon Homes (epsilon.test) sent to GitHub'));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

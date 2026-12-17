@@ -1,10 +1,13 @@
-# Add a company that will rent NirmaanCRM (multi-company phase 2).
-# Run it from GitHub: Actions → "Add a company" → Run workflow, fill in the form.
-# It creates the company's own database, adds it and its web address to wrangler.toml on a new branch and opens a
-# pull request. Merging that pull request deploys: migrations run on the new database and the address goes live.
-# Then open Companies in the CRM (as the operator) and press "Add first Owner".
+# Add a company that will rent NirmaanCRM.
+# Normally started from inside the CRM: Admin > Companies > Add a company (the Worker calls this workflow with the
+# GITHUB_DISPATCH_TOKEN secret). It can also be run by hand: Actions > "Add a company" > Run workflow.
+# It creates the company's own database, adds it and its web address to wrangler.toml on a new branch, opens a pull
+# request, runs the usual checks on it, merges it and deploys: migrations run on the new database and the address
+# goes live. If the checks fail, the pull request stays open for a person to look at. Then open Companies in the CRM
+# (as the operator) and press "Add first Owner".
 # Before the second real company: Cloudflare Workers Paid ($5 a month) is needed (free plan limits, docs/MULTI_COMPANY.md).
 name: Add a company
+run-name: Add company ${{ inputs.slug }}
 on:
   workflow_dispatch:
     inputs:
@@ -17,6 +20,8 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
+  checks: read
 concurrency: add-company
 jobs:
   add:
@@ -67,3 +72,28 @@ jobs:
           git push origin "$BR"
           gh api "repos/${{ github.repository }}/pulls" -f title="Add company: $NAME ($HOST)" -f head="$BR" -f base=main \
             -f body="Adds $NAME: its own database (nirmaan-db-$SLUG), its address $HOST and its entry in the company list. Merging deploys it. Then open Companies in the CRM and press Add first Owner."
+      # A pull request opened by this workflow does not start the checks by itself, so start them, wait, merge and deploy.
+      - name: Run the checks on the pull request
+        env: { GH_TOKEN: '${{ github.token }}', SLUG: '${{ inputs.slug }}' }
+        run: |
+          set -e
+          BR="add-company/$SLUG"
+          gh workflow run ci.yml --ref "$BR" -R "${{ github.repository }}"
+          sleep 15
+          RUN=""
+          for i in $(seq 1 20); do RUN=$(gh run list -R "${{ github.repository }}" --workflow ci.yml --branch "$BR" --event workflow_dispatch -L 1 --json databaseId -q '.[0].databaseId'); [ -n "$RUN" ] && break; sleep 6; done
+          test -n "$RUN"
+          gh run watch "$RUN" -R "${{ github.repository }}" --exit-status --interval 30
+      - name: Merge the pull request
+        env: { GH_TOKEN: '${{ github.token }}', SLUG: '${{ inputs.slug }}' }
+        run: gh pr merge "add-company/$SLUG" -R "${{ github.repository }}" --squash --delete-branch
+      # A merge made by this workflow does not start "Deploy" by itself either.
+      - name: Deploy
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set -e
+          gh workflow run deploy.yml --ref main -R "${{ github.repository }}"
+          sleep 15
+          RUN=$(gh run list -R "${{ github.repository }}" --workflow deploy.yml --event workflow_dispatch -L 1 --json databaseId -q '.[0].databaseId')
+          test -n "$RUN"
+          gh run watch "$RUN" -R "${{ github.repository }}" --exit-status --interval 30

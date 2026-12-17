@@ -15,12 +15,15 @@
   // ----- 1 + 2: screen change motion and tap-again-to-top -----
   if (typeof navigate === 'function') {
     const _nav = navigate;
+    let navScope = null;   // the project open when the current screen was drawn
     navigate = function (route) { // eslint-disable-line no-global-assign
-      if (route === currentPage && tabRoutes().has(route)) {
+      // same tab again scrolls to the top, but not after a project was picked or switched: "home" is then another screen
+      if (route === currentPage && tabRoutes().has(route) && navScope === (typeof scopeProject !== 'undefined' ? scopeProject : null)) {
         window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
         return undefined;
       }
       document.body.dataset.apFlow = tabRoutes().has(route) ? 'tab' : 'push';
+      navScope = typeof scopeProject !== 'undefined' ? scopeProject : null;
       return _nav.apply(this, arguments);
     };
   }

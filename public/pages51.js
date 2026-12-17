@@ -81,7 +81,7 @@
 
   // ---------- quick switcher on the project chip ----------
   async function openSwitcher51() {
-    let projects = []; try { projects = await getProjects(); } catch (e) { navigate('welcome'); return; }
+    let projects = []; try { projects = await (typeof getAllProjects === 'function' ? getAllProjects() : getProjects()); } catch (e) { navigate('welcome'); return; }
     const rec = recent51();
     const order = (p) => { const i = rec.indexOf(p.id); return i < 0 ? 99 : i; };
     projects = projects.slice().sort((a, b) => order(a) - order(b) || String(a.name).localeCompare(String(b.name)));
@@ -90,7 +90,7 @@
     ov.innerHTML = `<div class="modal" role="dialog" aria-label="Switch project"><h2>Switch project</h2>
       ${projects.length > 6 ? '<input type="search" id="psw-q" placeholder="Find a project" autocomplete="off">' : ''}
       <div class="psw-list">${projects.map((p) => `<button class="btn psw-item${p.id === scopeProject ? ' btn-primary' : ''}" data-psw="${p.id}"><b>${esc(p.name)}</b><span class="muted">${esc(p.code || '')}</span></button>`).join('')}</div>
-      <div class="modal-actions"><button class="btn" data-psw="0">All projects</button><button class="btn" id="psw-cancel">Cancel</button></div></div>`;
+      <div class="modal-actions"><button class="btn" data-psw="0">Project list</button><button class="btn" id="psw-cancel">Cancel</button></div></div>`;
     document.body.appendChild(ov);
     const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };

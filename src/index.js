@@ -603,7 +603,11 @@ router.get('/api/documents', async (req, env) => {
       const ids = await visibleProjectIds(env, user);
       let sql = "SELECT * FROM documents WHERE deleted_at IS NULL AND (series_key IS NULL OR series_key NOT LIKE 'brand:%') AND COALESCE(module, '') != 'brochure'";
       const params = [];
-      if (projectId) {
+      if (url.searchParams.get('company') === '1') {
+        // the company library outside a project: only files that belong to no project, so projects never mix there
+        if (!['owner', 'pm'].includes(user.role)) return json({ ok: true, data: { documents: [] } });
+        sql += ' AND project_id IS NULL';
+      } else if (projectId) {
         if (!ids.includes(Number(projectId))) {
           return json({ ok: false, error: 'Not allowed.' }, 403);
         }
@@ -2028,7 +2032,7 @@ router.get('/api/export/:what', async (req, env) => {
 });
 
 // Tables are read in parts so one request or cron run never goes near the free plan's 50-queries-per-run cap.
-const EXPORT_TABLES = ['projects', 'platform_companies', 'platform_trial_requests', 'parties', 'apr_items', 'apr_events', 'approval_delegates', 'drw_drawings', 'drw_revisions', 'site_milestones', 'site_dprs', 'site_snags', 'pro_vendors', 'pro_rfqs', 'pro_quotes', 'pro_pos', 'pro_po_items', 'pro_grns', 'pro_bills',
+const EXPORT_TABLES = ['projects', 'platform_companies', 'platform_trial_requests', 'platform_company_requests', 'parties', 'apr_items', 'apr_events', 'approval_delegates', 'drw_drawings', 'drw_revisions', 'site_milestones', 'site_dprs', 'site_snags', 'pro_vendors', 'pro_rfqs', 'pro_quotes', 'pro_pos', 'pro_po_items', 'pro_grns', 'pro_bills',
     'sal_leads', 'sal_activities', 'sal_visits', 'sal_inventory', 'sal_partners', 'sal_bookings', 'sal_plan_stages', 'sal_demands', 'sal_receipts', 'documents', 'audit_log',
     'pro_grn_items', 'pro_payments', 'ppl_staff', 'ppl_hiring', 'ppl_candidates', 'sal_brokerage_payments', 'sal_refunds', 'sal_interest_waivers', 'sal_hold_log', 'sal_hold_tokens', 'sal_checkins', 'sal_tds_credits', 'sal_letter_templates', 'sal_possession_funds', 'dlp_tickets', 'chs_vault_items', 'plan_library', 'sal_handover_slots', 'sal_fitout_noc', 'chs_expenses', 'chs_society', 'chs_committee', 'site_ms_signoffs', 'site_wing_progress', 'sal_price_matrix', 'sal_plc_rules', 'mkt_spend', 'brands', 'counters',
     'pro_indents', 'pro_indent_items', 'pro_rfq_items', 'pro_quote_items',

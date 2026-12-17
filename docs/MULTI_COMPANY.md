@@ -33,16 +33,26 @@ With `TENANTS` unset the CRM runs as one company exactly as before (staging uses
 Needs the Workers Paid plan first. The free plan allows 10 databases per account, 50 database statements per cron run
 (shared by every company in that run) and 100,000 requests a day for all companies together.
 
-**Easy way: GitHub "Add a company" button** (`.github/workflows/add-company.yml`).
-1. GitHub > Actions > **Add a company** > Run workflow. Fill in slug (2-12 lower-case letters/digits), company name,
-   web address (for example `abc.ssavai.com`), first Owner's email, city, and tick "Workers Paid plan is on".
-2. The job creates the company's database (`nirmaan-db-<slug>`), adds it to `wrangler.toml` with
-   `scripts/new-company.mjs` (TENANTS entry, route, database binding) and opens a pull request `add-company/<slug>`.
-   A pull request opened by GitHub Actions does not start the test run by itself: open it, check the change, merge.
-3. The deploy applies all migrations to the new database and publishes the Worker.
-4. Sign in to the primary company as the main Owner, open **Admin > Companies**, press **Add first Owner** on the new
-   company and give the one-time password to that Owner. They must choose their own password at first sign-in.
-   (Or set `OWNER_PASSWORD_<SLUG>` with `npx wrangler secret put` as in phase 1.)
+**Adding a company from the CRM** (Dec 2026). Sign in to the main company as the main Owner, open **Admin > Companies**,
+press **+ Add a company** (or **Add this company** on a trial request), fill in the name, city and Owner's email, tick
+"Cloudflare is on Workers Paid", press Add company. The short name and address (`<shortname>.ssavai.com`) fill themselves
+in when left empty. The CRM asks GitHub to run `.github/workflows/add-company.yml`, which:
+1. creates the company's database (`nirmaan-db-<slug>`) and adds it to `wrangler.toml` with `scripts/new-company.mjs`
+   (company list entry, web address, database binding) on a pull request `add-company/<slug>`;
+2. runs the usual checks on that pull request, merges it when they pass and runs Deploy, which applies every migration
+   to the new database and publishes the address. About 15 minutes;
+3. the Companies screen shows "Being added", then "Live" once the company is in the list (it checks every minute while
+   open). Press **Add first Owner** on the new company and give the one-time password to that Owner.
+If the checks fail, the request shows "Could not finish" with a link, and the pull request stays open for a person.
+
+One-time setup, the GitHub key (`GITHUB_DISPATCH_TOKEN`, a Worker secret; the CRM never shows or logs it):
+1. GitHub > your photo > Settings > Developer settings > Personal access tokens > **Fine-grained tokens** > Generate new
+   token. Name "NirmaanCRM add company", expiry 1 year, Repository access: Only select repositories > Nirmaan-crm,
+   Permissions > Repository permissions > **Actions: Read and write**. Generate and copy it.
+2. Cloudflare dashboard > Workers & Pages > **nirmaan-crm** > Settings > Variables and Secrets > Add: type **Secret**,
+   name `GITHUB_DISPATCH_TOKEN`, paste the key, Deploy. Renew it before it expires (the screen says when GitHub refuses it).
+
+The workflow can still be run by hand: GitHub > Actions > **Add a company** > Run workflow, same form.
 
 By hand: `node scripts/new-company.mjs --slug abc --name "ABC Builders" --host abc.ssavai.com --email owner@abc.in --city Pune --db-id <id>`
 edits `wrangler.toml` the same way (`--check` only validates).
@@ -64,6 +74,15 @@ Each `TENANTS` entry may carry `city` (for example `"Mumbai"`). New projects def
 "in <city>", and the sign-in page shows the company's name and city (`GET /api/public/company`, public, no database query).
 Terms, privacy and the cheat sheet no longer name S&T or a fixed address. Mumbai-specific content that is real
 regional law (approvals checklist, agreement template, metro cess) stays as it is for now.
+
+## One project at a time (Dec 2026)
+After signing in, everyone first sees the project list (Choose your project). Inside a project every screen reads only
+that project: `public/ui.js` adds `?project_id=N` to every read except company-wide ones (sign-in, settings, people,
+email, the person's own notifications, the Companies panel), and the server narrows every list to it
+(`permissions.visibleProjectIds`). Project drop-downs inside a project hold only that project. The dashboard, tasks,
+approvals inbox and insights now sit at the top of each project's menu instead of adding up all projects; the AI
+button appears once a project is open. The company library outside a project shows only files that belong to no
+project (`GET /api/documents?company=1`). Notifications stay one personal inbox. Check: `tests/oneproject.mjs`.
 
 ## Project picker (phase 3)
 After signing in, everyone lands on the Welcome page: My work, then **Choose your project** with one card per project they

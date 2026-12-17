@@ -61,6 +61,33 @@ function limitValue(v) {
   return { ok: true, v: n };
 }
 
+
+// ---------- adding a company from inside the CRM (Dec 2026) ----------
+// The same checks as scripts/new-company.mjs (the GitHub workflow checks again before it changes anything).
+const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+const HOST_RE = /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+const EMAIL_RE = /^[^\s@"']+@[^\s@"']+\.[^\s@"']+$/;
+const GH_API = 'https://api.github.com';
+const ghRepo = (env) => (env.RAW_ENV || env).GITHUB_REPO || 'savaidhaval/Nirmaan-crm';
+const ghMock = (env) => !!(env.RAW_ENV || env).GITHUB_MOCK;   // tests: GitHub is not called
+const ghToken = (env) => (env.RAW_ENV || env).GITHUB_DISPATCH_TOKEN || (ghMock(env) ? 'mock' : '');
+const ghHeaders = (env) => ({ Authorization: `Bearer ${ghToken(env)}`, Accept: 'application/vnd.github+json', 'User-Agent': 'NirmaanCRM', 'X-GitHub-Api-Version': '2022-11-28' });
+export function checkNewCompany(b, list) {
+  const slug = String(b.slug || '').trim().toLowerCase();
+  const name = String(b.name || '').trim();
+  const host = String(b.address || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const email = String(b.owner_email || '').trim().toLowerCase();
+  const city = String(b.city || '').trim();
+  if (!name || name.length > 100 || /['"\\]/.test(name)) return { error: 'Type the company name (no quote marks, up to 100 letters).' };
+  if (!SLUG_RE.test(slug)) return { error: 'Short name: lowercase letters, digits or dashes, like acme-homes.' };
+  if (!HOST_RE.test(host)) return { error: 'Web address must look like acme.ssavai.com.' };
+  if (email && !EMAIL_RE.test(email)) return { error: "The Owner's email does not look right." };
+  if (city.length > 60 || /['"\\]/.test(city)) return { error: 'City: up to 60 letters, no quote marks.' };
+  if (list.some((t) => t.slug === slug)) return { error: `A company with the short name "${slug}" already exists.` };
+  if (list.some((t) => (t.hosts || []).includes(host))) return { error: `The address ${host} is already used by another company.` };
+  return { slug, name, host, email, city };
+}
+
 export function registerPlatform(router, { withAuth, json, clientIp, checkRateLimit, sendMail }) {
   const guard = (req, env, action, fn) => withAuth(req, env, 'users_settings', action, async (req, env) => {
     if (!isOperator(env, req.user)) return json({ ok: false, error: 'Only the NirmaanCRM operator can open the company control panel.' }, 403);
@@ -213,5 +240,58 @@ export function registerPlatform(router, { withAuth, json, clientIp, checkRateLi
     await db.prepare('UPDATE platform_trial_requests SET status = ?, handled_by = ?, handled_at = ? WHERE id = ?').bind(status, req.user.user_id, now19(), row.id).run();
     await audit(env, req.user.user_id, 'platform_trial', 'platform_trial_requests', row.id, `Trial request from ${row.company_name}: ${status}`);
     return json({ ok: true, data: { id: row.id, status } });
+  }));
+
+  // Add a company: the operator fills in the form; GitHub creates the database, adds the company to the settings
+  // file, runs the checks, merges and deploys (.github/workflows/add-company.yml). Takes about 15 minutes.
+  router.get('/api/platform/company-requests', (req, env) => guard(req, env, 'V', async (req, env) => {
+    const db = platformDb(env);
+    if (!db) return json({ ok: true, data: { requests: [], can_add: false, key_set: !!ghToken(env) } });
+    const live = new Set(companies(env).map((t) => t.slug));
+    let rows = (await db.prepare('SELECT id, slug, name, host, city, owner_email, status, error, created_at, updated_at FROM platform_company_requests ORDER BY id DESC LIMIT 20').all()).results || [];
+    // a company now in the company list is live; a request GitHub gave up on is failed (one look at GitHub, only while one is waiting)
+    const waiting = rows.filter((r) => r.status === 'sent');
+    const done = waiting.filter((r) => live.has(r.slug));
+    let failed = [];
+    if (waiting.length > done.length && ghToken(env) && !ghMock(env)) {
+      try {
+        const res = await fetch(`${GH_API}/repos/${ghRepo(env)}/actions/workflows/add-company.yml/runs?per_page=20`, { headers: ghHeaders(env) });
+        if (res.ok) {
+          const runs = (await res.json()).workflow_runs || [];
+          failed = waiting.filter((r) => !live.has(r.slug) && runs.some((x) => x.display_title === `Add company ${r.slug}` && x.status === 'completed' && x.conclusion !== 'success'));
+        }
+      } catch (e) { /* GitHub unreachable: look again next time */ }
+    }
+    const at = now19(); const ups = [];
+    for (const r of done) { r.status = 'live'; ups.push(db.prepare("UPDATE platform_company_requests SET status = 'live', updated_at = ? WHERE id = ?").bind(at, r.id)); }
+    for (const r of failed) { r.status = 'failed'; r.error = 'GitHub could not finish. Open the progress page to see why.'; ups.push(db.prepare("UPDATE platform_company_requests SET status = 'failed', error = ?, updated_at = ? WHERE id = ?").bind(r.error, at, r.id)); }
+    if (ups.length) await db.batch(ups);
+    const progress = `https://github.com/${ghRepo(env)}/actions/workflows/add-company.yml`;
+    return json({ ok: true, data: { requests: rows, can_add: true, key_set: !!ghToken(env), progress_url: progress } });
+  }));
+
+  router.post('/api/platform/companies', (req, env) => guard(req, env, 'C', async (req, env) => {
+    const db = platformDb(env);
+    if (!db) return json({ ok: false, error: 'Adding companies works only on the main address.' }, 400);
+    if (!ghToken(env)) return json({ ok: false, error: 'The GitHub key is not set yet (GITHUB_DISPATCH_TOKEN). See docs/MULTI_COMPANY.md, "Adding a company from the CRM".', code: 'no_key' }, 503);
+    const b = await req.json().catch(() => ({}));
+    if (b.paid_plan !== true) return json({ ok: false, error: 'Tick "Cloudflare is on Workers Paid" first: the free plan cannot run a second real company.' }, 400);
+    const c = checkNewCompany(b, companies(env));
+    if (c.error) return json({ ok: false, error: c.error }, 400);
+    const busy = await db.prepare("SELECT id FROM platform_company_requests WHERE (slug = ? OR host = ?) AND status = 'sent'").bind(c.slug, c.host).first();
+    if (busy) return json({ ok: false, error: 'This company is already being added. Wait for it to finish.' }, 409);
+    const res = ghMock(env) ? { status: 204 } : await fetch(`${GH_API}/repos/${ghRepo(env)}/actions/workflows/add-company.yml/dispatches`, {
+      method: 'POST', headers: { ...ghHeaders(env), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref: 'main', inputs: { slug: c.slug, name: c.name, address: c.host, owner_email: c.email, city: c.city, paid_plan: true } }),
+    }).catch(() => null);
+    if (!res || res.status !== 204) {
+      const why = !res ? 'GitHub could not be reached' : res.status === 401 || res.status === 403 ? 'GitHub refused the key (it may have expired or lack Actions permission)' : `GitHub answered ${res.status}`;
+      return json({ ok: false, error: `${why}. Nothing was changed. Try again later.` }, 502);
+    }
+    const at = now19();
+    const ins = await db.prepare("INSERT INTO platform_company_requests (slug, name, host, city, owner_email, status, requested_by, created_at) VALUES (?, ?, ?, ?, ?, 'sent', ?, ?)")
+      .bind(c.slug, c.name, c.host, c.city || null, c.email || null, req.user.user_id, at).run();
+    await audit(env, req.user.user_id, 'platform_add_company', 'platform_company_requests', ins.meta && ins.meta.last_row_id, `${c.name} (${c.host}) sent to GitHub to be added`);
+    return json({ ok: true, data: { id: ins.meta && ins.meta.last_row_id, slug: c.slug, host: c.host, status: 'sent' } });
   }));
 }
