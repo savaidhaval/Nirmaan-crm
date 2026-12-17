@@ -5,6 +5,7 @@ import { Router } from './core/router.js';
 import {
   getCurrentUser, loginPassword, logout, ensureBootstrapOwner,
   setSessionCookie, clearSessionCookie, createOtpCode, verifyOtpCode, createSession, checkRateLimit,
+  createPasswordReset, consumePasswordReset, RESET_MINUTES,
 } from './core/auth.js';
 import { userCan, visibleProjectIds } from './core/permissions.js';
 import { getSetting, setSetting, appKeyBytes } from './core/settings.js';
@@ -2949,6 +2950,65 @@ router.post('/api/auth/otp/verify', async (req, env) => {
   }
 });
 
+// ---------- "Forgot password?" (sign-in screen) ----------
+// Same answer whether or not the email has an account, and the lookup, link and email happen after the answer is sent
+// (ctx.waitUntil) so the reply time does not give it away either. The link goes to this company's own address.
+router.post('/api/auth/password/forgot', async (req, env) => {
+  try {
+    if (req.headers.get('X-NirmaanCRM') !== '1') return json({ ok: false, error: 'Invalid request.' }, 403);
+    const email = String((await req.json()).email || '').trim().toLowerCase().slice(0, 200);
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: 'Please type the email you sign in with.' }, 400);
+    const rlEmail = await checkRateLimit(env, `pwreset:${email}`, 3, 60);
+    const rlIp = await checkRateLimit(env, `pwreset-ip:${clientIp(req)}`, 10, 60);
+    if (!rlEmail.allowed || !rlIp.allowed) return json({ ok: false, error: 'Too many requests. Try again in an hour.' }, 429);
+    const base = publicBase(env, req);
+    const work = (async () => {
+      const user = await env.DB.prepare('SELECT id, email, name FROM users WHERE lower(email) = ? AND active = 1 AND deleted_at IS NULL AND deactivated_at IS NULL').bind(email).first();
+      if (!user) return;
+      const token = await createPasswordReset(env, user.id);
+      const link = `${base}/#reset=${token}`;
+      const company = (env.TENANT && env.TENANT.name) || 'NirmaanCRM';
+      await sendMail(env, user.email, `Reset your ${company} password`,
+        `<p>Hello ${escHtml(user.name || '')},</p><p>Someone (we hope you) asked to reset the password for your ${escHtml(company)} account.</p>`
+        + `<p><a href="${escHtml(link)}" style="display:inline-block;background:#B8501A;color:#fff;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:600">Choose a new password</a></p>`
+        + `<p>The link works once, for ${RESET_MINUTES} minutes. If you did not ask for it, ignore this email: your password stays the same.</p>`,
+        { template: 'pwreset' });
+      await audit(env, user.id, 'password_reset_requested', 'users', user.id, 'Asked for a password reset link');
+    })().catch((e) => console.error('[pwreset] ', e && e.message));
+    if (env.CTX && typeof env.CTX.waitUntil === 'function') env.CTX.waitUntil(work); else await work;
+    return json({ ok: true, data: { message: `If that email belongs to an active account, a reset link is on its way. It works for ${RESET_MINUTES} minutes.` } });
+  } catch (e) {
+    return serverError(e, 'pwreset-forgot');
+  }
+});
+
+router.post('/api/auth/password/reset', async (req, env) => {
+  try {
+    if (req.headers.get('X-NirmaanCRM') !== '1') return json({ ok: false, error: 'Invalid request.' }, 403);
+    const rl = await checkRateLimit(env, `pwreset-try-ip:${clientIp(req)}`, 20, 15);
+    if (!rl.allowed) return json({ ok: false, error: 'Too many tries. Try again in 15 minutes.' }, 429);
+    const b = await req.json();
+    const pw = String(b.newPassword || '');
+    if (pw.length < 10) return json({ ok: false, error: 'Your new password must be at least 10 characters.' }, 400);
+    if (pw.length > 200) return json({ ok: false, error: 'That password is too long (200 characters at most).' }, 400);
+    const user = await consumePasswordReset(env, b.token);
+    if (!user) return json({ ok: false, error: 'This reset link has expired or was already used. Ask for a new one.', code: 'reset_link_invalid' }, 400);
+    const salt = makeSalt();
+    const hash = await hashPassword(pw, salt);
+    const now = nowStr();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, password_changed_at = ? WHERE id = ?').bind(hash, bytesToBase64(salt), now, user.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),            // signed out everywhere: whoever had the old password is out
+      env.DB.prepare('DELETE FROM password_resets WHERE user_id = ?').bind(user.id),
+      env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`login:${user.email}`),   // a locked-out person can sign in straight away
+    ]);
+    await audit(env, user.id, 'password_reset', 'users', user.id, 'Chose a new password with an emailed reset link');
+    return json({ ok: true, data: { message: 'Password changed. Sign in with your new password.' } });
+  } catch (e) {
+    return serverError(e, 'pwreset-reset');
+  }
+});
+
 // ---------- Document file upload/download ----------
 router.post('/api/files/upload', async (req, env) => {
   return withAuth(req, env, 'projects', 'V', async (req, env) => {
@@ -3829,6 +3889,7 @@ async function runCron(cron, env) {
     // 02:00 IST: housekeeping — expired sessions, OTP codes and rate-limit rows
     await env.DB.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
     await env.DB.prepare("DELETE FROM otp_codes WHERE expires_at < datetime('now')").run();
+    await env.DB.prepare("DELETE FROM password_resets WHERE expires_at < datetime('now')").run();
     await env.DB.prepare("DELETE FROM signup_requests WHERE status = 'verifying' AND created_at < datetime('now', '-7 days')").run();
     await nightlyBackup(env);
   }
@@ -3851,7 +3912,7 @@ export default {
       console.error('Company lookup failed:', err.message);
       return json({ ok: false, error: 'This address is not set up correctly. Please contact support.' }, 503);
     }
-    env = Object.assign(Object.create(env), { DB: withLongInLists(env.DB) });   // lists of more than 100 projects (core/db.js)
+    env = Object.assign(Object.create(env), { DB: withLongInLists(env.DB), CTX: ctx });   // CTX: work that may finish after the reply (ctx.waitUntil)   // lists of more than 100 projects (core/db.js)
     try {
       // Only one address serves the CRM: anything else (old workers.dev link, a bare IP, another domain) is sent to it.
       if (!env.TENANT && env.EXTERNAL_URL) {

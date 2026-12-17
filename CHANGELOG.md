@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- "Forgot password?" on the sign-in screen (Dhaval, Dec 2026):
+  - Tap "Forgot password?", type your email, and the CRM emails a link (from this company's own email sender, or the shared one) to this company's own address. The link works once, for 30 minutes; asking again cancels the older link.
+  - The answer is the same whether or not the email has an account, and the email is sent after the reply so the reply time gives nothing away. Limits: 3 links per email and 10 per network an hour; 20 tries per network every 15 minutes on the reset page.
+  - Choosing the new password signs the person out on every device, clears any sign-in lock, and is written to the audit log (as is each request). Two-step sign-in still applies at the next sign-in.
+  - Only the SHA-256 of the link's secret is stored (new table `password_resets`, migration 0069, cleaned nightly, left out of backups like other temporary tokens); the email log keeps "(password reset link not stored)" instead of the message; the secret is removed from the address bar as soon as the page opens.
+  - New files `public/pwreset.js`, `tests/pwreset.mjs` (in CI); Apple-style screens in `public/apple.css`; service worker cache v77. Routes: POST /api/auth/password/forgot, POST /api/auth/password/reset.
 - One project at a time (Dhaval: "never mix two project details"):
   - After signing in, the first page is the project list (Choose your project). The mixed "My work" list across projects is gone from it; each project's home keeps its own.
   - Inside a project every screen reads only that project. Before, about 20 screens (tasks, approvals inbox, possession, defects, budget, areas, expiry, petty cash, several reports, files and every project drop-down) could still show other projects. Checked by visiting all 40 screens in three projects, and by `tests/oneproject.mjs` (10 checks, CI).

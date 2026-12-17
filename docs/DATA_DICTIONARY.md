@@ -79,6 +79,8 @@ id INTEGER PK, user_id INTEGER NN, title TEXT NN, body TEXT, link TEXT, read_at 
 state_hash TEXT PK, user_id INTEGER NN, verifier_enc TEXT NN, purpose TEXT NN, expires_at TEXT NN, used_at TEXT, created_at TEXT
 ### otp_codes
 id INTEGER PK, email TEXT NN, code_hash TEXT NN, expires_at TEXT NN, attempts INTEGER NN, created_at TEXT
+### password_resets
+id INTEGER PK, user_id INTEGER NN, token_hash TEXT NN UNIQUE, expires_at TEXT NN, used_at TEXT, created_at TEXT NN  (0069: "Forgot password?" links; SHA-256 of the secret only, 30 minutes, one use; not backed up or exported)
 ### ppl_candidates
 id INTEGER PK, hiring_id INTEGER NN, name TEXT NN, phone TEXT, status TEXT, interview_on TEXT, note TEXT, resume_document_id INTEGER, created_at TEXT, deleted_at TEXT
 ### ppl_hiring
@@ -237,6 +239,8 @@ id TEXT PK, source TEXT, seen_at TEXT
 - notifications:idx_notifications_user
 - oauth_states:idx_oauth_states_expiry
 - otp_codes:idx_otp_email
+- password_resets:idx_password_resets_user
+- password_resets:idx_password_resets_expires
 - ppl_candidates:idx_cand_hiring
 - pro_bills:idx_bill_due
 - pro_bills:idx_bill_project
