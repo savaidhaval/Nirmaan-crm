@@ -1,4 +1,4 @@
-# One CRM, many companies (multi-company phases 1-4 and 6)
+# One CRM, many companies (multi-company phases 1-6)
 
 NirmaanCRM can serve many real estate companies from one Worker and one copy of the code. **Every company has its own
 D1 database**, chosen from the web address the person opens. One company's people, projects, buyers and money records
@@ -81,8 +81,17 @@ Someone on a single project goes straight into it. Inside a project, the chip at
 - **Backups**: the nightly backup runs for each active company into that company's own Drive. Without a connected
   Drive it fails and tells that company's Owner; the Companies screen shows each company's last backup.
 
-## Not yet (later phases)
-Plans and billing (phase 5).
+## Plans and trials (phase 5, no billing)
+- Admin > Companies > Plan & limits: plan name and trial end date per company. Labels only: nothing is charged or switched
+  off when a trial ends; the operator pauses the company by hand if needed.
+- `/trial.html` ("Try NirmaanCRM") is a public request form, only on the main address and only when Turnstile keys are
+  set (TURNSTILE_SITE_KEY and TURNSTILE_SECRET, same as the enquiry form). A request appears under Trial requests on
+  the Companies screen and is emailed to the main Owner. Adding the company is still the add-a-company workflow.
+- Draft terms: `docs/legal/SUBSCRIPTION_TERMS_DRAFT.md` and `docs/legal/DATA_PROCESSING_AGREEMENT_DRAFT.md`. Have an
+  advocate check them before any company signs.
+
+## Not yet
+Billing (invoices or online payment) when Dhaval decides.
 
 ## Tests
 - `tests/tenants_unit.mjs`: directory checks, address lookup, keys and Owner login per company (no Worker needed).

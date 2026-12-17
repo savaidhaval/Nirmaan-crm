@@ -278,6 +278,8 @@
     try {
       const data = await api('/api/auth/me');
       currentUser = data.data.user;
+      window.COMPANY = data.data.company || null;   // this company's name and city (multi-company); same as pages.js loadUser
+      window.IS_OPERATOR = !!data.data.operator;     // the NirmaanCRM operator sees Admin > Companies
       if (data.data.must_change_password) { renderChangePassword($('app-main'), true); return; }
       if (!data.data.mfa_enroll_required && data.data.needs_project_choice) {
         await loadBrandChrome();

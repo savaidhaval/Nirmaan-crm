@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Multi-company phase 5, plans and trials (no billing yet, Dhaval's choice):
+  - Admin > Companies: each company can carry a plan name and a trial end date (button "Plan & limits"); the card shows the plan and days left, in red once the trial has ended. Nothing is charged and nothing is switched off automatically.
+  - New public page "Try NirmaanCRM" (`/trial.html`): a builder fills in company, name, phone, email, city and number of projects. It does not create a company (that needs a new database and a deploy); it lands as a trial request on the Companies screen, notifies the main Owner and emails them. The Owner marks it Contacted, Added as a company or Declined. Protected by Turnstile (the same keys as the enquiry form), a hidden trap field and 3 requests per hour per connection. Migration 0067.
+  - Draft subscription terms and data processing agreement in `docs/legal/` for an advocate to check before use.
+  - Fixed (phase 2): the Admin > Companies menu item never appeared after sign-in and the screen asked for a project first. Both fixed.
+  - Tests: 14 more checks in `tests/platform.mjs` (57). Service-worker cache v73.
 - Multi-company phase 6, proof that companies stay apart:
   - `tests/isolation.mjs` (20 checks, CI): records made in one company never show in the other's 25 main lists, search, direct record addresses, changes or full export; sign-ins never cross.
   - `scripts/restore-drill.mjs` takes `HOST` (which company) and `FORBID` (texts that must not be in that company's backup); CI now restores each test company's backup into an empty database and compares every table.

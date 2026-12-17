@@ -152,5 +152,32 @@ const be2 = await B.call('GET', '/api/email/settings');
 ok('switched off, Beta has no sender until it sets its own', be2.data && be2.data.shared_sender === false, JSON.stringify(be2.data));
 await A.call('POST', '/api/platform/companies/beta', { shared_mail: true });
 
+
+// 8. Phase 5: plan, trial date and requests for a trial
+const pt = await A.call('POST', '/api/platform/companies/beta', { plan: 'Trial', trial_ends_on: '2020-01-31' });
+ok('a plan and trial end date can be set', pt.status === 200 && pt.data.plan === 'Trial' && pt.data.trial_ends_on === '2020-01-31', `${pt.status} ${pt.err}`);
+const bt = (await A.call('GET', '/api/platform/companies')).data.companies.find((c) => c.slug === 'beta');
+ok('the panel shows the trial has ended', bt.plan === 'Trial' && bt.trial_days_left < 0, JSON.stringify({ plan: bt.plan, d: bt.trial_days_left }));
+ok('a wrong trial date is refused', (await A.call('POST', '/api/platform/companies/beta', { trial_ends_on: 'soon' })).status === 400);
+const tcfg = await raw('alpha.test', 'GET', '/api/public/trial-config');
+ok('the trial page is on at the main address', tcfg.json && tcfg.json.data.enabled === true);
+const tcfgB = await raw('beta.test', 'GET', '/api/public/trial-config');
+ok("and off at a customer company's address", tcfgB.json && tcfgB.json.data.enabled === false);
+const treq = { company_name: 'Gamma Builders ' + run, contact_name: 'Ravi Test', phone: '9876543210', email: `ravi-${run}@example.com`, city: 'Thane', project_count: 3, message: 'Two towers', consent: true, token: 'ok-token' };
+ok('a trial request without the person check is refused', (await raw('alpha.test', 'POST', '/api/public/trial-request', { ...treq, token: 'bad' })).status === 403);
+ok('a trial request with a wrong mobile number is refused', (await raw('alpha.test', 'POST', '/api/public/trial-request', { ...treq, phone: '12345' })).status === 400);
+ok("a trial request at a customer company's address is refused", (await raw('beta.test', 'POST', '/api/public/trial-request', treq)).status === 503);
+const tr = await raw('alpha.test', 'POST', '/api/public/trial-request', treq);
+ok('a proper trial request is received', tr.status === 200 && tr.json.data.received === true, `${tr.status} ${JSON.stringify(tr.json)}`);
+const tl = await A.call('GET', '/api/platform/trials');
+const mine = tl.data && tl.data.requests.find((r) => r.company_name === treq.company_name);
+ok('the operator sees it, new, with +91 number', mine && mine.status === 'new' && mine.phone === '+919876543210', JSON.stringify(mine));
+ok("a customer company's Owner cannot list trial requests", (await B.call('GET', '/api/platform/trials')).status === 403);
+const notes = JSON.stringify((await A.call('GET', '/api/notifications')).data || '');
+ok('the operator gets a notification', notes.includes('Trial request: ' + treq.company_name));
+const tu = await A.call('POST', '/api/platform/trials/' + (mine && mine.id), { status: 'added' });
+ok('a request can be marked added', tu.status === 200 && tu.data.status === 'added', `${tu.status} ${tu.err}`);
+ok('a wrong status is refused', (await A.call('POST', '/api/platform/trials/' + (mine && mine.id), { status: 'maybe' })).status === 400);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

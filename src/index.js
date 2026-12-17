@@ -2018,7 +2018,7 @@ router.get('/api/export/:what', async (req, env) => {
 });
 
 // Tables are read in parts so one request or cron run never goes near the free plan's 50-queries-per-run cap.
-const EXPORT_TABLES = ['projects', 'platform_companies', 'parties', 'apr_items', 'apr_events', 'approval_delegates', 'drw_drawings', 'drw_revisions', 'site_milestones', 'site_dprs', 'site_snags', 'pro_vendors', 'pro_rfqs', 'pro_quotes', 'pro_pos', 'pro_po_items', 'pro_grns', 'pro_bills',
+const EXPORT_TABLES = ['projects', 'platform_companies', 'platform_trial_requests', 'parties', 'apr_items', 'apr_events', 'approval_delegates', 'drw_drawings', 'drw_revisions', 'site_milestones', 'site_dprs', 'site_snags', 'pro_vendors', 'pro_rfqs', 'pro_quotes', 'pro_pos', 'pro_po_items', 'pro_grns', 'pro_bills',
     'sal_leads', 'sal_activities', 'sal_visits', 'sal_inventory', 'sal_partners', 'sal_bookings', 'sal_plan_stages', 'sal_demands', 'sal_receipts', 'documents', 'audit_log',
     'pro_grn_items', 'pro_payments', 'ppl_staff', 'ppl_hiring', 'ppl_candidates', 'sal_brokerage_payments', 'sal_refunds', 'sal_interest_waivers', 'sal_hold_log', 'sal_hold_tokens', 'sal_checkins', 'sal_tds_credits', 'sal_letter_templates', 'sal_possession_funds', 'dlp_tickets', 'chs_vault_items', 'plan_library', 'sal_handover_slots', 'sal_fitout_noc', 'chs_expenses', 'chs_society', 'chs_committee', 'site_ms_signoffs', 'site_wing_progress', 'sal_price_matrix', 'sal_plc_rules', 'mkt_spend', 'brands', 'counters',
     'pro_indents', 'pro_indent_items', 'pro_rfq_items', 'pro_quote_items',
@@ -2639,7 +2639,7 @@ registerM2Step2(router, { withAuth, json, serverError, visibleProjectIds, getSet
 registerSales3(router, { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr, encryptSetting, decryptSetting, csvBom, printBrand, shared: salesShared });
 registerSignup(router, { withAuth, json, serverError, nowStr, getCurrentUser, authFailure, mfaRequiredRoles, sendMail, escHtml, publicBase, clientIp, checkRateLimit });
 registerDelete(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
-registerPlatform(router, { withAuth, json });
+registerPlatform(router, { withAuth, json, clientIp, checkRateLimit, sendMail });
 
 // ---------- Branding routes ----------
 router.get('/api/branding', async (req, env) => {
