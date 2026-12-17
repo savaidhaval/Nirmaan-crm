@@ -1,7 +1,7 @@
 // pwreset.js — "Forgot password?" on the sign-in screen (Dec 2026).
 // Step 1: the person types their email and gets a one-time link (30 minutes) from this company's own address.
 // Step 2: the link opens /#reset=<secret>; the secret is taken out of the address bar at once and the person picks a new password.
-// The server answers the same way whether or not the email has an account. Loaded after oneproject.js.
+// The server answers the same way whether or not the email has an account. Loaded just before oneproject.js (which must stay last).
 
 (function () {
   const ICON_MAIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>';
