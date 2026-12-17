@@ -2,21 +2,44 @@
 
 import { sendSmtp } from './smtp.js';
 import { getSetting } from './settings.js';
+import { loadTenants, tenantEnv } from './tenants.js';
+import { companyControls } from './platform.js';
 import { buildWorkQueue, escalationMap } from './workqueue.js';
 import { collectExpiry } from '../routes/expiry.js';
 
 const nowStr = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
 export const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export async function getEmailConfig(env) {
+// opts.own: only this company's own settings (the Email settings screen); never another company's sender details.
+export async function getEmailConfig(env, opts = {}) {
   const g = (k, d) => getSetting(env, k).then((v) => (v === null || v === undefined || v === '' ? d : v));
-  return {
+  const cfg = {
     provider: await g('email.provider', 'smtp'),
     host: await g('smtp.host', ''), port: Number(await g('smtp.port', 465)), security: await g('smtp.security', 'ssl'),
     username: await g('smtp.username', ''), password: await g('smtp.password', ''),
     fromName: await g('smtp.from_name', 'NirmaanCRM'), fromEmail: await g('smtp.from_email', ''),
     brevoKey: await g('brevo.api_key', ''),
   };
+  // Multi-company phase 4: a company that has not set up its own email sends through the main company's sender,
+  // under its own name, unless the operator switched that off on Admin > Companies (platform_companies.shared_mail = 0).
+  if (!opts.own && !emailReady(cfg) && env.TENANT && !env.TENANT.primary && env.RAW_ENV) {
+    try {
+      const row = (await companyControls(env)).get(env.TENANT.slug);
+      if (!row || row.shared_mail == null || Number(row.shared_mail) !== 0) {
+        const all = loadTenants(env.RAW_ENV);
+        const main = all ? await getEmailConfig(tenantEnv(env.RAW_ENV, all.primary)) : null;
+        if (main && emailReady(main)) return { ...main, fromName: env.TENANT.name, shared: true };
+      }
+    } catch (e) { /* keep the company's own (empty) settings: the send fails with the plain "not set up" message */ }
+  }
+  return cfg;
+}
+
+// Can this configuration send at all? (the same checks sendViaSmtp / sendViaBrevo make)
+export function emailReady(cfg) {
+  if (!cfg) return false;
+  if (cfg.provider === 'brevo_api') return !!(cfg.brevoKey && cfg.fromEmail);
+  return !!(cfg.host && cfg.username && cfg.password && cfg.fromEmail);
 }
 
 // Queue + send. Pass { logId } to retry an existing log row instead of creating a new one.

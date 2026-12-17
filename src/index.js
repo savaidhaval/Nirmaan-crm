@@ -9,8 +9,8 @@ import {
 import { userCan, visibleProjectIds } from './core/permissions.js';
 import { getSetting, setSetting, appKeyBytes } from './core/settings.js';
 import { query, withLongInLists } from './core/db.js';
-import { resolveTenant, tenantEnv, cronTenants, tenantKey, suspendedResponse } from './core/tenants.js';
-import { sendMail, retryFailedEmails, sendDigest, buildDigest, notifyMissingDprs, getEmailConfig, esc as escHtml } from './core/mail.js';
+import { resolveTenant, tenantEnv, cronTenants, tenantKey, suspendedResponse, googleCallbackBase, googleStatePrefix, tenantForGoogleCallback } from './core/tenants.js';
+import { sendMail, retryFailedEmails, sendDigest, buildDigest, notifyMissingDprs, getEmailConfig, emailReady, esc as escHtml } from './core/mail.js';
 import { buildWorkQueue } from './core/workqueue.js';
 import { bookingFileChecklist, setFileChecklistItem, fileItemLabel } from './core/checklists.js';
 import * as gdrive from './core/gdrive.js';
@@ -2824,9 +2824,10 @@ router.post('/api/share-links/:id/revoke', async (req, env) => {
 // ---------- Email routes ----------
 router.get('/api/email/settings', async (req, env) => {
   return withAuth(req, env, 'users_settings', 'V', async (req, env) => {
-    const c = await getEmailConfig(env);
+    const c = await getEmailConfig(env, { own: true });   // this company's own settings only, never the main company's sender
+    const shared = !emailReady(c) && !!(await getEmailConfig(env)).shared;
     return json({ ok: true, data: { provider: c.provider, host: c.host, port: c.port, security: c.security, username: c.username, from_name: c.fromName, from_email: c.fromEmail,
-      password_set: !!c.password, brevo_key_set: !!c.brevoKey, otp_enabled: (await getSetting(env, 'email.otp_enabled')) === 'on' } });
+      password_set: !!c.password, brevo_key_set: !!c.brevoKey, otp_enabled: (await getSetting(env, 'email.otp_enabled')) === 'on', shared_sender: shared } });
   });
 });
 
@@ -3247,8 +3248,8 @@ router.post('/api/storage/google/start', async (req, env) => {
       if (user.role !== 'owner') {
         return json({ ok: false, error: 'Only the Owner can connect Google Drive.' }, 403);
       }
-      const redirectUri = `${publicBase(env, req)}/api/storage/google/callback`;
-      const { authUrl, state, verifier, expiresAt, stateHash } = await gdrive.makeOAuthStartAsync(env, redirectUri, user.user_id);
+      const redirectUri = `${googleCallbackBase(env) || publicBase(env, req)}/api/storage/google/callback`;
+      const { authUrl, state, verifier, expiresAt, stateHash } = await gdrive.makeOAuthStartAsync(env, redirectUri, user.user_id, googleStatePrefix(env));
 
       // Store state in oauth_states (single-use, CSRF + PKCE protection)
       const verifierEnc = await encryptSetting(env, verifier);
@@ -3264,13 +3265,14 @@ router.post('/api/storage/google/start', async (req, env) => {
   });
 });
 
-function driveResultPage(ok, msg) {
+function driveResultPage(ok, msg, base = '') {
   const e = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:system-ui,sans-serif;max-width:520px;margin:12vh auto;padding:0 20px;text-align:center">
-    <h2>${ok ? 'Google Drive connected' : 'Google Drive was not connected'}</h2><p>${e(msg)}</p><p><a href="/#storage">Back to NirmaanCRM</a></p></body>`;
+    <h2>${ok ? 'Google Drive connected' : 'Google Drive was not connected'}</h2><p>${e(msg)}</p><p><a href="${e(base)}/#storage">Back to NirmaanCRM</a></p></body>`;
 }
 
 router.get('/api/storage/google/callback', async (req, env) => {
+  const page = (ok, msg) => driveResultPage(ok, msg, publicBase(env, req));   // back link to this company's own address
   try {
     const url = new URL(req.url);
     const code = url.searchParams.get('code');
@@ -3278,7 +3280,7 @@ router.get('/api/storage/google/callback', async (req, env) => {
     const error = url.searchParams.get('error');
 
     if (error) {
-      return new Response(driveResultPage(false, 'Google said: ' + error + '. If it says access_denied, add your Gmail under Test users on the OAuth consent screen.'), { status: 400, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      return new Response(page(false, 'Google said: ' + error + '. If it says access_denied, add your Gmail under Test users on the OAuth consent screen.'), { status: 400, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }
     if (!code || !state) {
       return new Response('Missing sign-in parameters.', { status: 400, headers: { 'Content-Type': 'text/html' } });
@@ -3287,7 +3289,7 @@ router.get('/api/storage/google/callback', async (req, env) => {
     const stateHash = base64urlEncode(await sha256Bytes(new TextEncoder().encode(state)));
     const row = await env.DB.prepare('SELECT * FROM oauth_states WHERE state_hash = ? AND purpose = \'gdrive\' AND used_at IS NULL AND expires_at > datetime(\'now\')').bind(stateHash).first();
     if (!row) {
-      return new Response(driveResultPage(false, 'This sign-in link is no longer valid. Go back and press Connect again.'), { status: 410, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      return new Response(page(false, 'This sign-in link is no longer valid. Go back and press Connect again.'), { status: 410, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }
 
     const user = await env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(row.user_id).first();
@@ -3296,7 +3298,7 @@ router.get('/api/storage/google/callback', async (req, env) => {
     }
 
     const verifier = await decryptSetting(env, row.verifier_enc);
-    const redirectUri = `${publicBase(env, req)}/api/storage/google/callback`;
+    const redirectUri = `${googleCallbackBase(env) || publicBase(env, req)}/api/storage/google/callback`;
 
     const tokens = await gdrive.exchangeCode(env, code, verifier, redirectUri);
 
@@ -3324,9 +3326,9 @@ router.get('/api/storage/google/callback', async (req, env) => {
         rootFolderId = created.id;
       }
     } catch (e) {
-      return new Response(driveResultPage(false, 'Connected to Google, but the NirmaanCRM folder could not be created: ' + e.message), { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      return new Response(page(false, 'Connected to Google, but the NirmaanCRM folder could not be created: ' + e.message), { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }
-    if (!rootFolderId) return new Response(driveResultPage(false, 'Google did not return a folder id.'), { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    if (!rootFolderId) return new Response(page(false, 'Google did not return a folder id.'), { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 
     // Mark state as used
     await env.DB.prepare('UPDATE oauth_states SET used_at = ? WHERE state_hash = ?').bind(now, row.state_hash).run();
@@ -3345,7 +3347,7 @@ router.get('/api/storage/google/callback', async (req, env) => {
 
     return Response.redirect(`${publicBase(env, req)}/#drive=ok`, 302);
   } catch (e) {
-    return new Response(driveResultPage(false, 'Sign-in failed: ' + e.message), { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    return new Response(page(false, 'Sign-in failed: ' + e.message), { status: 500, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   }
 });
 
@@ -3824,6 +3826,7 @@ export default {
     try {
       // Which company is this address? Each company has its own database (core/tenants.js).
       const t = resolveTenant(rawEnv, url.hostname);
+      if (t.mode === 'tenant' && path === '/api/storage/google/callback') t.tenant = tenantForGoogleCallback(rawEnv, t.tenant, url.searchParams.get('state'));   // shared Drive sign-in address
       if (t.mode === 'redirect') return Response.redirect(`https://${t.tenant.hosts[0]}${url.pathname}${url.search}`, 308);
       if (t.mode === 'tenant' && path !== '/api/health' && await isPaused(rawEnv, t.tenant)) return suspendedResponse(t.tenant, path);   // paused in TENANTS or from the control panel
       env = tenantEnv(rawEnv, t.tenant);

@@ -1322,6 +1322,7 @@ async function loadEmailSettings() {
     const s = (await api('/api/email/settings')).data;
     const presets = { custom: ['', 465, 'ssl'], gmail: ['smtp.gmail.com', 465, 'ssl'], zoho: ['smtp.zoho.in', 465, 'ssl'], hostinger: ['smtp.hostinger.com', 465, 'ssl'], outlook: ['smtp.office365.com', 587, 'starttls'] };
     $('email-box').innerHTML = `
+      ${s.shared_sender ? '<div class="card" style="margin-bottom:12px"><b>Using the NirmaanCRM sender for now</b><p class="help">Your login codes and emails go out under your company name through the NirmaanCRM mail account. Fill this in to send from your own address instead.</p></div>' : ''}
       <p class="help">Emails go from your own company address. Gmail, Zoho and Outlook need an <b>app password</b>, not your normal one. The password is stored encrypted.</p>
       <div class="field"><label>Provider preset</label><select id="em-preset">${Object.keys(presets).map((k) => `<option value="${k}">${k === 'custom' ? 'Custom / other' : k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></div>
       <div class="field"><label>Send using</label><select id="em-provider"><option value="smtp"${s.provider === 'smtp' ? ' selected' : ''}>My own mail server (SMTP)</option><option value="brevo_api"${s.provider === 'brevo_api' ? ' selected' : ''}>Brevo (API key)</option></select></div>

@@ -1,4 +1,4 @@
-# One CRM, many companies (multi-company phases 1-3)
+# One CRM, many companies (multi-company phases 1-4)
 
 NirmaanCRM can serve many real estate companies from one Worker and one copy of the code. **Every company has its own
 D1 database**, chosen from the web address the person opens. One company's people, projects, buyers and money records
@@ -70,9 +70,19 @@ After signing in, everyone lands on the Welcome page: My work, then **Choose you
 are on (figures: units sold, overdue dues, last site report), last-opened first, with a search box above 6 projects.
 Someone on a single project goes straight into it. Inside a project, the chip at the top switches project in two taps.
 
+## Each company's Drive, email and backups (phase 4)
+- **Drive**: the company's Owner opens Storage and presses Connect Google Drive, signing in with the company's own Google
+  account. Files and nightly backups go to a NirmaanCRM folder in that account. Google sends the sign-in back to the main
+  address with the company's slug at the start of the state; the Worker answers it from that company's database. Only
+  `https://crm.ssavai.com/api/storage/google/callback` needs to be in the Google OAuth client. While the Google app is in
+  Testing, add each company Owner's Gmail under Test users (or publish the app).
+- **Email**: until a company fills in Email settings, its mail goes through the main company's sender under its own
+  name. Switch off per company in Admin > Companies > Limits and email. The company never sees the main sender's details.
+- **Backups**: the nightly backup runs for each active company into that company's own Drive. Without a connected
+  Drive it fails and tells that company's Owner; the Companies screen shows each company's last backup.
+
 ## Not yet (later phases)
-Each company's own Google Drive, email sender and Google sign-in
-addresses (phase 4; each company's address must be added to the Google OAuth client); plans and billing (phase 5);
+Plans and billing (phase 5);
 isolation tests and restore drill per company (phase 6).
 
 ## Tests

@@ -25,7 +25,7 @@ export async function companyControls(env, fresh = false) {
   if (!db) return new Map();
   if (!fresh && Date.now() - cache.at < TTL_MS) return cache.rows;
   try {
-    const r = await db.prepare('SELECT slug, status, max_users, max_projects, note, updated_at FROM platform_companies').all();
+    const r = await db.prepare('SELECT * FROM platform_companies').all();   // * so a newer column never breaks pausing before its migration runs
     cache = { at: Date.now(), rows: new Map((r.results || []).map((x) => [x.slug, x])) };
   } catch (e) {
     cache = { at: Date.now(), rows: new Map() };   // before migration 0065 runs there is no table: nothing is paused or limited

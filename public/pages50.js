@@ -24,6 +24,8 @@ async function renderPlatform(main) {
           <div><b>${c.projects}</b>${c.max_projects ? ' of ' + c.max_projects : ''} projects</div>
           <div>Last sign-in: ${platformDate50(c.last_login_at)}</div>
           <div>Last backup: ${c.last_backup ? platformDate50(c.last_backup.at) + ' (' + esc(c.last_backup.status) + ')' : 'none yet'}</div>
+          <div>Google Drive: ${c.drive ? esc(c.drive) : 'not connected'}</div>
+          <div>Email: ${c.own_mail ? 'own sender' : (c.shared_mail ? 'main company sender, under their name' : 'not set up')}</div>
         </div>`}
         ${c.note ? `<p class="help" style="margin-top:8px">Note: ${esc(c.note)}</p>` : ''}
         ${c.paused_in === 'settings_file' ? '<p class="help">Paused in the settings file (wrangler.toml); resume it there.</p>' : ''}
@@ -50,16 +52,17 @@ function platformLimits50(c, done) {
   const box = $('pf-body');
   const form = document.createElement('div');
   form.className = 'card'; form.style.margin = '12px 0';
-  form.innerHTML = `<h2>${esc(c.name)}: limits</h2><p class="help">Leave a box empty for no limit.</p>
+  form.innerHTML = `<h2>${esc(c.name)}: limits and email</h2><p class="help">Leave a box empty for no limit.</p>
     <div class="grid"><div class="field"><label>Most active users</label><input id="pf-mu" type="number" min="1" inputmode="numeric" value="${c.max_users || ''}"></div>
     <div class="field"><label>Most projects</label><input id="pf-mp" type="number" min="1" inputmode="numeric" value="${c.max_projects || ''}"></div></div>
     <div class="field"><label>Note (plan, renewal date…)</label><input id="pf-note" maxlength="500" value="${esc(c.note || '')}"></div>
+    <label class="check"><input type="checkbox" id="pf-sm"${c.shared_mail ? ' checked' : ''}> Until they set up their own email, send their emails (login codes, demands) through your sender, under their company name</label>
     <div class="row-btns"><button class="btn btn-primary" id="pf-save">Save</button><button class="btn" id="pf-cancel">Cancel</button></div>`;
   box.prepend(form); form.scrollIntoView({ behavior: 'smooth' });
   $('pf-cancel').onclick = () => form.remove();
   $('pf-save').onclick = async () => {
     try {
-      await api('/api/platform/companies/' + encodeURIComponent(c.slug), { method: 'POST', body: { max_users: $('pf-mu').value ? Number($('pf-mu').value) : null, max_projects: $('pf-mp').value ? Number($('pf-mp').value) : null, note: $('pf-note').value } });
+      await api('/api/platform/companies/' + encodeURIComponent(c.slug), { method: 'POST', body: { max_users: $('pf-mu').value ? Number($('pf-mu').value) : null, max_projects: $('pf-mp').value ? Number($('pf-mp').value) : null, note: $('pf-note').value, shared_mail: $('pf-sm').checked } });
       toast('Saved.'); done();
     } catch (e) { toast(e.message, 6000); }
   };

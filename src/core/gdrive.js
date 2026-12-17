@@ -95,14 +95,16 @@ function sha256Sync(bytes) {
   throw new Error('use async');
 }
 
-export async function makeOAuthStartAsync(env, redirectUri, userId) {
+// statePrefix: '<slug>.' for a company other than the primary one, so the shared callback on the primary address
+// knows which company's database holds this sign-in (multi-company phase 4).
+export async function makeOAuthStartAsync(env, redirectUri, userId, statePrefix = '') {
   const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
   const verifier = base64urlEncode(verifierBytes);
   // PKCE S256: hash the verifier STRING (ASCII), not the raw random bytes.
   const challengeBytes = await sha256(new TextEncoder().encode(verifier));
   const challenge = base64urlEncode(challengeBytes);
   const stateBytes = crypto.getRandomValues(new Uint8Array(16));
-  const state = base64urlEncode(stateBytes);
+  const state = statePrefix + base64urlEncode(stateBytes);
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString().replace('T', ' ').substring(0, 19);
 
   const params = new URLSearchParams({

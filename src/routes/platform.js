@@ -36,8 +36,13 @@ async function stats(db) {
         (SELECT COUNT(*) FROM projects WHERE deleted_at IS NULL) AS projects,
         (SELECT MAX(last_login_at) FROM users WHERE deleted_at IS NULL) AS last_login_at,
         (SELECT status FROM backup_log ORDER BY id DESC LIMIT 1) AS backup_status,
-        (SELECT COALESCE(finished_at, started_at) FROM backup_log ORDER BY id DESC LIMIT 1) AS backup_at`).first()) || {};
-    return { users: Number(x.users || 0), owners: Number(x.owners || 0), projects: Number(x.projects || 0), last_login_at: x.last_login_at || null, last_backup: x.backup_at ? { status: x.backup_status, at: x.backup_at } : null };
+        (SELECT COALESCE(finished_at, started_at) FROM backup_log ORDER BY id DESC LIMIT 1) AS backup_at,
+        (SELECT value_json FROM settings WHERE key = 'storage.gdrive.status') AS drive_status,
+        (SELECT value_json FROM settings WHERE key = 'storage.gdrive.account_email') AS drive_email,
+        (SELECT COUNT(*) FROM settings WHERE key IN ('smtp.host', 'brevo.api_key') AND value_json NOT IN ('', '""', 'null')) AS mail_set`).first()) || {};
+    const plain = (v) => { try { const j = JSON.parse(v); return typeof j === 'string' ? j : ''; } catch (e) { return String(v || ''); } };
+    const drive = plain(x.drive_status) === 'connected' ? (plain(x.drive_email) || 'connected') : null;
+    return { drive, own_mail: Number(x.mail_set || 0) > 0, users: Number(x.users || 0), owners: Number(x.owners || 0), projects: Number(x.projects || 0), last_login_at: x.last_login_at || null, last_backup: x.backup_at ? { status: x.backup_status, at: x.backup_at } : null };
   } catch (e) {
     console.error('platform stats', e.message);
     return { error: 'Could not read this company\'s database (it may need its migrations).' };
@@ -68,6 +73,7 @@ export function registerPlatform(router, { withAuth, json }) {
         slug: t.slug, name: t.name, city: t.city || '', address: t.hosts[0] || null, primary: !!t.primary,
         status: paused ? 'paused' : 'active', paused_in: t.status === 'suspended' ? 'settings_file' : (paused ? 'panel' : null),
         max_users: c.max_users || null, max_projects: c.max_projects || null, note: c.note || '', updated_at: c.updated_at || null,
+        shared_mail: !t.primary && (c.shared_mail == null || Number(c.shared_mail) !== 0),
         owner_email: t.owner_email || null,
         ...(await stats(t._db)),
       });
@@ -86,18 +92,21 @@ export function registerPlatform(router, { withAuth, json }) {
     const mu = limitValue(body.max_users), mp = limitValue(body.max_projects);
     if (!mu.ok || !mp.ok) return json({ ok: false, error: `Limits must be whole numbers from 1 to ${LIMIT_MAX}, or empty for no limit.` }, 400);
     const note = String(body.note || '').slice(0, 500);
+    if (body.shared_mail !== undefined && typeof body.shared_mail !== 'boolean') return json({ ok: false, error: 'Choose yes or no for the shared email sender.' }, 400);
     const cur = (await companyControls(env, true)).get(slug) || {};
-    const next = { status: status === undefined ? (cur.status || null) : status, max_users: body.max_users === undefined ? (cur.max_users || null) : mu.v, max_projects: body.max_projects === undefined ? (cur.max_projects || null) : mp.v, note: body.note === undefined ? (cur.note || '') : note };
+    const curShared = cur.shared_mail == null ? null : Number(cur.shared_mail);
+    const next = { status: status === undefined ? (cur.status || null) : status, max_users: body.max_users === undefined ? (cur.max_users || null) : mu.v, max_projects: body.max_projects === undefined ? (cur.max_projects || null) : mp.v, note: body.note === undefined ? (cur.note || '') : note, shared_mail: body.shared_mail === undefined ? curShared : (body.shared_mail ? 1 : 0) };
     const db = platformDb(env);
-    await db.prepare(`INSERT INTO platform_companies (slug, status, max_users, max_projects, note, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(slug) DO UPDATE SET status = excluded.status, max_users = excluded.max_users, max_projects = excluded.max_projects, note = excluded.note, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
-      .bind(slug, next.status, next.max_users, next.max_projects, next.note, req.user.user_id, now19()).run();
+    await db.prepare(`INSERT INTO platform_companies (slug, status, max_users, max_projects, note, shared_mail, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(slug) DO UPDATE SET status = excluded.status, max_users = excluded.max_users, max_projects = excluded.max_projects, note = excluded.note, shared_mail = excluded.shared_mail, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
+      .bind(slug, next.status, next.max_users, next.max_projects, next.note, next.shared_mail, req.user.user_id, now19()).run();
     forgetControls();
     const parts = [];
     if (next.status !== (cur.status || null)) parts.push(next.status === 'suspended' ? 'paused' : 'resumed');
     if (next.max_users !== (cur.max_users || null)) parts.push(`user limit ${next.max_users || 'none'}`);
     if (next.max_projects !== (cur.max_projects || null)) parts.push(`project limit ${next.max_projects || 'none'}`);
     if (next.note !== (cur.note || '')) parts.push('note changed');
+    if (next.shared_mail !== curShared) parts.push(next.shared_mail === 0 ? 'shared email sender off' : 'shared email sender on');
     await audit(env, req.user.user_id, 'platform_update', 'platform_companies', null, `${t.name} (${slug}): ${parts.join(', ') || 'no change'}`);
     return json({ ok: true, data: { slug, ...next } });
   }));
