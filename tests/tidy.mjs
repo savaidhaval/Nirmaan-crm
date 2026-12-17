@@ -33,7 +33,7 @@ const after = (await o.call('GET', '/api/audit')).data.audit;
 ok('the list now starts at the clear itself', after.length >= 1 && after.length < before.length && after.some((a) => a.action === 'clear' && /Cleared \d+ audit entries/.test(a.summary)), JSON.stringify(after.slice(0, 3)));
 ok('older entries are no longer listed', !after.some((a) => a.id === before[before.length - 1].id));
 const shown = (await o.call('GET', '/api/audit?show_cleared=1&limit=200')).data.audit;
-ok('"Show cleared" brings them back for the Owner (nothing was deleted)', shown.some((a) => a.id === before[before.length - 1].id));
+ok('"Show cleared" brings them back for the Owner (nothing was deleted)', shown.some((a) => a.id === before[0].id) && !after.some((a) => a.id === before[0].id));
 ok('the audit list still uses at most 3 statements', (await o.call('GET', '/api/audit')).n <= 3);
 
 // ---------- recent emails ----------
