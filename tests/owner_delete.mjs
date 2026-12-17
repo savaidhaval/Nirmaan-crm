@@ -188,7 +188,10 @@ try {
   ok('Empty position deleted by Owner', (await o.call('DELETE', `/api/people/hiring/${posId}`)).status === 200);
 
   ok('Project delete refused for PM', (await pm.call('DELETE', `/api/projects/${pidEmpty}`)).status === 403);
-  ok('Empty project deleted by Owner', (await o.call('DELETE', `/api/projects/${pidEmpty}`)).status === 200);
+  ok('Project delete without the typed name is refused (400)', (await o.call('DELETE', `/api/projects/${pidEmpty}`)).status === 400);
+  ok('Project delete with the wrong typed name is refused (400)', (await o.call('DELETE', `/api/projects/${pidEmpty}`, { confirm_name: 'something else' })).status === 400);
+  ok('Empty project deleted by Owner', (await o.call('DELETE', `/api/projects/${pidEmpty}`, { confirm_name: 'zz-od Empty ' + run })).status === 200);
+  ok('Project delete is in the audit log with its name', ((await o.call('GET', '/api/audit?entity=projects&action=delete')).data?.audit || []).some((a) => a.entity_id === pidEmpty && a.summary.includes('zz-od Empty')));
 
   const logs = (await o.call('GET', '/api/audit?action=delete')).data?.audit || [];
   ok('audit_log records delete entries', logs.length >= 20 && logs.every((l) => l.action === 'delete'), String(logs.length));

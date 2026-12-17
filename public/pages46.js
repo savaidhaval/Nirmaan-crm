@@ -49,11 +49,11 @@
     finance: { img: '/img/photos/finance.webp', mod: '4. Collections & RERA', title: 'Finance Rules & Interest', desc: 'Configure SBI MCLR+2% late interest, cancellation waterfall defaults, and GST periods.', tag: 'Treasury Rules' },
     reports: { img: '/img/photos/reports.webp', mod: '4. Collections & RERA', title: 'MIS Reports & CSV Exports', desc: 'Download cashflow projections, aging buckets, TDS registers, and full Excel reports.', tag: 'Analytics' },
 
-    // 5. Possession & Society
-    possession: { img: '/img/photos/possession.webp', mod: '5. Possession & Society', title: 'Possession & Handover Chain', desc: 'Clear six-point no-dues, send formal notices, schedule buyer key-collection slots, and issue fit-out NOCs.', tag: 'Key Handover' },
-    snags: { img: '/img/photos/snags.webp', mod: '5. Possession & Society', title: 'Snags & 5-Year DLP Helpdesk', desc: 'Pin flat inspection defects on floor plans, route QR resident complaints, and raise contractor back-charges.', tag: 'Defect Inspection' },
-    dlp: { img: '/img/photos/dlp.webp', mod: '5. Possession & Society', title: 'Defect Liability Helpdesk', desc: 'Track post-possession repairs within statutory SLA deadlines and recover vendor repair costs.', tag: '5-Year DLP' },
-    chs: { img: '/img/photos/chs.webp', mod: '5. Possession & Society', title: 'Society Vault & Conveyance', desc: 'Manage provisional/registered CHS milestones, managing committee, CA expenses & handover ZIP binder.', tag: 'CHS Conveyance' },
+    // 5. Handover & Society
+    possession: { img: '/img/photos/possession.webp', mod: '5. Handover & Society', title: 'Flat Handover Chain', desc: 'Clear six-point no-dues, send formal notices, schedule buyer key-collection slots, and issue fit-out NOCs.', tag: 'Key Handover' },
+    snags: { img: '/img/photos/snags.webp', mod: '5. Handover & Society', title: 'Snags & 5-Year DLP Helpdesk', desc: 'Pin flat inspection defects on floor plans, route QR resident complaints, and raise contractor back-charges.', tag: 'Defect Inspection' },
+    dlp: { img: '/img/photos/dlp.webp', mod: '5. Handover & Society', title: 'Defect Liability Helpdesk', desc: 'Track post-possession repairs within statutory SLA deadlines and recover vendor repair costs.', tag: '5-Year DLP' },
+    chs: { img: '/img/photos/chs.webp', mod: '5. Handover & Society', title: 'Society Papers & Conveyance', desc: 'Manage provisional/registered CHS milestones, managing committee, CA expenses & handover ZIP binder.', tag: 'CHS Conveyance' },
 
     // People, Library & Admin
     people: { img: '/img/photos/people.webp', mod: 'People & Team', title: 'Staff Directory & Hiring', desc: 'Manage engineering & site staff, open positions, and candidate interview schedules.', tag: 'Team & HR' },

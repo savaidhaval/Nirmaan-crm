@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Owner tidy-up options and clearer Module 5 names (Dhaval's list, Dec 2026):
+  - **Clear audit log** (Audit log screen) and **Clear recent emails** (Email settings screen), Owner only. Choose what to keep (nothing, 7, 30, 90 or 365 days) and type CLEAR. The older rows leave the screen but are not deleted: the audit log is tamper-locked in the database on purpose, and sent emails still count toward the daily demand-email limit. "Show cleared" brings them back for the Owner; the nightly backup keeps them; every clear is written to the audit log with the Owner's name and how many rows. No migration (the cut-off is kept in `counters`).
+  - **Delete project** (Projects screen, Owner only) now asks you to type the project's name, works from the Archived list too, and when a project holds bookings, receipts, purchase orders, bills or work orders it says why and points to Archive instead (money records are never deleted). The audit entry names the project.
+  - Menu group "5. Possession & Society" is now **"5. Handover & Society"**; screens renamed "Flat handover" (was Possession & handover) and "Society papers" (was Society handover vault). Snags and Defect helpdesk unchanged.
+  - Fixed: Admin > Companies showed up inside "5. Handover & Society" once a project was open.
+  - Tests: `tests/tidy.mjs` (25 checks), added to CI; `owner_delete.mjs` and `many_projects.mjs` send the typed name. Service-worker cache v74; new file `public/tidy.js`.
 - Multi-company phase 5, plans and trials (no billing yet, Dhaval's choice):
   - Admin > Companies: each company can carry a plan name and a trial end date (button "Plan & limits"); the card shows the plan and days left, in red once the trial has ended. Nothing is charged and nothing is switched off automatically.
   - New public page "Try NirmaanCRM" (`/trial.html`): a builder fills in company, name, phone, email, city and number of projects. It does not create a company (that needs a new database and a deploy); it lands as a trial request on the Companies screen, notifies the main Owner and emails them. The Owner marks it Contacted, Added as a company or Declined. Protected by Turnstile (the same keys as the enquiry form), a hidden trap field and 3 requests per hour per connection. Migration 0067.

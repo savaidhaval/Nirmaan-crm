@@ -49,7 +49,7 @@ bookingDetail = async function (id) {
   const anchor = modal.querySelector('#nd-box'); modal.insertBefore(box, anchor ? anchor.nextSibling : modal.querySelector('.modal-actions'));
   const draw = async () => {
     let f; try { f = (await api(`/api/sales/bookings/${id}/fitout`)).data; } catch (e) { box.remove(); return; }
-    const ho = f.handover; if (!ho) { box.innerHTML = '<b>Handover steps</b><p class="muted">Open the handover first (Possession &amp; handover).</p>'; return; }
+    const ho = f.handover; if (!ho) { box.innerHTML = '<b>Handover steps</b><p class="muted">Open the handover first (Flat handover).</p>'; return; }
     const done = ho.status === 'handed_over', mgr = ['owner', 'pm'].includes(currentUser.role), money = ['owner', 'pm', 'accounts'].includes(currentUser.role);
     box.innerHTML = `<b>Handover steps</b>
       <p class="muted">Possession notice: ${ho.notice_on ? 'issued ' + esc(ho.notice_on) + ', pay by ' + esc(ho.notice_due_on) : 'not issued'} · Joint inspection: ${ho.inspection_on ? 'signed ' + esc(ho.inspection_on) + ' by ' + esc(ho.inspection_name) : 'not done'} · Handover time: ${f.slot ? esc(f.slot.slot_on) + ' ' + esc(f.slot.start_time) : 'not chosen'}</p>
@@ -80,7 +80,7 @@ bookingDetail = async function (id) {
   draw();
 };
 
-// ---------- handover slots (Possession & handover screen) ----------
+// ---------- handover slots (Flat handover screen) ----------
 const _renderPossession42 = renderPossession;
 renderPossession = async function (main) {
   await _renderPossession42(main);
@@ -127,7 +127,7 @@ renderDlp = async function (main) {
 };
 PAGES.dlp = (m) => renderDlp(m);
 
-// ---------- society handover vault: formation, costs and statement, binder ----------
+// ---------- Society papers screen: formation, costs and statement, binder ----------
 const _renderChsVault42 = renderChsVault;
 renderChsVault = async function (main) {
   await _renderChsVault42(main);
