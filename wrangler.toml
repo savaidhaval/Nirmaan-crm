@@ -28,6 +28,8 @@ crons = ["30 2 * * *", "30 13 * * *", "30 * * * *", "30 20 * * *", "*/15 * * * *
 [vars]
 ENVIRONMENT = "production"
 EXTERNAL_URL = "https://crm.ssavai.com"
+# Read copies of the database for lists and reports (src/core/readcopies.js). Leave "off" until docs/OPERATIONS.md, "Many more users", says it is worth it.
+DB_READ_COPIES = "off"
 # Company directory (src/core/tenants.js). Each company: its own web address(es) and its own D1 database binding.
 # To add a company: create its database (npx wrangler d1 create nirmaan-db-<slug>), add a [[d1_databases]] block with
 # binding DB_<SLUG>, add an entry here, set its secrets (OWNER_PASSWORD_<SLUG>), then deploy. Deploy applies the

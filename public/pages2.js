@@ -86,7 +86,11 @@ async function filePhotos(kind, uuid, projectId, files, serverId) {
   for (const f of files) {
     const blob = await compressFile(f);
     const rec = { uuid, entity: kind, projectId, blob, name: f.name, title: 'Site photo' };
-    if (serverId) { try { await uploadPhoto(rec, serverId); continue; } catch (e) { if (!(e instanceof TypeError || !navigator.onLine)) { toast(e.message, 5000); continue; } } }
+    if (serverId) { try { await uploadPhoto(rec, serverId); continue; } catch (e) {
+      // refused for good (wrong kind of file, too big): say why. No signal or a busy server: keep it and send it later.
+      if (navigator.onLine && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) { toast(e.message, 5000); continue; }
+      saveMapEntry(uuid, serverId);   // the later send looks the report up here
+    } }
     try { await queuePhoto(rec); } catch (e) { toast('Could not keep the photo on this phone.', 5000); }
   }
 }

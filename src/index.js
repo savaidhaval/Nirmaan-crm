@@ -9,7 +9,10 @@ import {
 } from './core/auth.js';
 import { userCan, visibleProjectIds } from './core/permissions.js';
 import { getSetting, setSetting, getAllSettings, forgetSettings, appKeyBytes } from './core/settings.js';
-import { query, readTogether, withLongInLists } from './core/db.js';
+import { query, readTogether, withLongInLists, countStatements } from './core/db.js';
+import { tooMany, heavyTurn, databaseBusy } from './core/overload.js';
+import { wantsReadCopies, openSession } from './core/readcopies.js';
+import { tidyUp, warnWhenBig } from './core/growth.js';
 import { resolveTenant, tenantEnv, cronTenants, tenantKey, suspendedResponse, googleCallbackBase, googleStatePrefix, tenantForGoogleCallback } from './core/tenants.js';
 import { sendMail, retryFailedEmails, sendDigest, buildDigest, notifyMissingDprs, getEmailConfig, emailReady, esc as escHtml } from './core/mail.js';
 import { buildWorkQueue } from './core/workqueue.js';
@@ -167,6 +170,8 @@ router.get('/api/health', async (req, env) => {
 
 // Never send database or stack text to the browser. The detail goes to the log (wrangler tail) with a short reference.
 function serverError(e, label) {
+  const busy = databaseBusy(e);   // too many people at once, or the daily allowance is used up: say so (core/overload.js)
+  if (busy) { console.error(`[${label}] database busy:`, e.message); return busy; }
   const ref = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
   console.error(`[${label}] ref=${ref}`, e && e.stack ? e.stack : e);
   return json({ ok: false, error: `Something went wrong (ref ${ref}). Please try again. If it keeps happening, tell the Owner this reference.` }, 500);
@@ -1439,21 +1444,23 @@ router.post('/api/procurement/pos', async (req, env) => {
       if (stockId && !(await stockItemExists(env, stockId))) return json({ ok: false, error: 'That stock item does not exist.' }, 400);
       const gstBp = gst_bp !== undefined ? Number(gst_bp) : 1800;
       { const pre = poTermsStatement(env, { id: 0, gst_bp: gstBp }, amount_paise, body); if (pre.error) return json({ ok: false, error: pre.error }, 400); }
-      for (const it of items) if (it.boq_item_id && !(await boqItemInProject(env, Number(it.boq_item_id), Number(project_id)))) return json({ ok: false, error: 'A BOQ item is not in this project.' }, 400);
+      for (const boq of new Set(items.map((i) => Number(i.boq_item_id)).filter(Boolean))) if (!(await boqItemInProject(env, boq, Number(project_id)))) return json({ ok: false, error: 'A BOQ item is not in this project.' }, 400);
       const gst_paise = Math.round(amount_paise * gstBp / 10000);
       const total_paise = amount_paise + gst_paise;
       const status = 'draft';
       const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
-      // Get next PO seq
-      const counter = await env.DB.prepare('SELECT value FROM counters WHERE key = ?').bind(`po:${project_id}`).first();
-      const nextSeq = (counter ? Number(counter.value) : 0) + 1;
-      await env.DB.prepare('INSERT INTO counters (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(`po:${project_id}`, nextSeq).run();
+      // Next PO number in one statement, so two people pressing Save together never get the same number
+      const nextSeq = Number((await env.DB.prepare('INSERT INTO counters (key, value) VALUES (?, 1) ON CONFLICT(key) DO UPDATE SET value = value + 1 RETURNING value').bind(`po:${project_id}`).first()).value);
       const proj = await env.DB.prepare('SELECT code FROM projects WHERE id = ?').bind(project_id).first();
       const poNo = `PO-${proj ? proj.code : project_id}-${String(nextSeq).padStart(4, '0')}`;
       const result = await env.DB.prepare(`INSERT INTO pro_pos (project_id, vendor_id, rfq_id, po_no, po_seq, amount_paise, gst_bp, gst_paise, total_paise, terms, status, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(project_id, vendor_id, rfq_id || null, poNo, nextSeq, amount_paise, gstBp, gst_paise, total_paise, terms || '', status, user.user_id, now).run();
-      for (const it of items) {
-        const qty = Number(it.qty) || 0; const rate = Math.round(Number(it.rate_paise) || 0);
-        await env.DB.prepare('INSERT INTO pro_po_items (po_id, description, qty, unit, rate_paise, amount_paise, budget_head_id, stock_item_id, hsn, boq_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(result.meta.last_row_id, String(it.description), qty, it.unit || '', rate, Math.round(qty * rate), headId, Number(it.stock_item_id) || stockId, String(it.hsn || '').trim().slice(0, 12) || null, Number(it.boq_item_id) || null).run();
+      if (items.length) {   // every line in one statement: saved whole or not at all, however long the order is
+        const lines = items.map((it) => {
+          const qty = Number(it.qty) || 0; const rate = Math.round(Number(it.rate_paise) || 0);
+          return [String(it.description), qty, String(it.unit || ''), rate, Math.round(qty * rate), headId, Number(it.stock_item_id) || stockId, String(it.hsn || '').trim().slice(0, 12) || null, Number(it.boq_item_id) || null];
+        });
+        await env.DB.prepare(`INSERT INTO pro_po_items (po_id, description, qty, unit, rate_paise, amount_paise, budget_head_id, stock_item_id, hsn, boq_item_id)
+          SELECT ?1, value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4, value ->> 5, value ->> 6, value ->> 7, value ->> 8 FROM json_each(?2) ORDER BY key`).bind(result.meta.last_row_id, JSON.stringify(lines)).run();
       }
       if (['material_category', 'transport_paise', 'loading_paise', 'packing_paise', 'insurance_paise', 'other_charges_paise', 'delivery_date', 'payment_terms', 'category_details', 'price_basis'].some((k) => body[k] !== undefined && body[k] !== '')) {
         const fresh = await env.DB.prepare('SELECT * FROM pro_pos WHERE id = ?').bind(result.meta.last_row_id).first();
@@ -2080,8 +2087,7 @@ async function uploadBackupFile(env, name, body) {
 
 async function failBackup(env, id, e) {
   await env.DB.prepare("UPDATE backup_log SET status = 'failed', note = ?, finished_at = ? WHERE id = ?").bind(String(e.message).slice(0, 300), nowStr(), id).run();
-  const owners = await env.DB.prepare("SELECT id FROM users WHERE role = 'owner' AND active = 1").all();
-  for (const o of owners.results) await env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(o.id, 'Nightly backup did not run', String(e.message).slice(0, 200), 'storage', nowStr()).run();
+  await env.DB.prepare("INSERT INTO notifications (user_id, title, body, link, created_at) SELECT id, 'Nightly backup did not run', ?, 'storage', ? FROM users WHERE role = 'owner' AND active = 1").bind(String(e.message).slice(0, 200), nowStr()).run();
 }
 
 // Nightly backup (02:00 IST) saves part 1 to Google Drive /Backups; the next hourly runs save parts 2 and 3 (continueBackup).
@@ -3784,17 +3790,15 @@ async function approvalReminders(env) {
 async function leadSlaNudges(env) {
   const hour = new Date(Date.now() + 19800000).getUTCHours();
   if (hour < 9 || hour >= 19) return;
-  const rows = await env.DB.prepare("SELECT id, name, assigned_to, created_at FROM sal_leads WHERE deleted_at IS NULL AND status = 'new' AND first_contact_at IS NULL AND created_at < datetime('now', '-1 hours') LIMIT 50").all();
-  const mgr = await env.DB.prepare("SELECT id FROM users WHERE active = 1 AND deleted_at IS NULL AND role IN ('owner', 'pm')").all();
-  for (const l of rows.results) {
-    const late = l.created_at < new Date(Date.now() - 4 * 3600000).toISOString().replace('T', ' ').substring(0, 19);
-    const targets = late ? mgr.results.map((m) => m.id) : (l.assigned_to ? [l.assigned_to] : []);
-    for (const uid of targets) {
-      const key = `lead#${l.id}:${late ? '4h' : '1h'}`;
-      const dup = await env.DB.prepare('SELECT id FROM notifications WHERE user_id = ? AND link = ?').bind(uid, key).first();
-      if (!dup) await env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(uid, late ? `Lead waiting 4+ hours: ${l.name}` : `New lead not contacted yet: ${l.name}`, 'Please call or WhatsApp them.', key, nowStr()).run();
-    }
-  }
+  // One statement however many leads and managers there are (it was two per lead per manager, which could pass the free-plan 50).
+  // After 1 hour the salesperson is told; after 4 hours every Owner and PM. Each person is told once per lead and stage.
+  await env.DB.prepare(`WITH late AS (
+      SELECT id, name, assigned_to, created_at < datetime('now', '-4 hours') AS over4 FROM sal_leads
+      WHERE deleted_at IS NULL AND status = 'new' AND first_contact_at IS NULL AND created_at < datetime('now', '-1 hours') ORDER BY created_at DESC LIMIT 200)
+    INSERT INTO notifications (user_id, title, body, link, created_at)
+    SELECT u.id, CASE WHEN l.over4 THEN 'Lead waiting 4+ hours: ' ELSE 'New lead not contacted yet: ' END || l.name, 'Please call or WhatsApp them.', 'lead#' || l.id || CASE WHEN l.over4 THEN ':4h' ELSE ':1h' END, ?1
+    FROM late l JOIN users u ON CASE WHEN l.over4 THEN u.active = 1 AND u.deleted_at IS NULL AND u.role IN ('owner', 'pm') ELSE u.id = l.assigned_to END
+    WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.link = 'lead#' || l.id || CASE WHEN l.over4 THEN ':4h' ELSE ':1h' END)`).bind(nowStr()).run();
 }
 
 async function scheduled(event, rawEnv, ctx) {
@@ -3818,9 +3822,8 @@ function scheduledOne(event, env) {
   const who = env.TENANT ? ` [${env.TENANT.slug}]` : '';
 
   if (env.QCOUNT_LOG) {   // test builds only: count the database statements one sweep run uses (the free plan allows about 50)
-    let n = 0; const db = env.DB; const t0 = Date.now();
-    const counted = Object.assign(Object.create(env), { DB: new Proxy(db, { get(t, k) { if (k === 'prepare') return (q) => { n++; return t.prepare(q); }; const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } }) });
-    return runCron(cron, counted).then(() => console.log('QCRON', cron + who, n, Date.now() - t0)).catch((e) => console.error('cron failed', cron + who, e.message));
+    const c = { n: 0 }; const t0 = Date.now();
+    return runCron(cron, Object.assign(Object.create(env), { DB: countStatements(env.DB, c) })).then(() => console.log('QCRON', cron + who, c.n, Date.now() - t0)).catch((e) => console.error('cron failed', cron + who, e.message));
   }
   return runCron(cron, env).catch((e) => console.error('cron failed', cron + who, e.message));
 }
@@ -3841,7 +3844,7 @@ async function runCron(cron, env) {
 
   if (cron === '30 * * * *') {
     // Hourly: retry failed emails (max 3 attempts each)
-    await retryFailedEmails(env);
+    await retryFailedEmails(env, { dueOnly: true });
     await leadSlaNudges(env);
     await expireHolds(env);
     await wastageSweep(env, getSetting, nowStr);
@@ -3875,13 +3878,9 @@ async function runCron(cron, env) {
     // 19:00 IST: in-app nudge for projects with no site report today
     await notifyMissingDprs(env);
   } else if (cron === '30 20 * * *') {
-    // 02:00 IST: housekeeping — expired sessions, OTP codes and rate-limit rows
-    await env.DB.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
-    await env.DB.prepare("DELETE FROM otp_codes WHERE expires_at < datetime('now')").run();
-    await env.DB.prepare("DELETE FROM password_resets WHERE expires_at < datetime('now')").run();
-    await env.DB.prepare("DELETE FROM rate_limits WHERE window_start < datetime('now', '-2 days')").run();   // longer than the longest limit (one day)
-    await env.DB.prepare("DELETE FROM idempotency_keys WHERE created_at < datetime('now', '-1 day')").run();
-    await env.DB.prepare("DELETE FROM signup_requests WHERE status = 'verifying' AND created_at < datetime('now', '-7 days')").run();
+    // 02:00 IST: housekeeping: used-up codes and sessions, old read messages, database size (core/growth.js), then the backup
+    const { bytes } = await tidyUp(env);
+    await warnWhenBig(env, bytes, nowStr());
     await nightlyBackup(env);
   }
 }
@@ -3897,7 +3896,8 @@ export default {
     if (secure) return secure;
     if (PAGES.has(url.pathname.replace(/\.html$/, ''))) return rawEnv.ASSETS.fetch(request);
     const refused = refuseForeign(request, url.pathname);
-    return withSafetyHeaders(refused || await answer(request, rawEnv, ctx, url), url.pathname);
+    const slowDown = refused || url.pathname === '/api/health' ? null : tooMany(request, rawEnv);   // core/overload.js
+    return withSafetyHeaders(refused || slowDown || await answer(request, rawEnv, ctx, url), url.pathname);
   },
   scheduled,
 };
@@ -3916,7 +3916,11 @@ async function answer(request, rawEnv, ctx, url) {
     console.error('Company lookup failed:', err.message);
     return json({ ok: false, error: 'This address is not set up correctly. Please contact support.' }, 503);
   }
-  env = Object.assign(Object.create(env), { DB: withLongInLists(env.DB), CTX: ctx });   // CTX: work that may finish after the reply (ctx.waitUntil)   // lists of more than 100 projects (core/db.js)
+  // DB_MAIN: always the main database (sign-in and settings read it). DB: the same, or a read copy for lists (core/readcopies.js).
+  // CTX: work that may finish after the reply (ctx.waitUntil).
+  const raw = env.DB;
+  const main = withLongInLists(raw);   // lists of more than 100 projects (core/db.js)
+  env = Object.assign(Object.create(env), { DB: main, DB_MAIN: main, CTX: ctx });
   try {
     // Only one address serves the CRM: anything else (old workers.dev link, a bare IP, another domain) is sent to it.
     if (!env.TENANT && env.EXTERNAL_URL) {
@@ -3929,16 +3933,21 @@ async function answer(request, rawEnv, ctx, url) {
     }
     await ensureBootstrap(env);
     if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/b/') || path.startsWith('/brand/')) {
+      const copy = wantsReadCopies(env, request, path) ? openSession(raw, request) : null;
+      if (copy) env = Object.assign(Object.create(env), { DB: withLongInLists(copy.db) });
+      const handle = async (e) => {
+        const resp = await heavyTurn(path, env.TENANT ? env.TENANT.slug : '', () => router.handle(request, e));   // big reports take turns (core/overload.js)
+        const out = path.startsWith('/api/') ? await withApiCacheRules(request, resp) : resp;
+        return copy ? copy.finish(out) : out;
+      };
       // Test builds only (QCOUNT_LOG is set in .dev.vars / CI, never in production): report how many database statements a request used.
       if (env.QCOUNT_LOG) {
-        let n = 0; const db = env.DB;
-        const counted = Object.assign(Object.create(env), { DB: new Proxy(db, { get(t, k) { if (k === 'prepare') return (q) => { n++; return t.prepare(q); }; const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } }) });
-        const t0 = Date.now(); const resp = path.startsWith('/api/') ? await withApiCacheRules(request, await router.handle(request, counted)) : await router.handle(request, counted);
-        console.log('QC', request.method, path.replace(/\/\d+/g, '/:n'), n, Date.now() - t0, resp.status);
-        const r2 = new Response(resp.body, resp); r2.headers.set('X-Query-Count', String(n)); r2.headers.set('X-Time-Ms', String(Date.now() - t0)); return r2;
+        const c = { n: 0 }; const t0 = Date.now();
+        const resp = await handle(Object.assign(Object.create(env), { DB: countStatements(env.DB, c), DB_MAIN: countStatements(env.DB_MAIN, c) }));
+        console.log('QC', request.method, path.replace(/\/\d+/g, '/:n'), c.n, Date.now() - t0, resp.status);
+        const r2 = new Response(resp.body, resp); r2.headers.set('X-Query-Count', String(c.n)); r2.headers.set('X-Time-Ms', String(Date.now() - t0)); return r2;
       }
-      const resp = await router.handle(request, env);
-      return path.startsWith('/api/') ? await withApiCacheRules(request, resp) : resp;
+      return await handle(env);
     }
     return env.ASSETS.fetch(request);
   } catch (err) {

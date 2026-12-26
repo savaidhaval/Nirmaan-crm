@@ -1,6 +1,7 @@
 // settings.js — get/set with AES-GCM encrypt/decrypt using APP_KEY (§4.4, §5)
 
 import { tenantKey } from './tenants.js';
+import { mainDb } from './db.js';
 
 const PLAIN_PREFIX = 'plain:';
 
@@ -55,7 +56,7 @@ export async function getSetting(env, key) {
   const mine = companySettings(env);
   const hit = keep ? mine.get(key) : null;
   if (hit && Date.now() - hit.at < SETTINGS_TTL_MS) return parsed(hit.text);
-  const row = await env.DB.prepare('SELECT value_json FROM settings WHERE key = ?').bind(key).first();
+  const row = await mainDb(env).prepare('SELECT value_json FROM settings WHERE key = ?').bind(key).first();
   const text = row ? await plainText(env, row.value_json) : null;
   if (keep) mine.set(key, { at: Date.now(), text });
   return parsed(text);
@@ -63,7 +64,7 @@ export async function getSetting(env, key) {
 
 // Every saved setting in one read, for the Settings screen. Secrets are shown as [hidden].
 export async function getAllSettings(env) {
-  const { results } = await env.DB.prepare('SELECT key, value_json FROM settings').all();
+  const { results } = await mainDb(env).prepare('SELECT key, value_json FROM settings').all();
   const out = {};
   await Promise.all(results.map(async (r) => {
     if (HIDDEN_SETTING.test(r.key)) { out[r.key] = '[hidden]'; return; }
@@ -76,7 +77,7 @@ export async function setSetting(env, key, value, updatedBy) {
   let val = typeof value === 'string' ? value : JSON.stringify(value);
   const encrypted = await encryptValue(env.APP_KEY, val);
   const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
-  await env.DB.prepare(
+  await mainDb(env).prepare(
     `INSERT INTO settings (key, value_json, updated_by, updated_at)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at`
@@ -85,7 +86,7 @@ export async function setSetting(env, key, value, updatedBy) {
 }
 
 export async function deleteSetting(env, key) {
-  await env.DB.prepare('DELETE FROM settings WHERE key = ?').bind(key).run();
+  await mainDb(env).prepare('DELETE FROM settings WHERE key = ?').bind(key).run();
   forgetSettings(env, key);
 }
 

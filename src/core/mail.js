@@ -1,6 +1,7 @@
 // core/mail.js — mail provider switch: smtp | brevo_api with queue + retry (§7.8)
 
 import { sendSmtp } from './smtp.js';
+import { fetchRetry } from './retry.js';
 import { getSetting } from './settings.js';
 import { loadTenants, tenantEnv } from './tenants.js';
 import { companyControls } from './platform.js';
@@ -68,7 +69,7 @@ export async function sendMail(env, to, subject, html, opts = {}) {
     return { sent: true, error: null, logId };
   } catch (e) {
     const msg = String(e.message || e).slice(0, 400);
-    await env.DB.prepare(`UPDATE email_log SET status = 'failed', error = ?, attempts = attempts + ? WHERE id = ?`).bind(msg, SECRET_TEMPLATES[opts.template] ? 3 : 1, logId).run();
+    await env.DB.prepare(`UPDATE email_log SET status = 'failed', error = ?, attempts = attempts + ?, next_attempt_at = datetime('now', '+' || (CASE WHEN attempts = 0 THEN 40 ELSE 170 END + ?) || ' minutes') WHERE id = ?`).bind(msg, SECRET_TEMPLATES[opts.template] ? 3 : 1, Math.floor(Math.random() * 15), logId).run();
     return { sent: false, error: msg, logId };
   }
 }
@@ -80,17 +81,18 @@ async function sendViaSmtp(cfg, to, subject, html, attachments) {
 
 async function sendViaBrevo(cfg, to, subject, html) {
   if (!cfg.brevoKey || !cfg.fromEmail) throw new Error('Brevo API key and sender address are not set. Go to More → Email settings.');
-  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+  const res = await fetchRetry('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'api-key': cfg.brevoKey },
     body: JSON.stringify({ sender: { name: cfg.fromName || 'NirmaanCRM', email: cfg.fromEmail }, to: to.map((email) => ({ email })), subject, htmlContent: html }),
-  });
+  }, { tries: 2 });   // repeated only when Brevo says it did not take the message (429 or 503), so nobody gets it twice
   if (!res.ok) throw new Error(`Brevo rejected the message (${res.status}).`);
 }
 
-// Hourly: retry failed emails (max 3 attempts).
-export async function retryFailedEmails(env) {
-  const rows = await env.DB.prepare(`SELECT id, to_email, subject, body_html FROM email_log WHERE status = 'failed' AND attempts < 3 ORDER BY created_at ASC LIMIT 20`).all();
+// Hourly: retry failed emails (max 3 attempts). The first retry comes about an hour later, the second about three hours after
+// that, so a mail server that is down for the morning is not knocked on every hour. dueOnly false: a manual retry (POST /api/email/retry).
+export async function retryFailedEmails(env, { dueOnly = false } = {}) {
+  const rows = await env.DB.prepare(`SELECT id, to_email, subject, body_html FROM email_log WHERE status = 'failed' AND attempts < 3${dueOnly ? " AND (next_attempt_at IS NULL OR next_attempt_at <= datetime('now'))" : ''} ORDER BY created_at ASC LIMIT 20`).all();
   for (const row of rows.results) {
     await sendMail(env, row.to_email, row.subject, row.body_html || '', { logId: row.id });
   }

@@ -1,4 +1,5 @@
 // auth.js — sessions, PBKDF2 password hashing, OTP, bootstrap owner (§4.5, §4.6, §7.8 note 5)
+import { mainDb } from './db.js';
 
 const SALT_LEN = 16;
 const ITERATIONS = 100000; // Cloudflare's maximum per guide
@@ -96,7 +97,7 @@ export function clearSessionCookie(res) {
 }
 
 export async function getSession(env, tokenHash) {
-  const row = await env.DB.prepare(`
+  const row = await mainDb(env).prepare(`
     SELECT s.id AS session_id, s.user_id, s.expires_at, s.user_agent, s.created_at, s.rotated_at,
            u.name, u.email, u.phone, u.role, u.lang, u.active, u.extra_roles,
            u.must_change_password, u.is_primary_owner, u.deactivated_at, u.position, u.about, u.avatar_blob_id, u.avatar_updated_at,
@@ -134,24 +135,24 @@ export async function rotateSession(env, user) {
   if (!user.old_cookie && since > Date.now() - ROTATE_AFTER_H * 3600000) return null;
   const bytes = makeSessionToken();
   // two tabs opened together: only the first gets a replacement
-  const upd = await env.DB.prepare('UPDATE sessions SET next_id = ?, next_at = ? WHERE id = ? AND (next_id IS NULL OR next_at < ?)')
+  const upd = await mainDb(env).prepare('UPDATE sessions SET next_id = ?, next_at = ? WHERE id = ? AND (next_id IS NULL OR next_at < ?)')
     .bind(await hashToken(bytes), stamp(), user.session_id, stamp(Date.now() - 60000)).run();
   return upd.meta && upd.meta.changes === 1 ? { token: toUrlSafe(bytes), expiresAt: user.expires_at.replace(' ', 'T') + 'Z' } : null;
 }
 
 // The cookie is not a current one: is it a replacement being used for the first time, or one that was already replaced?
 async function sessionByOtherCookie(env, hash) {
-  const row = await env.DB.prepare('SELECT id, user_id, next_id, prev_id, rotated_at FROM sessions WHERE next_id = ?1 OR prev_id = ?1 OR id = ?1 LIMIT 1').bind(hash).first();
+  const row = await mainDb(env).prepare('SELECT id, user_id, next_id, prev_id, rotated_at FROM sessions WHERE next_id = ?1 OR prev_id = ?1 OR id = ?1 LIMIT 1').bind(hash).first();
   if (!row) return null;
   if (row.next_id === hash) {
-    await env.DB.prepare('UPDATE sessions SET prev_id = id, id = next_id, next_id = NULL, next_at = NULL, rotated_at = ? WHERE next_id = ?').bind(stamp(), hash).run();
+    await mainDb(env).prepare('UPDATE sessions SET prev_id = id, id = next_id, next_id = NULL, next_at = NULL, rotated_at = ? WHERE next_id = ?').bind(stamp(), hash).run();
     return getSession(env, hash);
   }
   if (row.id === hash) return getSession(env, hash);   // another request made it current a moment ago
   if (row.rotated_at >= stamp(Date.now() - IN_FLIGHT_S * 1000)) return getSession(env, row.id);
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(row.id),
-    env.DB.prepare("INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, 'session_ended', 'users', ?, 'An old sign-in cookie was used again, so that device was signed out for safety', ?)").bind(row.user_id, row.user_id, stamp()),
+  await mainDb(env).batch([
+    mainDb(env).prepare('DELETE FROM sessions WHERE id = ?').bind(row.id),
+    mainDb(env).prepare("INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, 'session_ended', 'users', ?, 'An old sign-in cookie was used again, so that device was signed out for safety', ?)").bind(row.user_id, row.user_id, stamp()),
   ]);
   return null;
 }

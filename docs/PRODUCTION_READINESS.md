@@ -7,8 +7,8 @@ One section at a time, each in its own pull request. The tag says which Claude m
 | 1. Performance and speed | [Sonnet] | Built, migration 0070 |
 | 2. UI/UX and accessibility | [Sonnet] | Built, no database change |
 | 3. Security | [Opus] | Built, migration 0071 |
-| 4. Scalability | [Opus] | Next |
-| 5. Reliability | [Sonnet] | Waiting |
+| 4. Scalability | [Opus] | Built, no database change |
+| 5. Reliability | [Sonnet] | Next |
 | Small wording and format edits in any section | [Haiku] | As needed |
 
 ## 1. Performance and speed
@@ -72,3 +72,27 @@ Also: an unknown email, a wrong password and a switched-off account give the sam
 - No virus scanner: Cloudflare's free plan has none and a scanning service costs money. Files are never run by the CRM and are opened only as downloads, pictures or PDFs.
 
 Cost: normal requests ask the database nothing extra. Opening the CRM once a day costs 1 more statement, and the first request with the new cookie 2 more. Each limit check (sign-in, public forms) went from 3 statements to 1.
+
+## 4. Scalability
+
+| Checklist item | What was missing or weak | What was done |
+|---|---|---|
+| Stateless, auto-scaling | Already so: Cloudflare starts more copies of the CRM by itself, and nothing a person enters is held in a copy. | Kept. What a copy remembers is only for speed and may be lost at any time: settings (15 seconds), two-step rules (1 minute), request counters (1 minute). |
+| Read and write copies of the database | Every read and write went to one database. | Lists and reports can be read from a copy; every save, sign-in and setting uses the main database; after a save a person always sees their own entry (`src/core/readcopies.js`). **Built, tested, switched off.** The main database is already in Asia and holds 2 MB, so copies would gain nothing today. When and how to switch on: `docs/OPERATIONS.md`. |
+| Retries with backoff and jitter | Google Drive calls waited a fixed 2, 4 and 8 seconds and could wait without limit; file moves, uploads and downloads were not retried. Screens did not retry at all. Phones with waiting entries all sent every 45 seconds. | One polite retry for all outside calls (`src/core/retry.js`): the wait doubles, is partly random, and has a limit. A call is repeated only when that cannot do the work twice. Screens retry a busy answer twice by themselves. Phones wait longer each time, up to 10 minutes. Failed emails are tried again after about 1 hour, then about 3. |
+| File storage | Already outside the server: Google Drive. Only small logos and profile photos are in the database. | Kept. Cloudflare R2 would do the same job but asks for a card, so it is an option, not a step. |
+| Table partitioning | SQLite, the database behind Cloudflare D1, has no partitions. Used-up rows of four tables were never removed. | Nightly clean-up of used-up rows (`src/core/growth.js`), a warning to the Owner at 80% and 90% of the space, and a written yearly plan for old records in `docs/OPERATIONS.md`. |
+| Backpressure | Only sign-in and public forms had limits. Ten exports together made every screen wait. A busy database showed "Something went wrong". | One browser may make 600 calls a minute, one network 3,000. Big reports take turns, four at a time. A busy or full database is explained in plain words with a time to come back (`src/core/overload.js`). |
+
+Found on the way, all fixed:
+- **Site photos could be lost.** When the server was busy or had a fault while a waiting photo was being sent, the phone threw the photo away. Now it is kept until the server takes it, or refuses it for a stated reason.
+- **An entry could be lost.** One saved on the phone while others were being sent was wiped from the waiting list.
+- **Two purchase orders saved at the same moment got the same number.** Now each gets its own.
+- A purchase order with more than about 40 lines passed the 50-statement limit and was saved without some lines. All lines are now one statement.
+- The lead reminder asked the database twice per lead per manager so a long list of waiting leads could pass the 50-statement limit. It is now one statement.
+
+Cost per request: no extra database statement for the limits, turns and retries. A purchase order with 70 lines went from more than 80 statements to 9. The nightly run went from 6 separate trips to 1 for the clean-up.
+
+**Limits that remain, so they are not a surprise**
+- Free plan: 100,000 requests, 5 million rows read and 100,000 rows written a day for all companies together. Since September 2026 Cloudflare refuses more than that until 5:30 in the morning, India time.
+- The hourly and nightly jobs run for all companies in one go and share 50 database trips. That is enough for one company. The paid plan is needed before a second real company starts (also in `docs/MULTI_COMPANY.md`).

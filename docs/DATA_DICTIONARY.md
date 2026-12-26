@@ -632,3 +632,8 @@ id TEXT PK, source TEXT, seen_at TEXT
 - sessions: next_id (SHA-256 of the replacement cookie that was sent out and not used yet), next_at (when it was sent), prev_id (SHA-256 of the cookie it replaced), rotated_at (when the replacement was first used). GET /api/auth/me replaces a cookie older than 24 hours. created_at and expires_at (30 days) never move. Cookie name `__Host-nirmaan_session`; the older name `nirmaan_session` is read until 31 March 2027.
 - rate_limits: rows are now cleared by the 02:00 IST housekeeping when older than 2 days. New keys `pwchange:<user>`; `login:<email>` is in small letters.
 - audit_log actions: `password_change`, `session_ended` (an old cookie was used again), `logout_user`.
+
+## Scalability (no migration)
+- email_log.next_attempt_at is now used: a failed email is tried again by the hourly job only after this time (about 1 hour, then about 3). A manual retry (POST /api/email/retry) does not wait for it.
+- Nightly clean-up (src/core/growth.js), at most 2,000 rows a table a night: sessions, otp_codes, password_resets, mfa_challenges past their expiry; oauth_states a day after expiry; rate_limits after 2 days; idempotency_keys after 1 day; signup_requests never confirmed after 7 days; webhook_seen after 90 days; notifications that were read and are over a year old.
+- notifications.link `storage#dbsize80` / `storage#dbsize90`: the database-space warning, once per Owner per step.

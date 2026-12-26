@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- Production readiness, section 4 of 5: scalability (Dhaval's checklist, Dec 2026; table in `docs/PRODUCTION_READINESS.md`). No database change.
+  - **Site photos and entries are no longer lost when the server is busy.** They stay on the phone and are sent by themselves, with a longer wait after each try. Before, a photo was thrown away on any server fault, and an entry made while others were being sent could vanish from the list.
+  - **Purchase order numbers never repeat**, also when two people save at the same moment. An order with many lines is saved whole or not at all.
+  - **A busy moment is explained.** "The CRM is very busy at this moment. Please try again in a few seconds." Screens try twice by themselves first.
+  - **Limits.** 600 calls a minute for one browser, 3,000 for one network; big reports and exports take turns, four at a time.
+  - **Google Drive and email calls try again politely**: the wait doubles, is partly random and has an end; nothing is done twice.
+  - **Nightly clean-up** of used-up codes and of read messages older than a year. Owners are told when the database is 80% and 90% full (today: under 1%).
+  - **Read copies of the database** are built and tested but switched off (`DB_READ_COPIES`); they would not help at today's size.
+  - Lead reminders now work with any number of waiting leads.
+  - New `src/core/retry.js`, `overload.js`, `readcopies.js`, `growth.js`; tests `tests/scale.mjs` (CI).
 - Production readiness, section 3 of 5: security (Dhaval's checklist, Dec 2026; table in `docs/PRODUCTION_READINESS.md`). Migration 0071.
   - **Sign-in fault fixed.** Two people in one office signing in at the same moment: one was refused with a database message. Now both get in.
   - **A fresh sign-in cookie every day.** The old one stops working. If a copied old cookie is used later, that device is signed out and the audit log says so. Nobody has to sign in again because of this update.

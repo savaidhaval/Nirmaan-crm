@@ -90,7 +90,7 @@ export async function topFolder(env, token, which) {
 
 // Move a file or folder to a new parent (and optionally rename it) with one PATCH; parents come from one GET.
 export async function moveItem(token, id, newParentId, newName) {
-  const meta = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=parents,name`, { headers: { Authorization: `Bearer ${token}` } });
+  const meta = await gdrive.driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=parents,name`, { headers: { Authorization: `Bearer ${token}` } });
   if (!meta.ok) throw new Error('Drive could not find the item (' + meta.status + ').');
   const m = await meta.json();
   const parents = (m.parents || []).filter((p) => p !== newParentId);
@@ -99,7 +99,7 @@ export async function moveItem(token, id, newParentId, newName) {
   const q = new URLSearchParams({ fields: 'id' });
   if (!already) q.set('addParents', newParentId);
   if (parents.length) q.set('removeParents', parents.join(','));
-  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?${q}`, {
+  const res = await gdrive.driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?${q}`, {
     method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(newName ? { name: newName } : {}),
   });
@@ -190,7 +190,7 @@ export async function tidyStep(env, token, maxMoves = 6) {
     const limit = maxMoves - moves;
     const bk = await topFolder(env, token, 'backups');
     const q = encodeURIComponent(`'${bk}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false`);
-    const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=${limit}`, { headers: { Authorization: `Bearer ${token}` } });
+    const res = await gdrive.driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=${limit}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) throw new Error('Drive could not list the backups (' + res.status + ').');
     const files = (await res.json()).files || [];
     for (const f of files) {

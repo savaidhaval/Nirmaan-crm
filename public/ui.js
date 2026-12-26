@@ -44,6 +44,18 @@ async function errorFrom(res) {
   return err;
 }
 
+// The server is busy or restarting (429, 502, 503, 504): a read is tried twice more by itself, after a short and partly random
+// wait, so many phones do not all come back in the same second. If the server asks for more than 5 seconds, the person is told.
+const BUSY = [429, 502, 503, 504];
+async function fetchRead(url, init) {
+  for (let n = 0; ; n++) {
+    const res = await fetch(url, init);
+    const asked = Number(res.headers.get('Retry-After')) || 0;
+    if (!BUSY.includes(res.status) || n >= 2 || asked > 5) return res;
+    await new Promise((r) => setTimeout(r, Math.max(asked * 1000, 500 * 2 ** n) * (1 + Math.random() * 0.5)));
+  }
+}
+
 async function readOnce(path, options, headers) {
   const plain = !options.fresh && !options.signal && !options.headers;
   const hit = readCache.get(path);
@@ -56,7 +68,7 @@ async function readOnce(path, options, headers) {
   const go = (async () => {
     if (hit && hit.etag) headers['If-None-Match'] = hit.etag;
     const { fresh, ...rest } = options; void fresh;
-    const res = await fetch(API_BASE + path, { ...rest, headers, credentials: 'include' });
+    const res = await fetchRead(API_BASE + path, { ...rest, headers, credentials: 'include' });
     let text, etag;
     if (res.status === 304 && hit) { text = hit.text; etag = hit.etag; }
     else {
