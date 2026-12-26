@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Production readiness, section 2 of 5: screens and accessibility (Dhaval's checklist, Dec 2026). No server or database change.
+  - **The phone's Back button works.** It goes to the screen you came from, at the place you had scrolled to, instead of leaving the CRM. With a dialog open it closes the dialog. Refreshing the page keeps you on the same screen.
+  - **Try again.** When the signal or the server fails, every screen now says so in plain words with a Try again button, and tries by itself when the signal returns. Checked on 39 screens with the server switched off.
+  - **Readable in the sun.** Secondary text, red, green and amber text, the bell's count and the bottom tabs are darker; boxes you type in have a visible edge. An automated check (axe, WCAG 2.1 A and AA) of 42 screens went from 208 problems to 0; the public pages and the common dialogs pass too.
+  - **Keyboard and screen readers.** Tab stays inside an open dialog, Escape closes it (it asks once more if you had typed something), the focus goes back to the button you came from, tappable cards open with Enter, every box is tied to its label, one clear blue ring shows where you are, and "Skip the menu" jumps to the screen.
+  - **One colour file.** `public/tokens.css` holds every colour, size and timing. Before, five style sheets each set their own and the last one won; about 80 colours typed into the page files now use the shared names.
+  - New `public/access.js`, `public/tokens.css`; tests `tests/access.mjs` (CI) and `tests/ui-walkthrough-access.mjs.txt` (browser).
 - Production readiness, section 1 of 5: speed (Dhaval's checklist, Dec 2026; plan and progress in `docs/PRODUCTION_READINESS.md`):
   - **Nothing is saved twice.** A button that is saving greys out and ignores further taps. If the signal drops and the entry is sent again, the server recognises it and gives back the first answer instead of making a second receipt, bill or booking. A refused entry can still be corrected and sent again. New table `idempotency_keys` (migration 0070), cleaned after a day, left out of backups. Answers holding a password or a link are never stored.
   - **Screens open sooner.** Parts of a screen that need the same list now share one request; lists a screen needs are asked for together instead of one after the other; an answer is reused for 3 seconds and cleared by every save; an unchanged list is answered with "unchanged" instead of being sent again (`src/core/httpcache.js`, ETag). Walking the Owner through 40 screens: 135 requests became 81, and the waiting time fell by 46% (local test, 25 ms per database trip, 80 ms network).

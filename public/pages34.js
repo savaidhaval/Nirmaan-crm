@@ -26,9 +26,9 @@ async function renderReception(main) {
   let partners = []; try { partners = (await api('/api/sales/partner-names')).data.partners; } catch (e) { /* ignore */ }
   const pid = scopeProject && projects.some((p) => p.id === scopeProject) ? scopeProject : (projects[0] || {}).id;
   if (!pid) { $('rc-form').innerHTML = '<p>Create a project first.</p>'; return; }
-  $('rc-form').innerHTML = `<label>Buyer's name<input id="rc-name" style="width:100%;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:#f0f0f3;margin:6px 0 12px"></label>
-    <label>Buyer's mobile number<input id="rc-phone" type="tel" inputmode="numeric" style="width:100%;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:#f0f0f3;margin:6px 0 12px"></label>
-    <label>Came with a broker?<select id="rc-partner" style="width:100%;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:#f0f0f3;margin:6px 0 12px"><option value="">No, walked in alone</option>${partners.map((p) => `<option value="${p.id}">${esc(p.firm)}</option>`).join('')}</select></label>
+  $('rc-form').innerHTML = `<label>Buyer's name<input id="rc-name" style="width:100%;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:var(--field);margin:6px 0 12px"></label>
+    <label>Buyer's mobile number<input id="rc-phone" type="tel" inputmode="numeric" style="width:100%;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:var(--field);margin:6px 0 12px"></label>
+    <label>Came with a broker?<select id="rc-partner" style="width:100%;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:var(--field);margin:6px 0 12px"><option value="">No, walked in alone</option>${partners.map((p) => `<option value="${p.id}">${esc(p.firm)}</option>`).join('')}</select></label>
     <button class="btn btn-primary btn-full" id="rc-go">Show QR for the buyer</button>`;
   $('rc-go').onclick = async () => {
     const body = { project_id: pid, name: $('rc-name').value, phone: $('rc-phone').value, partner_id: $('rc-partner').value ? Number($('rc-partner').value) : undefined };
@@ -41,7 +41,7 @@ async function renderReception(main) {
     clearInterval(recPoll);
     recPoll = setInterval(async () => {
       if (!$('rc-state')) { clearInterval(recPoll); return; }
-      try { const row = (await api('/api/sales/checkins')).data.checkins.find((x) => x.id === c.id); if (row && row.status !== 'pending') { $('rc-state').innerHTML = row.status === 'confirmed' ? '<b style="color:#166534">Confirmed by the buyer.</b>' : '<b>The buyer said they came on their own.</b>'; clearInterval(recPoll); loadRecList(); } } catch (e) { /* retry */ }
+      try { const row = (await api('/api/sales/checkins')).data.checkins.find((x) => x.id === c.id); if (row && row.status !== 'pending') { $('rc-state').innerHTML = row.status === 'confirmed' ? '<b style="color:var(--success)">Confirmed by the buyer.</b>' : '<b>The buyer said they came on their own.</b>'; clearInterval(recPoll); loadRecList(); } } catch (e) { /* retry */ }
     }, 4000);
     loadRecList();
   };
@@ -80,7 +80,7 @@ async function renderUpdates(main) {
     const d = (await api('/api/sales/reengage?project_id=' + pid)).data;
     if (!d.milestones.length) { $('up-out').innerHTML = '<div class="empty-state"><p>No building stage was certified in the last 30 days.</p></div>'; return; }
     const msgFor = (l, m) => `Hello ${l.name}, good news from ${d.project.name}: "${m.name}"${m.wing ? ' (Wing ' + m.wing + ')' : ''} was completed on ${m.actual_date}.${d.project.rera_no ? ' MahaRERA: ' + d.project.rera_no + '.' : ''} We would be happy to show you the progress. Please reply to plan a visit.`;
-    $('up-out').innerHTML = `<label>Stage<select id="up-ms" style="width:100%;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:#f0f0f3;margin:6px 0 12px">${d.milestones.map((m, i) => `<option value="${i}">${esc(m.name)}${m.wing ? ' · wing ' + esc(m.wing) : ''} · ${esc(m.actual_date)}</option>`).join('')}</select></label><div id="up-leads"></div>`;
+    $('up-out').innerHTML = `<label>Stage<select id="up-ms" style="width:100%;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:var(--field);margin:6px 0 12px">${d.milestones.map((m, i) => `<option value="${i}">${esc(m.name)}${m.wing ? ' · wing ' + esc(m.wing) : ''} · ${esc(m.actual_date)}</option>`).join('')}</select></label><div id="up-leads"></div>`;
     const paint = () => { const m = d.milestones[Number($('up-ms').value)]; $('up-leads').innerHTML = d.leads.map((l) => `<div class="card"><div class="row"><div><b>${esc(l.name)}</b><p class="muted">${esc(l.phone)}</p></div><a class="btn small btn-primary" target="_blank" rel="noopener" href="${waLink(l.phone, msgFor(l, m))}">WhatsApp</a></div></div>`).join('') || '<div class="empty-state"><p>No warm buyers with consent yet. Mark visit feedback as Warm to see them here.</p></div>'; };
     $('up-ms').onchange = paint; paint();
   } catch (e) { $('up-out').innerHTML = `<div class="error">${esc(e.message)}</div>`; }

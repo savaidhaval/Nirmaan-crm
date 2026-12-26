@@ -18,7 +18,7 @@ CH.legend = (names) => names.length < 2 ? '' : `<div class="ch-legend">${names.m
 CH.hbars = (items, { title = '', fmt = (v) => String(v), color = 0 } = {}) => {
   if (!items.length) return '<p class="muted">Nothing to show yet.</p>';
   const max = Math.max(...items.map((i) => i.value), 1);
-  return `<div class="ch" role="img" aria-label="${CH.esc(title)}">${title ? `<div class="ch-title">${CH.esc(title)}</div>` : ''}${items.map((i) => `<div class="ch-hrow" title="${CH.esc(i.label)}: ${CH.esc(i.text || fmt(i.value))}">
+  return `<div class="ch" role="group" aria-label="${CH.esc(title)}">${title ? `<div class="ch-title">${CH.esc(title)}</div>` : ''}${items.map((i) => `<div class="ch-hrow" title="${CH.esc(i.label)}: ${CH.esc(i.text || fmt(i.value))}">
     <div class="ch-hlabel">${CH.esc(i.label)}</div><div class="ch-htrack"><div class="ch-hbar" style="width:${Math.max(2, Math.round((i.value / max) * 100))}%;background:${CH.color(i.color != null ? i.color : color)}"></div></div><div class="ch-hval">${CH.esc(i.text || fmt(i.value))}</div></div>`).join('')}
     ${CH.table(['Item', 'Value'], items.map((i) => [i.label, i.text || fmt(i.value)]))}</div>`;
 };
@@ -34,7 +34,7 @@ CH.columns = (points, { title = '', fmt = (v) => String(v), height = 120, color 
   const tx = (i) => Math.min(W - 24, Math.max(24, 10 + i * step + step / 2));
   const labels = `<text x="${tx(0)}" y="${H - 3}" class="ch-ax" text-anchor="middle">${CH.esc(points[0].label)}</text>${n > 1 ? `<text x="${tx(n - 1)}" y="${H - 3}" class="ch-ax" text-anchor="middle">${CH.esc(points[n - 1].label)}</text>` : ''}`;
   const peakLbl = points[peak].value ? `<text x="${tx(peak)}" y="${Math.max(10, H - pad - Math.round((points[peak].value / max) * (H - pad - 4)) - 4)}" class="ch-pk" text-anchor="middle">${CH.esc(fmt(points[peak].value))}</text>` : '';
-  return `<div class="ch" role="img" aria-label="${CH.esc(title)}">${title ? `<div class="ch-title">${CH.esc(title)}</div>` : ''}<svg viewBox="0 0 ${W} ${H}" class="ch-svg" preserveAspectRatio="none"><line x1="10" x2="${W - 10}" y1="${H - pad}" y2="${H - pad}" class="ch-base"/>${bars}${peakLbl}${labels}</svg>
+  return `<div class="ch" role="group" aria-label="${CH.esc(title)}">${title ? `<div class="ch-title">${CH.esc(title)}</div>` : ''}<svg viewBox="0 0 ${W} ${H}" class="ch-svg" preserveAspectRatio="none"><line x1="10" x2="${W - 10}" y1="${H - pad}" y2="${H - pad}" class="ch-base"/>${bars}${peakLbl}${labels}</svg>
     ${CH.table(['Day', 'Value'], points.map((p) => [p.label, fmt(p.value)]))}</div>`;
 };
 
@@ -47,7 +47,7 @@ CH.grouped = (groups, names, { title = '', fmt = (v) => String(v), height = 170 
     return g.values.map((v, si) => { const h = Math.round(((v || 0) / max) * (H - pad - 14)); const x = x0 + si * (bw + 2);
       return `<rect x="${x.toFixed(1)}" y="${H - pad - h}" width="${bw}" height="${Math.max(h, v ? 2 : 0)}" rx="3" fill="${CH.color(si)}"><title>${CH.esc(g.label)} · ${CH.esc(names[si])}: ${CH.esc(fmt(v || 0))}</title></rect>${v ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - pad - h - 3}" class="ch-pk" text-anchor="middle">${CH.esc(fmt(v))}</text>` : ''}`; }).join('') +
       `<text x="${(10 + gi * step + step / 2).toFixed(1)}" y="${H - 5}" class="ch-ax" text-anchor="middle">${CH.esc(g.label)}</text>`; }).join('');
-  return `<div class="ch" role="img" aria-label="${CH.esc(title)}">${title ? `<div class="ch-title">${CH.esc(title)}</div>` : ''}${CH.legend(names)}<svg viewBox="0 0 ${W} ${H}" class="ch-svg"><line x1="10" x2="${W - 10}" y1="${H - pad}" y2="${H - pad}" class="ch-base"/>${out}</svg>
+  return `<div class="ch" role="group" aria-label="${CH.esc(title)}">${title ? `<div class="ch-title">${CH.esc(title)}</div>` : ''}${CH.legend(names)}<svg viewBox="0 0 ${W} ${H}" class="ch-svg"><line x1="10" x2="${W - 10}" y1="${H - pad}" y2="${H - pad}" class="ch-base"/>${out}</svg>
     ${CH.table(['Group', ...names], groups.map((g) => [g.label, ...g.values.map((v) => fmt(v || 0))]))}</div>`;
 };
 
@@ -60,7 +60,7 @@ CH.line = (points, { title = '', fmt = (v) => String(v), height = 120, suffix = 
   const path = pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(p.value).toFixed(1)}`).join(' ');
   const dots = pts.map((p, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="${i === pts.length - 1 ? 5 : 3.5}" fill="${CH.color(0)}" stroke="var(--surface)" stroke-width="2"><title>${CH.esc(p.label)}: ${CH.esc(fmt(p.value))}${suffix}</title></circle>`).join('');
   const last = pts[pts.length - 1];
-  return `<div class="ch" role="img" aria-label="${CH.esc(title)}">${title ? `<div class="ch-title">${CH.esc(title)}</div>` : ''}<svg viewBox="0 0 ${W} ${H}" class="ch-svg"><line x1="10" x2="${W - 10}" y1="${H - pad}" y2="${H - pad}" class="ch-base"/>
+  return `<div class="ch" role="group" aria-label="${CH.esc(title)}">${title ? `<div class="ch-title">${CH.esc(title)}</div>` : ''}<svg viewBox="0 0 ${W} ${H}" class="ch-svg"><line x1="10" x2="${W - 10}" y1="${H - pad}" y2="${H - pad}" class="ch-base"/>
     <path d="${path}" fill="none" stroke="${CH.color(0)}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}
     <text x="${Math.min(W - 30, X(pts.length - 1))}" y="${Math.max(10, Y(last.value) - 9)}" class="ch-pk" text-anchor="middle">${CH.esc(fmt(last.value))}${suffix}</text>
     <text x="14" y="${H - 4}" class="ch-ax">${CH.esc(pts[0].label)}</text><text x="${W - 14}" y="${H - 4}" class="ch-ax" text-anchor="end">${CH.esc(last.label)}</text></svg>
@@ -74,7 +74,7 @@ CH.donut = (items, { title = '', fmt = (v) => String(v), center = '' } = {}) => 
   if (list.length > 6) { const rest = list.slice(5).reduce((s, i) => s + i.value, 0); list = [...list.slice(0, 5), { label: 'Other', value: rest }]; }
   const total = list.reduce((s, i) => s + i.value, 0), R = 52, C = 2 * Math.PI * R; let off = 0;
   const arcs = list.map((i, idx) => { const len = (i.value / total) * C; const a = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${CH.color(idx)}" stroke-width="16" stroke-dasharray="${Math.max(0, len - 2).toFixed(2)} ${(C - Math.max(0, len - 2)).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 70 70)"><title>${CH.esc(i.label)}: ${CH.esc(fmt(i.value))} (${Math.round((i.value / total) * 100)}%)</title></circle>`; off += len; return a; }).join('');
-  return `<div class="ch" role="img" aria-label="${CH.esc(title)}">${title ? `<div class="ch-title">${CH.esc(title)}</div>` : ''}<div class="ch-donut"><svg viewBox="0 0 140 140" width="140" height="140">${arcs}<text x="70" y="75" text-anchor="middle" class="ch-ctr">${CH.esc(center || fmt(total))}</text></svg>
+  return `<div class="ch" role="group" aria-label="${CH.esc(title)}">${title ? `<div class="ch-title">${CH.esc(title)}</div>` : ''}<div class="ch-donut"><svg viewBox="0 0 140 140" width="140" height="140">${arcs}<text x="70" y="75" text-anchor="middle" class="ch-ctr">${CH.esc(center || fmt(total))}</text></svg>
     <div class="ch-legend v">${list.map((i, idx) => `<span><i style="background:${CH.color(idx)}"></i>${CH.esc(i.label)} <b>${CH.esc(fmt(i.value))}</b> <em>${Math.round((i.value / total) * 100)}%</em></span>`).join('')}</div></div>
     ${CH.table(['Item', 'Value'], list.map((i) => [i.label, fmt(i.value)]))}</div>`;
 };

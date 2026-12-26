@@ -6,44 +6,7 @@
    and every surface falls back to solid colour in sunlight mode or with reduced transparency. */
 
 :root {
-  --ap-accent: #B8501A;          /* buttons, links: Nirman orange, darkened to 4.6:1 on white */
-  --ap-accent-press: #A8460F;
-  --ap-accent-soft: #FDECE2;
-  --ap-navy: #0F2537;            /* Nirman navy: selected sidebar row, avatar */
-  --ap-navy-2: #2C4A63;
-  --ap-orange: #E86F2C;          /* logo orange: icons and bars only, never small text */
-  --ap-ink: #1D1D1F;             /* main text */
-  --ap-ink-2: #424245;
-  --ap-grey: #6E6E73;            /* secondary text */
-  --ap-ground: #F4F6F8;          /* page background */
-  --ap-fill: #E8E8ED;            /* segmented track, inputs */
-  --ap-line: #D2D2D7;
-  --ap-card: #FFFFFF;
-  --ap-radius: 18px;
-  --ap-ease: cubic-bezier(.25, .1, .25, 1);
-  --ap-spring: cubic-bezier(.32, .72, 0, 1);
-  --ap-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 4px 16px rgba(0, 0, 0, .04);
-  --ap-shadow-up: 0 2px 6px rgba(0, 0, 0, .05), 0 12px 32px rgba(0, 0, 0, .08);
-
-  --navy: #1D1D1F;
-  --navy-2: #424245;
-  --slate: #6E6E73;
-  --amber: var(--ap-accent);
-  --amber-dark: var(--ap-accent-press);
-  --amber-soft: var(--ap-accent-soft);
-  --brand: var(--ap-accent);
-  --brand-dark: var(--ap-accent-press);
-  --brand-soft: var(--ap-accent-soft);
-  --bg: #F4F6F8;
-  --surface: #FFFFFF;
-  --text: #1D1D1F;
-  --muted: #6E6E73;
-  --border: #D2D2D7;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, "Segoe UI", Roboto, "Noto Sans", Helvetica, Arial, sans-serif;
-  --glass-tint: 255, 255, 255;
-  --glass-line: rgba(0, 0, 0, .06);
-  --glass-shadow: var(--ap-shadow);
-  --glass-shadow-hover: var(--ap-shadow-up);
 }
 
 /* ---------- 1. Ground ---------- */
@@ -91,14 +54,14 @@ a { color: var(--ap-accent); }
   padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
   box-shadow: none;
 }
-.bottom-nav .nav-item { color: #8E8E93; border-radius: 0; background: none; min-height: 50px; font-size: .7rem; font-weight: 500; transition: color .15s; }
+.bottom-nav .nav-item { color: var(--muted); border-radius: 0; background: none; min-height: 50px; font-size: .7rem; font-weight: 500; transition: color .15s; }
 .bottom-nav .nav-item:active { transform: none; opacity: .6; }
 .bottom-nav .nav-item.active { color: var(--ap-navy); background: none; font-weight: 600; }
 .bottom-nav .nav-item.active svg, .nav-item.active svg { color: var(--ap-orange); }
 .menu-group > button svg.i { color: var(--ap-accent); }
 
 .avatar, .logo-mark { background: var(--ap-navy); color: #FFFFFF; }
-.notify-badge { background: #FF3B30; color: #FFFFFF; box-shadow: 0 0 0 2px var(--ap-ground); }
+.notify-badge { background: var(--badge); color: #FFFFFF; box-shadow: 0 0 0 2px var(--ap-ground); }
 .icon-btn { border-radius: 50%; color: var(--ap-ink); transition: background .15s; }
 .icon-btn:hover { background: rgba(0, 0, 0, .05); }
 .icon-btn:active { background: rgba(0, 0, 0, .1); transform: none; }
@@ -131,7 +94,7 @@ a { color: var(--ap-accent); }
 .btn-primary, .btn-primary:hover { background: var(--ap-accent); color: #FFFFFF; border: 0; box-shadow: none; }
 .btn-primary:hover { background: var(--ap-accent-press); }
 .btn-primary:active { box-shadow: none; }
-.btn-danger, .btn.danger { color: #FF3B30; border: 0; box-shadow: none; }
+.btn-danger, .btn.danger { color: var(--danger); border: 0; box-shadow: none; }
 .wa-btn { border: 0; box-shadow: none; border-radius: 999px; }
 .btn[disabled], .btn:disabled { box-shadow: none; transform: none; opacity: .45; }
 
@@ -161,12 +124,11 @@ a { color: var(--ap-accent); }
   background: #FFFFFF;
   transition: box-shadow .15s, border-color .15s;
 }
+/* a visible edge, so boxes can be found in bright sun */
+.field input:not([type=checkbox]):not([type=radio]):not([type=range]), .field select, .field textarea, .modal input:not([type=checkbox]):not([type=radio]):not([type=range]), .modal select, .modal textarea { border: 1px solid var(--field-line); }
 .field input:focus, .field select:focus, .field textarea:focus, .modal input:focus, .modal select:focus, .modal textarea:focus {
   border-color: var(--ap-accent);
   box-shadow: 0 0 0 4px rgba(232, 111, 44, .2);
-}
-.btn:focus-visible, .icon-btn:focus-visible, .side-link:focus-visible, .nav-item:focus-visible, .tab:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 3px solid rgba(232, 111, 44, .6); outline-offset: 2px;
 }
 .field label { color: var(--ap-ink-2); font-weight: 500; }
 
@@ -248,14 +210,13 @@ body .ai-fab:active { transform: scale(.96); box-shadow: 0 8px 28px rgba(0, 0, 0
 .ap-forgot-row { display: flex; justify-content: flex-end; margin: -6px 0 14px; }
 .ap-linkbtn { background: none; border: 0; padding: 12px 4px; min-height: 48px; font: inherit; font-size: 17px; font-weight: 500; color: var(--ap-accent); cursor: pointer; border-radius: 10px; }
 .ap-linkbtn:hover { text-decoration: underline; }
-.ap-linkbtn:focus-visible { outline: 3px solid var(--ap-accent-soft); outline-offset: 2px; }
 .ap-reset-icon { width: 64px; height: 64px; margin: 4px auto 12px; border-radius: 50%; display: grid; place-items: center; background: var(--ap-accent-soft); color: var(--ap-accent); }
 .ap-reset-icon svg { width: 30px; height: 30px; }
 .ap-reset-done { text-align: center; }
 .ap-reset-done p { color: var(--ap-ink-2); font-size: 18px; line-height: 1.5; }
 .ap-pw-meter { height: 6px; border-radius: 3px; background: var(--ap-fill); margin-top: 8px; overflow: hidden; }
 .ap-pw-meter > i { display: block; height: 100%; width: 0; background: var(--ap-orange); transition: width .25s var(--ap-ease), background .25s var(--ap-ease); }
-.ap-pw-meter.ok > i { background: #248A3D; }
+.ap-pw-meter.ok > i { background: var(--success); }
 
 /* ---------- 14. Comfort settings ---------- */
 @media (prefers-reduced-motion: reduce) {
@@ -371,3 +332,8 @@ body:has(.cv-editor) #ls-module-hero { display: none; }
   .cv-title select { width: 100%; }
 }
 @media print { .cv-rail, .cv-panel, .cv-top, .cv-zoom { display: none !important; } }
+
+/* ---------- The keyboard ring: one rule for everything, 3:1 or more on every background ---------- */
+:focus-visible { outline: 3px solid var(--focus) !important; outline-offset: 2px !important; }
+.side-link.active:focus-visible, .btn-primary:focus-visible, .quote-banner :focus-visible { box-shadow: 0 0 0 2px #fff !important; }
+.main:focus-visible, .modal:focus-visible, .main:focus, .modal:focus { outline: none !important; }

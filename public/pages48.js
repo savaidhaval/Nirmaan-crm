@@ -44,7 +44,7 @@ async function renderApprovals(main) {
     const a = (await api('/api/delegates/active')).data;
     if (a.acting_for.length) {
       const box = $('appr-cover');
-      box.innerHTML = `<div class="card" style="border-left:4px solid #2563eb"><b>You are covering ${a.acting_for.map((x) => esc(x.from_name)).join(', ')}</b>
+      box.innerHTML = `<div class="card" style="border-left:4px solid var(--info-line)"><b>You are covering ${a.acting_for.map((x) => esc(x.from_name)).join(', ')}</b>
         <p class="muted">Until ${a.acting_for.map((x) => esc(x.ends_on)).join(', ')}. Approvals you take now are recorded on their behalf. The Owner PIN stays with the Owner.</p></div>`;
     }
   } catch (e) { /* the queue still works */ }
@@ -66,8 +66,8 @@ async function renderApprovals(main) {
       .map(([k, label, n]) => `<button class="appr-filter${filter === k ? ' on' : ''}" data-f="${k}">${label} <span>${n}</span></button>`).join('');
     filterEl.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => { filter = b.dataset.f; drawFilters(); draw(); }; });
     countEl.textContent = data.total ? `${data.total} waiting` : 'Nothing waiting';
-    countEl.style.background = data.total ? '#fef3c7' : '#dcfce7';
-    countEl.style.color = data.total ? '#92400e' : '#166534';
+    countEl.style.background = data.total ? 'var(--warning-bg)' : 'var(--success-bg)';
+    countEl.style.color = data.total ? 'var(--warning)' : 'var(--success)';
   };
 
   const cardHtml = (it) => {

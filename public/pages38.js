@@ -56,7 +56,7 @@ loadDemandLetters = async function (selected) {
     const card = cb.closest('label'); if (!card || card.querySelector('[data-wl]')) return;
     const id = Number(cb.value); const sent = !!card.querySelector('.chip') && /Sent /.test(card.textContent);
     const holder = card.querySelector('div'); if (!holder) return;
-    holder.insertAdjacentHTML('beforeend', `<div class="row-btns" style="margin-top:8px"><button type="button" class="btn small btn-primary" data-wl="${id}">Word letter</button><span class="chip" style="background:#e5e7eb;color:#111827"><input type="checkbox" data-sentbox="${id}"${sent ? ' checked' : ''} style="width:22px;height:22px;vertical-align:middle"> Sent by hand</span></div>`);
+    holder.insertAdjacentHTML('beforeend', `<div class="row-btns" style="margin-top:8px"><button type="button" class="btn small btn-primary" data-wl="${id}">Word letter</button><span class="chip" style="background:var(--neutral-bg);color:var(--neutral)"><input type="checkbox" data-sentbox="${id}"${sent ? ' checked' : ''} style="width:22px;height:22px;vertical-align:middle"> Sent by hand</span></div>`);
     card.querySelector('[data-wl]').onclick = (e) => { e.preventDefault(); e.stopPropagation(); letterDownload('demand', id); };
     const box = card.querySelector('[data-sentbox]'); box.onclick = (e) => e.stopPropagation();
     box.onchange = async () => { const want = box.checked; if (!(await letterMarkSent('demand', id, want))) box.checked = !want; };
@@ -72,7 +72,7 @@ bookingDetail = async function (id) {
   let info = null; try { info = (await api(`/api/sales/bookings/${id}/allotment-letter`)).data; } catch (e) { return; }
   const modal = ov.querySelector('.modal'); if (!modal) return;
   const box = document.createElement('div'); box.className = 'card';
-  box.innerHTML = `<b>Allotment letter</b><p class="muted">${info.sent_at ? 'Marked as sent on ' + esc(dateIST(info.sent_at).substring(0, 10)) + (info.sent_via ? ' (' + esc(info.sent_via) + ')' : '') : 'Not sent yet.'}</p><div class="row-btns"><button class="btn small btn-primary" data-allot="1">Word letter</button><span class="chip" style="background:#e5e7eb;color:#111827"><input type="checkbox" data-allotsent="1"${info.sent_at ? ' checked' : ''} style="width:22px;height:22px;vertical-align:middle"> Sent by hand</span></div>`;
+  box.innerHTML = `<b>Allotment letter</b><p class="muted">${info.sent_at ? 'Marked as sent on ' + esc(dateIST(info.sent_at).substring(0, 10)) + (info.sent_via ? ' (' + esc(info.sent_via) + ')' : '') : 'Not sent yet.'}</p><div class="row-btns"><button class="btn small btn-primary" data-allot="1">Word letter</button><span class="chip" style="background:var(--neutral-bg);color:var(--neutral)"><input type="checkbox" data-allotsent="1"${info.sent_at ? ' checked' : ''} style="width:22px;height:22px;vertical-align:middle"> Sent by hand</span></div>`;
   const first = modal.querySelector('h3') || modal.lastElementChild; modal.insertBefore(box, first);
   box.querySelector('[data-allot]').onclick = () => letterDownload('allotment', id);
   const cb = box.querySelector('[data-allotsent]'); cb.onchange = async () => { const want = cb.checked; if (!(await letterMarkSent('allotment', id, want))) cb.checked = !want; };

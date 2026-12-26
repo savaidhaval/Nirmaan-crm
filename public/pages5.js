@@ -79,7 +79,7 @@ async function renderSecurity(main) {
     }
     if (s.enrolled) {
       o.innerHTML = `<p>${chip('On', 'good')} Your account asks for a code from your authenticator app at sign-in.</p><p class="muted">Recovery codes left: <b>${s.recovery_left}</b></p>
-        <button class="btn" id="mfa-off" style="color:#dc2626">Turn off</button>${owner}`;
+        <button class="btn" id="mfa-off" style="color:var(--danger)">Turn off</button>${owner}`;
       $('mfa-off').onclick = async () => {
         const v = await openForm({ title: 'Turn off two-step sign-in', intro: 'Enter a current code or a recovery code.', fields: [{ name: 'code', label: 'Code', required: true }], submit: 'Turn off' });
         if (v && await act(api('/api/auth/totp/disable', { method: 'POST', body: v }), 'Turned off')) draw();
@@ -97,7 +97,7 @@ async function renderSecurity(main) {
         $('mfa-confirm').onclick = async () => {
           const r = await act(api('/api/auth/totp/enable', { method: 'POST', body: { code: $('mfa-first').value.trim() } })); if (!r) return;
           o.innerHTML = `<h2>Save your recovery codes</h2><p class="muted">Each works once if you lose your phone. They are shown only now — print or store them safely.</p>
-            <pre style="font-size:16px;line-height:1.7;background:#f8fafc;padding:12px;border-radius:8px">${r.data.recovery_codes.map(esc).join('\n')}</pre>
+            <pre style="font-size:16px;line-height:1.7;background:var(--bg);padding:12px;border-radius:8px">${r.data.recovery_codes.map(esc).join('\n')}</pre>
             <button class="btn" id="rc-copy">Copy</button> <button class="btn btn-primary" id="rc-done">I have saved them</button>`;
           $('rc-copy').onclick = () => copyText(r.data.recovery_codes.join('\n')); $('rc-done').onclick = () => { draw(); navigate('home'); };
         };
@@ -139,12 +139,12 @@ async function finProject() {
   const c = d.cost, s = d.sales, p = d.projection, r = d.rera;
   const bar = (label, v, max, col) => `<div class="agerow"><span>${esc(label)}</span><div class="bar-track"><div style="width:${max ? Math.min(100, Math.round((v * 100) / max)) : 0}%;background:${col};height:100%;border-radius:6px"></div></div><b>${moneyP(v)}</b></div>`;
   o.innerHTML = `<p class="muted">${esc(d.project)} · certified completion <b>${d.percent_complete}%</b> ${['owner', 'pm'].includes(currentUser.role) ? '<button class="btn small" id="fin-edit">Update</button>' : ''}</p>
-    ${d.flags.map((f) => `<div class="card" style="border-left:4px solid #f59e0b">${esc(f)}</div>`).join('')}
+    ${d.flags.map((f) => `<div class="card" style="border-left:4px solid var(--warning-line)">${esc(f)}</div>`).join('')}
     <div class="grid2"><div class="card"><h2>Cost against budget</h2>
       ${bar('Budget', c.budget_paise, Math.max(c.budget_paise, c.committed_paise), '#94a3b8')}${bar('Committed (approved POs)', c.committed_paise, Math.max(c.budget_paise, c.committed_paise), '#3b82f6')}${bar('Billed', c.billed_paise, Math.max(c.budget_paise, c.committed_paise), '#f59e0b')}${bar('Paid (gross)', c.paid_gross_paise, Math.max(c.budget_paise, c.committed_paise), '#16a34a')}
       ${kvRow([['Not yet committed', c.uncommitted_budget_paise == null ? '—' : moneyP(c.uncommitted_budget_paise)], ['POs awaiting approval', moneyP(c.pending_po_paise)], ['Bills unpaid', moneyP(c.unpaid_bills_paise)], ['TDS deducted', moneyP(c.tds_deducted_paise)]])}</div>
     <div class="card"><h2>Sales & collections</h2>${kvRow([['Bookings', s.bookings], ['Booked value', moneyP(s.booked_value_paise)], ['Unsold at list price', moneyP(s.unsold_list_paise)], ['Collected (principal)', moneyP(s.collected_paise)], ['Collected %', s.collected_pct == null ? '—' : s.collected_pct + '%'], ['Receivable', moneyP(s.receivable_paise)]])}</div></div>
-    <div class="grid2"><div class="card"><h2>Margin projection</h2>${kvRow([['Revenue (booked + unsold)', moneyP(p.revenue_paise)], ['Cost (budget or committed)', moneyP(p.cost_paise)], ['Margin', `<span style="color:${p.margin_paise < 0 ? '#dc2626' : '#166534'}">${moneyP(p.margin_paise)}${p.margin_pct == null ? '' : ' · ' + p.margin_pct + '%'}</span>`]])}</div>
+    <div class="grid2"><div class="card"><h2>Margin projection</h2>${kvRow([['Revenue (booked + unsold)', moneyP(p.revenue_paise)], ['Cost (budget or committed)', moneyP(p.cost_paise)], ['Margin', `<span style="color:${p.margin_paise < 0 ? 'var(--danger)' : '#166534'}">${moneyP(p.margin_paise)}${p.margin_pct == null ? '' : ' · ' + p.margin_pct + '%'}</span>`]])}</div>
     <div class="card"><h2>RERA withdrawal estimate</h2>${kvRow([['In designated account', moneyP(r.designated_collected_paise)], ['Can withdraw (estimate)', moneyP(r.eligible_withdrawal_paise)]])}<p class="muted">${esc(r.note)}</p></div></div>`;
   const ed = $('fin-edit');
   if (ed) ed.onclick = async () => {
@@ -305,7 +305,7 @@ function toolPrivacy() {
   $('pv-find').onclick = async () => {
     const out = $('pv-out'); const r = await act(api('/api/privacy/find?phone=' + encodeURIComponent($('pv-phone').value.trim()))); if (!r) return;
     const rec = [...r.data.bookings.map((b) => ({ t: 'booking', id: b.id, label: `Booking · ${b.customer_name} · ${b.wing || ''}-${b.unit_no} · ${b.status}`, erased: b.erased_at })), ...r.data.leads.map((l) => ({ t: 'lead', id: l.id, label: `Lead · ${l.name} · ${l.status}`, erased: l.erased_at }))];
-    out.innerHTML = rec.length ? rec.map((x) => `<div class="row" style="margin:8px 0"><div>${esc(x.label)} ${x.erased ? chip('erased', 'info') : ''}</div><div>${x.erased ? '' : `<a class="btn small" href="/api/privacy/export?${x.t}_id=${x.id}" download>Export</a> <button class="btn small" style="color:#dc2626" data-er="${x.t}:${x.id}">Erase</button>`}</div></div>`).join('') : '<p class="muted">Nothing found for that number.</p>';
+    out.innerHTML = rec.length ? rec.map((x) => `<div class="row" style="margin:8px 0"><div>${esc(x.label)} ${x.erased ? chip('erased', 'info') : ''}</div><div>${x.erased ? '' : `<a class="btn small" href="/api/privacy/export?${x.t}_id=${x.id}" download>Export</a> <button class="btn small" style="color:var(--danger)" data-er="${x.t}:${x.id}">Erase</button>`}</div></div>`).join('') : '<p class="muted">Nothing found for that number.</p>';
     out.querySelectorAll('[data-er]').forEach((b) => { b.onclick = async () => {
       const [t, id] = b.dataset.er.split(':');
       const v = await openForm({ title: 'Erase personal data', intro: 'Name, phone, email, address and PAN are removed. Amounts and receipts stay. This cannot be undone.', fields: [{ name: 'reason', label: 'Reason / request reference', required: true }], submit: 'Erase' });

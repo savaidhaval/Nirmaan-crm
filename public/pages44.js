@@ -92,7 +92,7 @@
         </div>
 
         <div id="su-step3" style="display:none">
-          <div class="card" style="background:#f0fdf4">
+          <div class="card" style="background:var(--success-bg)">
             <h2>Request sent to the Owner</h2>
             <p id="su-done-msg" style="margin-top:8px">Both your email and mobile number are verified. The Owner has received an email to approve your request. Once accepted, sign in and choose your project.</p>
           </div>
@@ -333,7 +333,7 @@
             </div>
             <div class="row-btns">
               <button type="button" class="btn small btn-primary" data-su-ok="${s.id}">Approve</button>
-              <button type="button" class="btn small" style="color:#dc2626" data-su-no="${s.id}" data-su-name="${escHtml44(s.name)}">Reject</button>
+              <button type="button" class="btn small" style="color:var(--danger)" data-su-no="${s.id}" data-su-name="${escHtml44(s.name)}">Reject</button>
             </div>
           </div>`).join('')}</div>`;
       box.querySelectorAll('[data-su-ok]').forEach((b) => {

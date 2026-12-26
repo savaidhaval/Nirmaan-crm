@@ -1,0 +1,60 @@
+/* tokens.css: every colour, size and timing used by the CRM, in one place. Change a value here and it changes on every screen.
+   The other style sheets and the page files only use the names (var(--danger)), never a new :root of their own.
+   Text colours are at least 4.5:1 on white, on the page grey and on a grey button (WCAG AA), most 5:1 or more for phones in the sun.
+   tests/access.mjs measures them. Sunlight mode (body.hc in app.css) turns everything black on white on top of this. */
+:root {
+  /* ---- company colours ---- */
+  --ap-accent: #B8501A;          /* buttons, links: Nirman orange, darkened so white text on it is readable */
+  --ap-accent-press: #A8460F;
+  --ap-accent-soft: #FDECE2;
+  --ap-navy: #0F2537;            /* Nirman navy: selected menu row, picture ring */
+  --ap-navy-2: #2C4A63;
+  --ap-orange: #E86F2C;          /* logo orange: icons and bars only, never small text */
+  --brand: var(--ap-accent); --brand-dark: var(--ap-accent-press); --brand-soft: var(--ap-accent-soft);
+
+  /* ---- text and surfaces ---- */
+  --text: #1D1D1F;
+  --text-2: #424245;
+  --muted: #58585D;              /* secondary text */
+  --bg: #F4F6F8;                 /* page */
+  --surface: #FFFFFF;            /* cards */
+  --fill: #E8E8ED;               /* grey buttons, segmented switches */
+  --field: #F0F0F3;              /* read-only boxes */
+  --border: #D2D2D7;
+  --field-line: #85858B;          /* edge of a box you type in: 3:1 on white */
+
+  /* ---- what a colour means ---- */
+  --success: #166A39; --success-bg: #DCFCE7; --success-line: #16A34A;
+  --warning: #92400E; --warning-bg: #FEF3C7; --warning-line: #F59E0B;
+  --danger: #B3211A;  --danger-bg: #FEE2E2;  --danger-line: #DC2626;
+  --info: #1E40AF;    --info-bg: #DBEAFE;    --info-line: #2563EB;
+  --neutral: #111827; --neutral-bg: #E5E7EB; --neutral-line: #94A3B8;
+  --badge: #C9190B;              /* count on the bell, white text */
+  --focus: #0B57D0;              /* the ring around what the keyboard is on */
+
+  /* ---- shape and size ---- */
+  --radius: 18px; --btn-h: 48px; --sidebar-w: 276px;
+  --shadow: 0 0 0 1px rgba(0, 0, 0, .05); --shadow-lg: 0 18px 60px rgba(0, 0, 0, .2);
+  --ap-radius: var(--radius);
+  --ap-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 4px 16px rgba(0, 0, 0, .04);
+  --ap-shadow-up: 0 2px 6px rgba(0, 0, 0, .05), 0 12px 32px rgba(0, 0, 0, .08);
+
+  /* ---- movement ---- */
+  --ap-ease: cubic-bezier(.25, .1, .25, 1); --ap-spring: cubic-bezier(.32, .72, 0, 1);
+  --ease-spring: cubic-bezier(.22, 1, .36, 1); --ease-press: cubic-bezier(.3, .7, .3, 1);
+
+  /* ---- charts ---- */
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+
+  /* ---- frosted glass ---- */
+  --glass-blur: 26px; --glass-sat: 190%; --glass-tint: 255, 255, 255; --glass-line: rgba(0, 0, 0, .06); --glass-rim: rgba(255, 255, 255, .78);
+  --glass-shadow: var(--ap-shadow); --glass-shadow-hover: var(--ap-shadow-up);
+
+  /* ---- older names, kept so older screens follow along ---- */
+  --navy: var(--text); --navy-2: var(--text-2); --slate: var(--muted);
+  --amber: var(--brand); --amber-dark: var(--brand-dark); --amber-soft: var(--brand-soft);
+  --ap-ink: var(--text); --ap-ink-2: var(--text-2); --ap-grey: var(--muted); --ap-ground: var(--bg); --ap-fill: var(--fill); --ap-line: var(--border); --ap-card: var(--surface);
+  --white: #fff; --card-bg: var(--surface);
+}
+/* Phones set to "increase contrast" */
+@media (prefers-contrast: more) { :root { --muted: #374357; --border: #6E6E73; } }

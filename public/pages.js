@@ -131,7 +131,7 @@ async function act(promise, okMsg) {
 }
 
 function chip(text, tone) {
-  const c = { good: '#dcfce7;color:#166534', warn: '#fef3c7;color:#92400e', bad: '#fee2e2;color:#991b1b', info: '#dbeafe;color:#1e40af' }[tone] || '#e5e7eb;color:#111827';
+  const c = { good: 'var(--success-bg);color:var(--success)', warn: 'var(--warning-bg);color:var(--warning)', bad: 'var(--danger-bg);color:var(--danger)', info: 'var(--info-bg);color:var(--info)' }[tone] || 'var(--neutral-bg);color:var(--neutral)';
   return `<span class="chip" style="background:${c}">${esc(text)}</span>`;
 }
 const STATUS_TONE = { approved: 'good', paid: 'good', done: 'good', verified: 'good', ifc: 'good', booked: 'good', applied: 'info', ready: 'info', partial: 'warn', query: 'warn', pending_approval: 'warn', open: 'warn', draft: '', rejected: 'bad', expired: 'bad', cancelled: 'bad', superseded: 'bad' };
@@ -440,7 +440,7 @@ function renderMore(main) {
   const canCsv = ['owner', 'pm', 'accounts', 'viewer'].includes(currentUser.role);
   main.innerHTML = `<h1>${esc(t('More'))}</h1><div class="grid">${items.map((i) => `<button class="btn btn-full" style="justify-content:flex-start;gap:12px" data-go="${i.route}">${icon(i.icon, 20)}${esc(t(i.label))}</button>`).join('')}</div>
     ${canCsv ? `<div class="card"><b>Download for Excel</b><div class="row-btns"><a class="btn small" href="/api/export/receipts">Receipts</a><a class="btn small" href="/api/export/receivables">Receivables</a><a class="btn small" href="/api/export/purchases">Purchases</a><a class="btn small" href="/api/export/leads">Leads</a>${o ? '<a class="btn small" href="/api/export-all?part=1">Backup 1 of 3</a><a class="btn small" href="/api/export-all?part=2">Backup 2 of 3</a><a class="btn small" href="/api/export-all?part=3">Backup 3 of 3</a>' : ''}</div></div>` : ''}
-    <button class="btn btn-full" style="margin-top:12px;color:#dc2626" id="more-logout">${esc(t('Log out'))}</button>`;
+    <button class="btn btn-full" style="margin-top:12px;color:var(--danger)" id="more-logout">${esc(t('Log out'))}</button>`;
   main.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => navigate(b.dataset.go); });
   $('more-logout').onclick = logout;
 }
@@ -558,7 +558,7 @@ async function loadUsers() {
           <button class="btn small" data-act="edit" data-id="${u.id}">Edit</button>
           <button class="btn small" data-act="reset" data-id="${u.id}" data-name="${esc(u.name)}">Reset password</button>
           <button class="btn small" data-act="logout" data-id="${u.id}">Log out</button>
-          ${u.active ? `<button class="btn small" data-act="deactivate" data-id="${u.id}" data-name="${esc(u.name)}" style="color:#dc2626">Deactivate</button>` : `<button class="btn small" data-act="reactivate" data-id="${u.id}">Reactivate</button>`}${currentUser.role === 'owner' ? `<button class="btn small" data-act="remove" data-id="${u.id}" data-name="${esc(u.name)}" style="color:#dc2626">Delete</button>` : ''}</div>`}</div>`;
+          ${u.active ? `<button class="btn small" data-act="deactivate" data-id="${u.id}" data-name="${esc(u.name)}" style="color:var(--danger)">Deactivate</button>` : `<button class="btn small" data-act="reactivate" data-id="${u.id}">Reactivate</button>`}${currentUser.role === 'owner' ? `<button class="btn small" data-act="remove" data-id="${u.id}" data-name="${esc(u.name)}" style="color:var(--danger)">Delete</button>` : ''}</div>`}</div>`;
     }).join('');
     const users = d.data.users;
     $('users-list').querySelectorAll('[data-act]').forEach((b) => {
@@ -653,7 +653,7 @@ async function shareDoc(docId) {
 function renderShareLinks(main) {
   main.innerHTML = '<h1>Shared links</h1><p class="help">Links sent to customers. Cancel one and it stops working at once.</p><div id="share-links-list">Loading...</div>';
   api('/api/share-links').then((d) => {
-    $('share-links-list').innerHTML = d.data.links.map((l) => `<div class="card"><div class="row"><div><b>${esc(l.title)}</b><p class="muted">For ${esc(l.recipient_label || '—')} · expires ${esc(dateIST(l.expires_at))} · opened ${esc(l.view_count)}${l.max_views ? ' of ' + esc(l.max_views) : ''} times</p></div><button class="btn small" data-revoke="${l.id}" style="color:#dc2626">Cancel link</button></div></div>`).join('') || '<div class="empty-state"><p>No active links.</p></div>';
+    $('share-links-list').innerHTML = d.data.links.map((l) => `<div class="card"><div class="row"><div><b>${esc(l.title)}</b><p class="muted">For ${esc(l.recipient_label || '—')} · expires ${esc(dateIST(l.expires_at))} · opened ${esc(l.view_count)}${l.max_views ? ' of ' + esc(l.max_views) : ''} times</p></div><button class="btn small" data-revoke="${l.id}" style="color:var(--danger)">Cancel link</button></div></div>`).join('') || '<div class="empty-state"><p>No active links.</p></div>';
     $('share-links-list').querySelectorAll('[data-revoke]').forEach((b) => { b.onclick = async () => { if (confirm('Cancel this link?') && await act(api(`/api/share-links/${b.dataset.revoke}/revoke`, { method: 'POST' }), 'Link cancelled')) renderShareLinks(main); }; });
   }).catch((e) => { $('share-links-list').innerHTML = `<div class="error">${esc(e.message)}</div>`; });
 }
@@ -745,7 +745,7 @@ function renderNotifications(main) {
   main.innerHTML = '<h1>Notifications</h1><div id="notif-list">Loading...</div>';
   api('/api/notifications').then((d) => {
     const list = d.data.notifications;
-    $('notif-list').innerHTML = list.map((n) => `<div class="card" style="${n.read_at ? '' : 'border-left:4px solid #1d4ed8'}"><b>${esc(n.title)}</b><p>${esc(n.body || '')}</p><p class="muted">${esc(dateIST(n.created_at))}</p></div>`).join('') || '<div class="empty-state"><p>No notifications.</p></div>';
+    $('notif-list').innerHTML = list.map((n) => `<div class="card" style="${n.read_at ? '' : 'border-left:4px solid var(--info-line)'}"><b>${esc(n.title)}</b><p>${esc(n.body || '')}</p><p class="muted">${esc(dateIST(n.created_at))}</p></div>`).join('') || '<div class="empty-state"><p>No notifications.</p></div>';
     list.filter((n) => !n.read_at).forEach((n) => api(`/api/notifications/${n.id}/read`, { method: 'POST' }).catch(() => {}));
     setTimeout(refreshBell, 800);
   }).catch((e) => { $('notif-list').innerHTML = `<div class="error">${esc(e.message)}</div>`; });
@@ -784,7 +784,7 @@ async function loadApprovals() {
     const list = $('approvals-list');
     if (!items.length) { list.innerHTML = '<div class="empty-state"><p>No items yet. Open Projects and tap “Load Mumbai approvals checklist”.</p></div>'; return; }
     const soon = items.filter((a) => a.valid_till && a.status === 'approved' && (new Date(a.valid_till) - new Date(today())) / 86400000 <= 30);
-    let html = soon.length ? `<div class="card" style="border-color:#f59e0b;background:#fffbeb"><b>${soon.length} approval${soon.length > 1 ? 's' : ''} expiring within 30 days</b></div>` : '';
+    let html = soon.length ? `<div class="card" style="border-color:var(--warning-line);background:var(--warning-bg)"><b>${soon.length} approval${soon.length > 1 ? 's' : ''} expiring within 30 days</b></div>` : '';
     for (const [cat, label] of CAT_ORDER) {
       const group = items.filter((a) => (a.category || 'approval') === cat);
       if (!group.length) continue;
@@ -900,7 +900,7 @@ async function drawingDetail(d) {
   const ov = document.createElement('div');
   ov.className = 'modal-overlay';
   ov.innerHTML = `<div class="modal"><h2>${esc(d.code)}</h2><p class="muted">${esc(d.title)}</p>
-    ${revs.map((r) => `<div class="card"><div class="row"><b>${esc(r.rev_no)}</b>${statusChip(r.status)}</div><p class="muted">${r.issued_on ? 'Issued ' + esc(r.issued_on) : 'Not issued'}${r.received_from ? ' · from ' + esc(r.received_from) : ''}</p>${r.note ? `<p>${esc(r.note)}</p>` : ''}${r.status === 'superseded' ? '<p style="color:#dc2626"><b>Superseded — do not build from this.</b></p>' : ''}
+    ${revs.map((r) => `<div class="card"><div class="row"><b>${esc(r.rev_no)}</b>${statusChip(r.status)}</div><p class="muted">${r.issued_on ? 'Issued ' + esc(r.issued_on) : 'Not issued'}${r.received_from ? ' · from ' + esc(r.received_from) : ''}</p>${r.note ? `<p>${esc(r.note)}</p>` : ''}${r.status === 'superseded' ? '<p style="color:var(--danger)"><b>Superseded — do not build from this.</b></p>' : ''}
       <div class="row-btns">${r.document_id ? `<a class="btn small btn-primary" href="/api/files/download/${r.document_id}">View drawing</a>` : `<span class="muted">No file attached</span>${canC ? ` <button class="btn small" data-rfile="${r.id}">Attach file</button>` : ''}`}</div></div>`).join('') || '<p class="muted">No revisions yet.</p>'}
     <div class="modal-actions">${canC ? '<button class="btn btn-primary" id="drw-rev">+ New revision</button>' : ''}<button class="btn" id="drw-close">Close</button></div></div>`;
   document.body.appendChild(ov);
@@ -927,7 +927,7 @@ async function drawingDetail(d) {
 // ---------- Site ----------
 function renderSite(main) {
   const pending = readQueue().length;
-  main.innerHTML = `<h1>${esc(t('Site work'))}</h1>${pending ? `<div class="card" style="background:#fffbeb;border-color:#f59e0b">${esc(t('Waiting to send'))}: <b>${pending}</b> <button class="btn small" id="s-sync">${esc(t('Send now'))}</button></div>` : ''}<div class="grid">
+  main.innerHTML = `<h1>${esc(t('Site work'))}</h1>${pending ? `<div class="card" style="background:var(--warning-bg);border-color:var(--warning-line)">${esc(t('Waiting to send'))}: <b>${pending}</b> <button class="btn small" id="s-sync">${esc(t('Send now'))}</button></div>` : ''}<div class="grid">
     <button class="btn btn-primary btn-full" id="s-dpr">📷 ${esc(t("Today's work report"))}</button>
     <button class="btn btn-full" id="s-snag">⚠ ${esc(t('Raise a snag'))}</button>
     ${userCanClient('site', 'C') && currentUser.role !== 'site' ? '<button class="btn btn-full" id="s-ms">📐 Add milestone</button>' : ''}</div><div id="site-list">Loading...</div>`;
@@ -1163,7 +1163,7 @@ async function bookingDetail(id) {
   ov.innerHTML = `<div class="modal"><h2>${esc(d.booking.customer_name)}</h2><p class="muted">${esc(d.booking.wing || '')}-${esc(d.booking.unit_no)} · ${moneyP(d.booking.agreed_price_paise)}</p>
     <h3>Demands</h3>${d.demands.map((x) => `<div class="card"><div class="row"><div><b>${esc(x.label)}</b><p class="muted">${moneyP(x.amount_paise)} + GST ${moneyP(x.gst_paise)}${x.due_date ? ' · due ' + esc(x.due_date) : ''}${x.demand_no ? ' · ' + esc(x.demand_no) : ''}</p></div>${statusChip(x.status)}</div><div class="row-btns">${['ready', 'partial', 'scheduled'].includes(x.status) && userCanClient('sales', 'E') ? `<button class="btn small" data-rcpt="${x.id}">Record receipt</button>` : ''}<button class="btn small" data-pdem="${x.id}">Print demand letter</button></div></div>`).join('')}
     <h3>Receipts</h3>${d.receipts.map((r) => `<p>${esc(r.received_on)} · ${moneyP(r.amount_paise)}${r.tds_paise ? ' + TDS ' + moneyP(r.tds_paise) : ''} · ${esc(r.mode || '')} <button class="btn small" data-prcp="${r.id}">Print</button></p>`).join('') || '<p class="muted">None yet.</p>'}
-    <div class="modal-actions">${d.booking.status !== 'cancelled' && userCanClient('sales', 'A') ? '<button class="btn" id="bk-cancel" style="color:#dc2626">Cancel booking</button>' : ''}<button class="btn btn-primary" id="bk-close">Close</button></div></div>`;
+    <div class="modal-actions">${d.booking.status !== 'cancelled' && userCanClient('sales', 'A') ? '<button class="btn" id="bk-cancel" style="color:var(--danger)">Cancel booking</button>' : ''}<button class="btn btn-primary" id="bk-close">Close</button></div></div>`;
   document.body.appendChild(ov);
   $('bk-close').onclick = () => ov.remove();
   ov.querySelectorAll('[data-pdem]').forEach((b) => { b.onclick = () => openPrint('demand', b.dataset.pdem); });
@@ -1278,7 +1278,7 @@ async function loadStorageStatus() {
     if (d.gdriveStatus === 'connected') {
       card.innerHTML = `<div class="row"><div><h2>Google Drive</h2><p class="muted">Connected as <b>${esc(d.accountEmail || 'your Google account')}</b></p></div>${chip('Connected', 'good')}</div>
         ${d.quota ? `<p style="margin-top:10px">Account storage: <b>${gb(d.quota.usage)} GB</b> of ${gb(d.quota.limit)} GB (${d.quota.percent}%)</p>` : '<p class="muted" style="margin-top:10px">Storage meter unavailable.</p>'}
-        <div class="row-btns"><button class="btn btn-primary" id="drv-test">Test upload</button><button class="btn" id="drv-tidy">Tidy Drive folders</button><button class="btn" id="drv-off" style="color:#dc2626">Disconnect</button></div><div id="drv-result"></div>
+        <div class="row-btns"><button class="btn btn-primary" id="drv-test">Test upload</button><button class="btn" id="drv-tidy">Tidy Drive folders</button><button class="btn" id="drv-off" style="color:var(--danger)">Disconnect</button></div><div id="drv-result"></div>
         <p class="help">Files are kept in NirmaanCRM › Projects › <i>code - project name</i> › numbered sections (01 Land &amp; Approvals … 09 Other), Company for files without a project, Backups by month and Archive. <b>Tidy Drive folders</b> moves files saved before this layout into it.</p>`;
       $('drv-tidy').onclick = async () => {
         const btn = $('drv-tidy'); btn.disabled = true; let total = 0;
@@ -1289,13 +1289,13 @@ async function loadStorageStatus() {
             total += r.moved;
             if (!r.remaining || !r.moved) break;
           }
-          $('drv-result').innerHTML = `<p style="color:#15803d"><b>Done.</b> ${total ? total + ' item(s) moved into place.' : 'Everything was already in place.'}</p>`;
+          $('drv-result').innerHTML = `<p style="color:var(--success)"><b>Done.</b> ${total ? total + ' item(s) moved into place.' : 'Everything was already in place.'}</p>`;
         } catch (e) { $('drv-result').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
         btn.disabled = false;
       };
       $('drv-test').onclick = async () => {
         $('drv-result').innerHTML = '<p class="muted">Testing...</p>';
-        try { const r = await api('/api/storage/test', { method: 'POST' }); $('drv-result').innerHTML = `<p style="color:#15803d"><b>Works.</b> ${esc(r.data.steps.join(' → '))}</p>`; }
+        try { const r = await api('/api/storage/test', { method: 'POST' }); $('drv-result').innerHTML = `<p style="color:var(--success)"><b>Works.</b> ${esc(r.data.steps.join(' → '))}</p>`; }
         catch (e) { $('drv-result').innerHTML = `<div class="error">${esc(e.message)}</div>`; }
       };
       $('drv-off').onclick = async () => { if (confirm('Disconnect Google Drive? Files stay in Drive, but the CRM cannot open them until you reconnect.') && await act(api('/api/storage/google/disconnect', { method: 'POST' }), 'Disconnected')) loadStorageStatus(); };
@@ -1355,6 +1355,6 @@ async function loadEmailSettings() {
 async function loadEmailLog() {
   try {
     const rows = (await api('/api/email/log')).data.emails;
-    $('email-log').innerHTML = rows.map((m) => `<div class="card"><div class="row"><div><b>${esc(m.subject)}</b><p class="muted">To ${esc(m.to_email)} · ${esc(dateIST(m.created_at))}</p>${m.error ? `<p style="color:#dc2626">${esc(m.error)}</p>` : ''}</div>${statusChip(m.status === 'sent' ? 'done' : m.status === 'failed' ? 'rejected' : 'draft').replace(/>[^<]*</, '>' + esc(m.status) + '<')}</div></div>`).join('') || '<p class="muted">Nothing sent yet.</p>';
+    $('email-log').innerHTML = rows.map((m) => `<div class="card"><div class="row"><div><b>${esc(m.subject)}</b><p class="muted">To ${esc(m.to_email)} · ${esc(dateIST(m.created_at))}</p>${m.error ? `<p style="color:var(--danger)">${esc(m.error)}</p>` : ''}</div>${statusChip(m.status === 'sent' ? 'done' : m.status === 'failed' ? 'rejected' : 'draft').replace(/>[^<]*</, '>' + esc(m.status) + '<')}</div></div>`).join('') || '<p class="muted">Nothing sent yet.</p>';
   } catch (e) { /* ignore */ }
 }

@@ -15,7 +15,8 @@ for (const page of ['/login.html', '/signup-review.html']) {
 }
 
 const css = await text('/apple.css');
-ok('apple.css serves the Nirman navy / orange tokens', css.status === 200 && ['#0F2537', '#B8501A', '#E86F2C'].every((c) => css.body.includes(c)));
+const tokens = await text('/tokens.css');
+ok('tokens.css serves the Nirman navy / orange tokens', css.status === 200 && tokens.status === 200 && ['#0F2537', '#B8501A', '#E86F2C'].every((c) => tokens.body.includes(c)));
 ok('apple.css stops motion for reduced motion', /prefers-reduced-motion: reduce/.test(css.body));
 ok('apple.css has a reduced-transparency fallback', /prefers-reduced-transparency: reduce/.test(css.body));
 ok('apple.css keeps the high-contrast (sunlight) mode', css.body.includes('body.hc'));

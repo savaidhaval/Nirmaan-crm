@@ -5,8 +5,8 @@ One section at a time, each in its own pull request. The tag says which Claude m
 | Section | Model | State |
 |---|---|---|
 | 1. Performance and speed | [Sonnet] | Built, migration 0070 |
-| 2. UI/UX and accessibility | [Sonnet] | Next |
-| 3. Security | [Opus] | Waiting |
+| 2. UI/UX and accessibility | [Sonnet] | Built, no database change |
+| 3. Security | [Opus] | Next |
 | 4. Scalability | [Opus] | Waiting |
 | 5. Reliability | [Sonnet] | Waiting |
 | Small wording and format edits in any section | [Haiku] | As needed |
@@ -34,3 +34,17 @@ Measured on one computer with 25 ms added to each database trip and 80 ms to eac
 | 1,000 cards, phone slowed 4 times | about 1,360 ms | about 290 ms |
 
 Busiest request in the full test run: under the 50-statement cap. Extra Worker CPU for the fingerprint: about 0.15 ms for a 72 KB list. A save on a covered route costs 2 more statements. True CPU on Cloudflare shows only after publishing: Cloudflare dashboard, Workers, nirmaan-crm, Metrics.
+
+## 2. UI/UX and accessibility
+
+| Checklist item | What was missing or weak | What was done |
+|---|---|---|
+| Retry on error | About 110 places showed an error with no way forward. | One layer (`public/access.js`) adds Try again to every failed load, only where a second try can help (no signal, busy, server fault). |
+| Click feedback | Buttons moved when pressed, but saves gave no sign. | Busy buttons came with section 1; tappable cards now react too. |
+| Design tokens | Five style sheets each set their own colours. | `public/tokens.css` is the only place. |
+| Contrast | Bottom tabs 3.1:1, bell count 3.5:1, red text on grey 3.9:1, box edges nearly invisible. | All text at least 4.5:1, box edges and focus ring at least 3:1. Sunlight mode is unchanged. |
+| Keyboard | Dialogs had no role and let the focus out; some cards could not be reached; rings were faint. | Focus trap, Escape, Enter on cards, one ring, labels, skip link. |
+| Reduced motion | Already respected. | Kept; Back and Try again jump without animation. |
+| Scroll on Back | Back left the CRM. | Back returns to the screen and the place on it. |
+
+Automated check (axe-core 4, WCAG 2.1 A and AA, 42 Owner screens on a phone size): 208 problems before, 0 after. An automated check finds only part of what a person with a screen reader would; it does not replace trying one.

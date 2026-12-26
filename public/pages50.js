@@ -88,7 +88,7 @@ function platformOwner50(c, done) {
     try {
       const r = (await api('/api/platform/companies/' + encodeURIComponent(c.slug) + '/owner', { method: 'POST', body: { name: $('pf-on').value, email: $('pf-oe').value } })).data;
       $('pf-osave').remove();
-      $('pf-oout').innerHTML = `<div class="card" style="margin-top:12px;background:#FFF8E6"><p><b>Give these to the Owner now. The password is shown only once.</b></p>
+      $('pf-oout').innerHTML = `<div class="card" style="margin-top:12px;background:var(--warning-bg)"><p><b>Give these to the Owner now. The password is shown only once.</b></p>
         <p>Address: <b>${esc(r.address || '(not set)')}</b><br>Email: <b>${esc(r.email)}</b><br>One-time password: <b style="font-size:22px;letter-spacing:2px">${esc(r.temporaryPassword)}</b></p></div>`;
       $('pf-ocancel').textContent = 'Done';
       $('pf-ocancel').onclick = () => done();

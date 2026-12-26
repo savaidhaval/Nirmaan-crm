@@ -8,7 +8,7 @@
     b.type = 'button';
     b.className = 'btn small';
     b.dataset.ownerDel = url;
-    b.style.color = '#dc2626';
+    b.style.color = 'var(--danger)';
     b.textContent = label || 'Delete';
     b.onclick = async (e) => {
       e.preventDefault();
