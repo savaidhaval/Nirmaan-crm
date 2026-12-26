@@ -51,7 +51,7 @@ async function leadDetail(id) {
 // ---------- Sales screen extras: follow-ups strip, partners, funnel ----------
 async function decorateSales(el) {
   const mgr = ['owner', 'pm', 'accounts'].includes(currentUser.role);
-  el.insertAdjacentHTML('afterbegin', `<div class="card" id="numchk"><b>Is this number already ours?</b><p class="muted">Type a buyer's mobile number. It shows who registered them first (a channel partner, or us) and, for your own leads, their last visit and preferences.</p><div class="row-btns" style="margin:0"><input id="numchk-in" type="tel" inputmode="numeric" placeholder="10-digit mobile" style="flex:1;min-width:160px;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:#f0f0f3"><button class="btn small btn-primary" id="numchk-go">Check</button></div><div id="numchk-out"></div></div>`);
+  el.insertAdjacentHTML('afterbegin', `<div class="card" id="numchk"><b>Is this number already ours?</b><p class="muted">Type a buyer's mobile number. It shows who registered them first (a channel partner, or us) and, for your own leads, their last visit and preferences.</p><div class="row-btns" style="margin:0"><input id="numchk-in" type="tel" inputmode="numeric" placeholder="10-digit mobile" style="flex:1;min-width:160px;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:var(--field)"><button class="btn small btn-primary" id="numchk-go">Check</button></div><div id="numchk-out"></div></div>`);
   $('numchk-go').onclick = async () => {
     const out = $('numchk-out'); out.innerHTML = '';
     try {
@@ -63,7 +63,7 @@ async function decorateSales(el) {
   try {
     const f = (await api('/api/sales/followups')).data;
     if (f.followups.length || f.visits.length) {
-      el.insertAdjacentHTML('afterbegin', `<h3>Today</h3><div class="card" style="border-color:#f59e0b;background:#fffbeb">
+      el.insertAdjacentHTML('afterbegin', `<h3>Today</h3><div class="card" style="border-color:var(--warning-line);background:var(--warning-bg)">
         ${f.followups.map((x) => `<p style="margin:4px 0"><a href="#" data-fu="${x.id}"><b>${esc(x.name)}</b></a> — follow up ${esc(String(x.next_followup_at).replace('T', ' ').substring(0, 16))} · <a href="tel:${esc(x.phone)}">call</a></p>`).join('')}
         ${f.visits.map((x) => `<p style="margin:4px 0">🏠 <a href="#" data-fu="${x.lead_id}"><b>${esc(x.name)}</b></a> — visit ${esc(String(x.visit_at).replace('T', ' ').substring(0, 16))}</p>`).join('')}</div>`);
       el.querySelectorAll('[data-fu]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); leadDetail(a.dataset.fu); }; });

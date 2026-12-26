@@ -5,11 +5,14 @@ import { Router } from './core/router.js';
 import {
   getCurrentUser, loginPassword, logout, ensureBootstrapOwner,
   setSessionCookie, clearSessionCookie, createOtpCode, verifyOtpCode, createSession, checkRateLimit,
-  createPasswordReset, consumePasswordReset, RESET_MINUTES,
+  createPasswordReset, consumePasswordReset, RESET_MINUTES, rotateSession, SignInError,
 } from './core/auth.js';
 import { userCan, visibleProjectIds } from './core/permissions.js';
-import { getSetting, setSetting, appKeyBytes } from './core/settings.js';
-import { query, withLongInLists } from './core/db.js';
+import { getSetting, setSetting, getAllSettings, forgetSettings, appKeyBytes } from './core/settings.js';
+import { query, readTogether, withLongInLists, countStatements } from './core/db.js';
+import { tooMany, heavyTurn, databaseBusy } from './core/overload.js';
+import { wantsReadCopies, openSession } from './core/readcopies.js';
+import { tidyUp, warnWhenBig } from './core/growth.js';
 import { resolveTenant, tenantEnv, cronTenants, tenantKey, suspendedResponse, googleCallbackBase, googleStatePrefix, tenantForGoogleCallback } from './core/tenants.js';
 import { sendMail, retryFailedEmails, sendDigest, buildDigest, notifyMissingDprs, getEmailConfig, emailReady, esc as escHtml } from './core/mail.js';
 import { buildWorkQueue } from './core/workqueue.js';
@@ -75,6 +78,10 @@ import { registerClearLogs } from './routes/clearlogs.js';
 import { registerProjectCards } from './routes/projcards.js';
 import { registerPlatform } from './routes/platform.js';
 import { isPaused, limitRefusal, companyInfo, companyCity } from './core/platform.js';
+import { idempotencyKey, saveOnce } from './core/idempotency.js';
+import { withApiCacheRules } from './core/httpcache.js';
+import { toHttps, refuseForeign, withSafetyHeaders } from './core/shield.js';
+import { fileProblem } from './core/filecheck.js';
 import { gateOf, GATE_DEPS, GATE_LABEL, approvalState, saleBlock, todayIST, isDate, holdFor } from './core/gates.js';
 
 const router = new Router();
@@ -147,7 +154,8 @@ async function withAuth(req, env, module, action, handler, requireHeader = true)
     const pid = Number(new URL(req.url).searchParams.get('project_id'));
     if (pid > 0) user.scopeProject = pid;
   }
-  const response = await handler(req, env);
+  const once = idempotencyKey(req);
+  const response = once ? await saveOnce(env, user.user_id, once, json, () => handler(req, env)) : await handler(req, env);
   if (delegation && response && response.ok) {
     await audit(env, user.user_id, 'delegated_action', 'approval_delegates', delegation.id,
       `${req.method} ${new URL(req.url).pathname} on behalf of ${delegation.from_name} (${module})`);
@@ -162,6 +170,8 @@ router.get('/api/health', async (req, env) => {
 
 // Never send database or stack text to the browser. The detail goes to the log (wrangler tail) with a short reference.
 function serverError(e, label) {
+  const busy = databaseBusy(e);   // too many people at once, or the daily allowance is used up: say so (core/overload.js)
+  if (busy) { console.error(`[${label}] database busy:`, e.message); return busy; }
   const ref = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
   console.error(`[${label}] ref=${ref}`, e && e.stack ? e.stack : e);
   return json({ ok: false, error: `Something went wrong (ref ${ref}). Please try again. If it keeps happening, tell the Owner this reference.` }, 500);
@@ -194,7 +204,8 @@ router.post('/api/auth/login', async (req, env) => {
     setSessionCookie(res, session.token, session.expiresAt);
     return res;
   } catch (e) {
-    return json({ ok: false, error: e.message }, /Too many/.test(e.message) ? 429 : 401);
+    if (e instanceof SignInError) return json({ ok: false, error: e.message }, e.status);
+    return serverError(e, 'login');
   }
 });
 
@@ -212,7 +223,10 @@ router.get('/api/auth/me', async (req, env) => {
   if (!user.active || user.deactivated_at) return json({ ok: false, error: 'Account deactivated.' }, 403);
   const mfaRoles = await mfaRequiredRoles(env);
   const needsProjectChoice = !!(user.can_choose_projects && user.role !== 'owner' && Number(user.project_count || 0) === 0);
-  return json({ ok: true, data: { user: safeUser(user), must_change_password: !!user.must_change_password, mfa_enrolled: !!user.mfa_enabled_at, mfa_enroll_required: mfaRoles.includes(user.role) && !user.mfa_enabled_at, needs_project_choice: needsProjectChoice, company: companyInfo(env), operator: user.role === 'owner' && !!user.is_primary_owner && (!env.TENANT || !!env.TENANT.primary) } });
+  const fresh = await rotateSession(env, user);   // once a day this device gets a new cookie and the old one stops working
+  const res = json({ ok: true, data: { user: safeUser(user), must_change_password: !!user.must_change_password, mfa_enrolled: !!user.mfa_enabled_at, mfa_enroll_required: mfaRoles.includes(user.role) && !user.mfa_enabled_at, needs_project_choice: needsProjectChoice, company: companyInfo(env), operator: user.role === 'owner' && !!user.is_primary_owner && (!env.TENANT || !!env.TENANT.primary) } });
+  if (fresh) setSessionCookie(res, fresh.token, fresh.expiresAt);
+  return res;
 });
 
 // The company's name and city for its sign-in page. Public: it is the company's own address, and nothing else is shown.
@@ -227,18 +241,31 @@ router.post('/api/auth/change-password', async (req, env) => {
   if (req.headers.get('X-NirmaanCRM') !== '1') return json({ ok: false, error: 'Invalid request.' }, 403);
   if (!user.active || user.deactivated_at) return json({ ok: false, error: 'Account deactivated.' }, 403);
   const { currentPassword, newPassword } = await req.json();
-  if (!newPassword || newPassword.length < 10) {
+  if (typeof newPassword !== 'string' || newPassword.length < 10) {
     return json({ ok: false, error: 'New password must be at least 10 characters.' }, 400);
   }
+  if (newPassword.length > 200) return json({ ok: false, error: 'That password is too long (200 characters at most).' }, 400);
+  const rl = await checkRateLimit(env, `pwchange:${user.user_id}`, 10, 15);
+  if (!rl.allowed) return json({ ok: false, error: 'Too many tries. Try again in 15 minutes.' }, 429);
   const row = await env.DB.prepare('SELECT password_hash, password_salt FROM users WHERE id = ?').bind(user.user_id).first();
   if (!row) return json({ ok: false, error: 'User not found.' }, 404);
   const ok = await verifyPassword(currentPassword, base64ToBytes(row.password_salt), row.password_hash);
   if (!ok) return json({ ok: false, error: 'Current password is incorrect.' }, 400);
+  if (newPassword === currentPassword) return json({ ok: false, error: 'Choose a password that is different from the current one.' }, 400);
   const salt = makeSalt();
   const hash = await hashPassword(newPassword, salt);
   const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
-  await env.DB.prepare(`UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, password_changed_at = ? WHERE id = ?`).bind(hash, bytesToBase64(salt), now, user.user_id).run();
-  return json({ ok: true, data: { message: 'Password changed.' } });
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, password_changed_at = ? WHERE id = ?`).bind(hash, bytesToBase64(salt), now, user.user_id),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.user_id),            // every other phone and computer is signed out
+    env.DB.prepare('DELETE FROM password_resets WHERE user_id = ?').bind(user.user_id),
+    env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`pwchange:${user.user_id}`),
+  ]);
+  await audit(env, user.user_id, 'password_change', 'users', user.user_id, 'Changed own password; other devices signed out');
+  const session = await createSession(env, user.user_id, req.headers.get('user-agent') || '');   // this device stays signed in, with a new cookie
+  const res = json({ ok: true, data: { message: 'Password changed. Your other devices are signed out.' } });
+  setSessionCookie(res, session.token, session.expiresAt);
+  return res;
 });
 
 // ---------- Projects routes ----------
@@ -582,6 +609,7 @@ router.post('/api/users/:id/logout', async (req, env) => {
   return withAuth(req, env, 'users_settings', 'E', async (req, env) => {
     const id = Number(req.params.id);
     await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id).run();
+    await audit(env, req.user.user_id, 'logout_user', 'users', id, 'Signed this person out of every device');
     return json({ ok: true });
   });
 });
@@ -687,12 +715,7 @@ router.delete('/api/documents/:id', async (req, env) => {
 router.get('/api/settings', async (req, env) => {
   return withAuth(req, env, 'users_settings', 'V', async (req, env) => {
     try {
-      const rows = await env.DB.prepare('SELECT key FROM settings').all();
-      const settings = {};
-      for (const r of rows.results) {
-        if (/password|secret|token|api_key|refresh|oauth/i.test(r.key)) { settings[r.key] = '[hidden]'; continue; }
-        try { settings[r.key] = await getSetting(env, r.key); } catch (e) { settings[r.key] = '[unreadable]'; }
-      }
+      const settings = await getAllSettings(env);   // one read, however many settings are saved
       // Values the code uses when nothing is saved yet, so the screen shows what is really in force.
       const DEFAULTS = { 'con.variation_owner_limit_paise': 50000000, 'con.advance_recovery_bp': 1000, 'con.dlp_months': 60, 'pro.tolerance_bp': 300, 'tax.tds_no_pan_bp': 2000, 'rera.cert_valid_days': 90, 'qa.cube_7day_pct_bp': 6500, 'bd.vacate_to_plinth_months': 7, 'bd.completion_months': 36, 'wf.escalate_after_days': 7, 'kpi.lead_hours': 24, 'kpi.approval_days': 7, 'kpi.ra_days': 7, 'kpi.snag_days': 7 };
       for (const [k, v] of Object.entries(DEFAULTS)) if (settings[k] == null || settings[k] === '') settings[k] = v;
@@ -1421,21 +1444,23 @@ router.post('/api/procurement/pos', async (req, env) => {
       if (stockId && !(await stockItemExists(env, stockId))) return json({ ok: false, error: 'That stock item does not exist.' }, 400);
       const gstBp = gst_bp !== undefined ? Number(gst_bp) : 1800;
       { const pre = poTermsStatement(env, { id: 0, gst_bp: gstBp }, amount_paise, body); if (pre.error) return json({ ok: false, error: pre.error }, 400); }
-      for (const it of items) if (it.boq_item_id && !(await boqItemInProject(env, Number(it.boq_item_id), Number(project_id)))) return json({ ok: false, error: 'A BOQ item is not in this project.' }, 400);
+      for (const boq of new Set(items.map((i) => Number(i.boq_item_id)).filter(Boolean))) if (!(await boqItemInProject(env, boq, Number(project_id)))) return json({ ok: false, error: 'A BOQ item is not in this project.' }, 400);
       const gst_paise = Math.round(amount_paise * gstBp / 10000);
       const total_paise = amount_paise + gst_paise;
       const status = 'draft';
       const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
-      // Get next PO seq
-      const counter = await env.DB.prepare('SELECT value FROM counters WHERE key = ?').bind(`po:${project_id}`).first();
-      const nextSeq = (counter ? Number(counter.value) : 0) + 1;
-      await env.DB.prepare('INSERT INTO counters (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(`po:${project_id}`, nextSeq).run();
+      // Next PO number in one statement, so two people pressing Save together never get the same number
+      const nextSeq = Number((await env.DB.prepare('INSERT INTO counters (key, value) VALUES (?, 1) ON CONFLICT(key) DO UPDATE SET value = value + 1 RETURNING value').bind(`po:${project_id}`).first()).value);
       const proj = await env.DB.prepare('SELECT code FROM projects WHERE id = ?').bind(project_id).first();
       const poNo = `PO-${proj ? proj.code : project_id}-${String(nextSeq).padStart(4, '0')}`;
       const result = await env.DB.prepare(`INSERT INTO pro_pos (project_id, vendor_id, rfq_id, po_no, po_seq, amount_paise, gst_bp, gst_paise, total_paise, terms, status, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(project_id, vendor_id, rfq_id || null, poNo, nextSeq, amount_paise, gstBp, gst_paise, total_paise, terms || '', status, user.user_id, now).run();
-      for (const it of items) {
-        const qty = Number(it.qty) || 0; const rate = Math.round(Number(it.rate_paise) || 0);
-        await env.DB.prepare('INSERT INTO pro_po_items (po_id, description, qty, unit, rate_paise, amount_paise, budget_head_id, stock_item_id, hsn, boq_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(result.meta.last_row_id, String(it.description), qty, it.unit || '', rate, Math.round(qty * rate), headId, Number(it.stock_item_id) || stockId, String(it.hsn || '').trim().slice(0, 12) || null, Number(it.boq_item_id) || null).run();
+      if (items.length) {   // every line in one statement: saved whole or not at all, however long the order is
+        const lines = items.map((it) => {
+          const qty = Number(it.qty) || 0; const rate = Math.round(Number(it.rate_paise) || 0);
+          return [String(it.description), qty, String(it.unit || ''), rate, Math.round(qty * rate), headId, Number(it.stock_item_id) || stockId, String(it.hsn || '').trim().slice(0, 12) || null, Number(it.boq_item_id) || null];
+        });
+        await env.DB.prepare(`INSERT INTO pro_po_items (po_id, description, qty, unit, rate_paise, amount_paise, budget_head_id, stock_item_id, hsn, boq_item_id)
+          SELECT ?1, value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4, value ->> 5, value ->> 6, value ->> 7, value ->> 8 FROM json_each(?2) ORDER BY key`).bind(result.meta.last_row_id, JSON.stringify(lines)).run();
       }
       if (['material_category', 'transport_paise', 'loading_paise', 'packing_paise', 'insurance_paise', 'other_charges_paise', 'delivery_date', 'payment_terms', 'category_details', 'price_basis'].some((k) => body[k] !== undefined && body[k] !== '')) {
         const fresh = await env.DB.prepare('SELECT * FROM pro_pos WHERE id = ?').bind(result.meta.last_row_id).first();
@@ -2062,8 +2087,7 @@ async function uploadBackupFile(env, name, body) {
 
 async function failBackup(env, id, e) {
   await env.DB.prepare("UPDATE backup_log SET status = 'failed', note = ?, finished_at = ? WHERE id = ?").bind(String(e.message).slice(0, 300), nowStr(), id).run();
-  const owners = await env.DB.prepare("SELECT id FROM users WHERE role = 'owner' AND active = 1").all();
-  for (const o of owners.results) await env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(o.id, 'Nightly backup did not run', String(e.message).slice(0, 200), 'storage', nowStr()).run();
+  await env.DB.prepare("INSERT INTO notifications (user_id, title, body, link, created_at) SELECT id, 'Nightly backup did not run', ?, 'storage', ? FROM users WHERE role = 'owner' AND active = 1").bind(String(e.message).slice(0, 200), nowStr()).run();
 }
 
 // Nightly backup (02:00 IST) saves part 1 to Google Drive /Backups; the next hourly runs save parts 2 and 3 (continueBackup).
@@ -2499,12 +2523,14 @@ router.get('/api/reports/funnel', async (req, env) => {
     const scope = req.user.scopeProject ? ' AND project_id = ' + Number(req.user.scopeProject) : '';
     const seeAll = ['owner', 'pm', 'accounts', 'viewer'].includes(req.user.role) || (await getSetting(env, 'sales.share_all_leads')) === 'on';
     const mine = seeAll ? '' : ' AND assigned_to = ' + Number(req.user.user_id);
-    const status = await env.DB.prepare(`SELECT status, COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL${scope}${mine} GROUP BY status`).all();
-    const source = await env.DB.prepare(`SELECT source, COUNT(*) AS n, SUM(status = 'booked') AS booked FROM sal_leads WHERE deleted_at IS NULL${scope}${mine} GROUP BY source ORDER BY n DESC`).all();
-    const resp = await env.DB.prepare(`SELECT AVG((julianday(first_contact_at) - julianday(created_at)) * 24) AS hrs, COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL AND first_contact_at IS NOT NULL${scope}${mine}`).first();
-    const vis = await env.DB.prepare(`SELECT COUNT(DISTINCT l.id) AS visited, COUNT(DISTINCT CASE WHEN l.status = 'booked' THEN l.id END) AS booked FROM sal_visits v JOIN sal_leads l ON l.id = v.lead_id
-      WHERE v.status = 'done' AND v.deleted_at IS NULL AND l.deleted_at IS NULL${scope.replace('project_id', 'l.project_id')}${mine.replace('assigned_to', 'l.assigned_to')}`).first();
-    return json({ ok: true, data: { status: status.results, source: source.results, avg_first_response_hours: resp.hrs == null ? null : Math.round(resp.hrs * 10) / 10, responded: resp.n,
+    const [status, source, [resp], [vis]] = await readTogether(env.DB, [
+      env.DB.prepare(`SELECT status, COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL${scope}${mine} GROUP BY status`),
+      env.DB.prepare(`SELECT source, COUNT(*) AS n, SUM(status = 'booked') AS booked FROM sal_leads WHERE deleted_at IS NULL${scope}${mine} GROUP BY source ORDER BY n DESC`),
+      env.DB.prepare(`SELECT AVG((julianday(first_contact_at) - julianday(created_at)) * 24) AS hrs, COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL AND first_contact_at IS NOT NULL${scope}${mine}`),
+      env.DB.prepare(`SELECT COUNT(DISTINCT l.id) AS visited, COUNT(DISTINCT CASE WHEN l.status = 'booked' THEN l.id END) AS booked FROM sal_visits v JOIN sal_leads l ON l.id = v.lead_id
+      WHERE v.status = 'done' AND v.deleted_at IS NULL AND l.deleted_at IS NULL${scope.replace('project_id', 'l.project_id')}${mine.replace('assigned_to', 'l.assigned_to')}`),
+    ]);
+    return json({ ok: true, data: { status, source, avg_first_response_hours: resp.hrs == null ? null : Math.round(resp.hrs * 10) / 10, responded: resp.n,
       visit_to_booking: { visited: vis.visited, booked: vis.booked, pct: vis.visited ? Math.round((vis.booked * 1000) / vis.visited) / 10 : 0 } } });
   });
 });
@@ -2516,26 +2542,28 @@ router.get('/api/search', async (req, env) => {
     if (q.length < 2) return json({ ok: true, data: { results: [] } });
     const like = '%' + q.replace(/[%_\\]/g, '') + '%';
     const user = req.user; const ids = await visibleProjectIds(env, user);
-    const out = [];
+    const out = []; const reads = [];   // each entry: [statement, what to do with one row]; all run in one trip
     if (!ids.length) return json({ ok: true, data: { results: [] } });
     const ph = ids.map(() => '?').join(',');
-    for (const r of (await env.DB.prepare(`SELECT id, name, code FROM projects WHERE deleted_at IS NULL AND id IN (${ph}) AND (name LIKE ? OR code LIKE ?) LIMIT 5`).bind(...ids, like, like).all()).results) out.push({ kind: 'Project', title: r.name, sub: r.code, route: 'projects' });
-    if (userCan(user, 'drawings', 'V')) for (const r of (await env.DB.prepare(`SELECT code, title FROM drw_drawings WHERE deleted_at IS NULL AND project_id IN (${ph}) AND (code LIKE ? OR title LIKE ?) LIMIT 8`).bind(...ids, like, like).all()).results) out.push({ kind: 'Drawing', title: r.code, sub: r.title, route: 'drawings' });
-    if (userCan(user, 'approvals', 'V')) for (const r of (await env.DB.prepare(`SELECT name, status FROM apr_items WHERE deleted_at IS NULL AND project_id IN (${ph}) AND name LIKE ? LIMIT 6`).bind(...ids, like).all()).results) out.push({ kind: 'Approval', title: r.name, sub: r.status, route: 'approvals' });
+    reads.push([env.DB.prepare(`SELECT id, name, code FROM projects WHERE deleted_at IS NULL AND id IN (${ph}) AND (name LIKE ? OR code LIKE ?) LIMIT 5`).bind(...ids, like, like), (r) => out.push({ kind: 'Project', title: r.name, sub: r.code, route: 'projects' })]);
+    if (userCan(user, 'drawings', 'V')) reads.push([env.DB.prepare(`SELECT code, title FROM drw_drawings WHERE deleted_at IS NULL AND project_id IN (${ph}) AND (code LIKE ? OR title LIKE ?) LIMIT 8`).bind(...ids, like, like), (r) => out.push({ kind: 'Drawing', title: r.code, sub: r.title, route: 'drawings' })]);
+    if (userCan(user, 'approvals', 'V')) reads.push([env.DB.prepare(`SELECT name, status FROM apr_items WHERE deleted_at IS NULL AND project_id IN (${ph}) AND name LIKE ? LIMIT 6`).bind(...ids, like), (r) => out.push({ kind: 'Approval', title: r.name, sub: r.status, route: 'approvals' })]);
     if (userCan(user, 'sales', 'V')) {
       const seeAll = ['owner', 'pm'].includes(user.role) || (await getSetting(env, 'sales.share_all_leads')) === 'on';
-      for (const r of (await (seeAll ? env.DB.prepare('SELECT id, name, phone FROM sal_leads WHERE deleted_at IS NULL AND (name LIKE ? OR phone LIKE ?) LIMIT 8').bind(like, like) : env.DB.prepare('SELECT id, name, phone FROM sal_leads WHERE deleted_at IS NULL AND assigned_to = ? AND (name LIKE ? OR phone LIKE ?) LIMIT 8').bind(user.user_id, like, like)).all()).results) out.push({ kind: 'Lead', title: r.name, sub: r.phone, route: 'sales' });
-      for (const r of (await env.DB.prepare(`SELECT b.customer_name, i.unit_no FROM sal_bookings b JOIN sal_inventory i ON i.id = b.unit_id WHERE b.deleted_at IS NULL AND b.project_id IN (${ph}) AND (b.customer_name LIKE ? OR i.unit_no LIKE ?) LIMIT 6`).bind(...ids, like, like).all()).results) out.push({ kind: 'Booking', title: r.customer_name, sub: 'Flat ' + r.unit_no, route: 'sales' });
+      reads.push([seeAll ? env.DB.prepare('SELECT id, name, phone FROM sal_leads WHERE deleted_at IS NULL AND (name LIKE ? OR phone LIKE ?) LIMIT 8').bind(like, like) : env.DB.prepare('SELECT id, name, phone FROM sal_leads WHERE deleted_at IS NULL AND assigned_to = ? AND (name LIKE ? OR phone LIKE ?) LIMIT 8').bind(user.user_id, like, like), (r) => out.push({ kind: 'Lead', title: r.name, sub: r.phone, route: 'sales' })]);
+      reads.push([env.DB.prepare(`SELECT b.customer_name, i.unit_no FROM sal_bookings b JOIN sal_inventory i ON i.id = b.unit_id WHERE b.deleted_at IS NULL AND b.project_id IN (${ph}) AND (b.customer_name LIKE ? OR i.unit_no LIKE ?) LIMIT 6`).bind(...ids, like, like), (r) => out.push({ kind: 'Booking', title: r.customer_name, sub: 'Flat ' + r.unit_no, route: 'sales' })]);
     }
     if (userCan(user, 'procurement', 'V') && user.role !== 'site') {
-      for (const r of (await env.DB.prepare('SELECT name, phone FROM pro_vendors WHERE deleted_at IS NULL AND (name LIKE ? OR phone LIKE ?) LIMIT 6').bind(like, like).all()).results) out.push({ kind: 'Vendor', title: r.name, sub: r.phone || '', route: 'procurement' });
-      for (const r of (await env.DB.prepare(`SELECT po_no, status FROM pro_pos WHERE deleted_at IS NULL AND project_id IN (${ph}) AND po_no LIKE ? LIMIT 6`).bind(...ids, like).all()).results) out.push({ kind: 'PO', title: r.po_no, sub: r.status, route: 'procurement' });
+      reads.push([env.DB.prepare('SELECT name, phone FROM pro_vendors WHERE deleted_at IS NULL AND (name LIKE ? OR phone LIKE ?) LIMIT 6').bind(like, like), (r) => out.push({ kind: 'Vendor', title: r.name, sub: r.phone || '', route: 'procurement' })]);
+      reads.push([env.DB.prepare(`SELECT po_no, status FROM pro_pos WHERE deleted_at IS NULL AND project_id IN (${ph}) AND po_no LIKE ? LIMIT 6`).bind(...ids, like), (r) => out.push({ kind: 'PO', title: r.po_no, sub: r.status, route: 'procurement' })]);
     }
-    for (const r of (await env.DB.prepare(`SELECT title, category, module, audience FROM documents WHERE deleted_at IS NULL AND (series_key IS NULL OR series_key NOT LIKE 'brand:%') AND (project_id IS NULL OR project_id IN (${ph})) AND title LIKE ? LIMIT 8`).bind(...ids, like).all()).results) {
-      if (r.module === 'brochure' && r.audience !== 'customer' && !['owner', 'pm'].includes(user.role)) continue;
-      if (!docVisible(user, r)) continue;
+    reads.push([env.DB.prepare(`SELECT title, category, module, audience FROM documents WHERE deleted_at IS NULL AND (series_key IS NULL OR series_key NOT LIKE 'brand:%') AND (project_id IS NULL OR project_id IN (${ph})) AND title LIKE ? LIMIT 8`).bind(...ids, like), (r) => {
+      if (r.module === 'brochure' && r.audience !== 'customer' && !['owner', 'pm'].includes(user.role)) return;
+      if (!docVisible(user, r)) return;
       out.push({ kind: r.module === 'brochure' ? 'Brochure' : 'Document', title: r.title, sub: r.category || '', route: r.module === 'brochure' ? 'brochures' : 'documents' });
-    }
+    }]);
+    const found = await readTogether(env.DB, reads.map(([st]) => st));
+    found.forEach((rows, n) => rows.forEach(reads[n][1]));
     return json({ ok: true, data: { results: out.slice(0, 40) } });
   });
 });
@@ -3000,7 +3028,7 @@ router.post('/api/auth/password/reset', async (req, env) => {
       env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, password_changed_at = ? WHERE id = ?').bind(hash, bytesToBase64(salt), now, user.id),
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),            // signed out everywhere: whoever had the old password is out
       env.DB.prepare('DELETE FROM password_resets WHERE user_id = ?').bind(user.id),
-      env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`login:${user.email}`),   // a locked-out person can sign in straight away
+      env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`login:${String(user.email).toLowerCase()}`),   // a locked-out person can sign in straight away
     ]);
     await audit(env, user.id, 'password_reset', 'users', user.id, 'Chose a new password with an emailed reset link');
     return json({ ok: true, data: { message: 'Password changed. Sign in with your new password.' } });
@@ -3014,6 +3042,9 @@ router.post('/api/files/upload', async (req, env) => {
   return withAuth(req, env, 'projects', 'V', async (req, env) => {
     try {
       const user = req.user;
+      const maxMb = Number(await getSetting(env, 'files.brochure_max_mb')) || 25;
+      // refused before it is read, so a huge file cannot fill the Worker's memory
+      if (Number(req.headers.get('content-length') || 0) > (maxMb + 1) * 1048576) return json({ ok: false, error: `This file is bigger than the ${maxMb} MB limit.` }, 413);
       const formData = await req.formData();
       const modForPerm = formData.get('module');
       const mayUpload = userCan(user, 'projects', 'C') || (['site', 'procurement', 'petty', 'rera', 'drawings'].includes(modForPerm) && userCan(user, modForPerm, 'C') && !formData.get('series_key')) || (modForPerm === 'sales' && formData.get('category') === 'kyc' && userCan(user, 'sales', 'C') && !formData.get('series_key')) || (modForPerm === 'statement' && ['owner', 'accounts'].includes(user.role) && formData.get('category') === 'statement' && !formData.get('series_key'));
@@ -3034,34 +3065,24 @@ router.post('/api/files/upload', async (req, env) => {
         if (!m || !(await env.DB.prepare('SELECT id FROM brands WHERE id = ? AND deleted_at IS NULL').bind(Number(m[1])).first())) return json({ ok: false, error: 'Unknown brand picture.' }, 400);
       }
 
-      if (!file || !title) {
+      if (!file || typeof file === 'string' || !title) {
         return json({ ok: false, error: 'File and title are required.' }, 400);
       }
 
-      // Upload allow-list — no SVG/HTML (§11.2)
-      const allowedTypes = ['image/jpeg','image/png','image/webp','image/heic','application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/csv','text/plain','audio/webm','audio/ogg','audio/mp4','audio/x-m4a','audio/aac','audio/mpeg'];
-      if (!allowedTypes.includes(file.type)) {
-        return json({ ok: false, error: 'This file type is not allowed. Please upload JPG, PNG, PDF, CSV, or documents only.' }, 400);
-      }
-      if (file.name.toLowerCase().endsWith('.svg') || file.name.toLowerCase().endsWith('.html') || file.name.toLowerCase().endsWith('.htm')) {
-        return json({ ok: false, error: 'SVG and HTML files are not allowed for security.' }, 400);
-      }
+      // Name, type and contents are checked before the file goes anywhere, Google Drive included (core/filecheck.js, §11.2)
+      const bad = await fileProblem(file);
+      if (bad) return json({ ok: false, error: bad }, 400);
 
       const ids = await visibleProjectIds(env, user);
       if (projectId && !ids.includes(Number(projectId))) {
         return json({ ok: false, error: 'Not allowed.' }, 403);
       }
 
-      const maxMb = Number(await getSetting(env, 'files.brochure_max_mb')) || 25;
       if (file.size > maxMb * 1048576) return json({ ok: false, error: `This file is bigger than the ${maxMb} MB limit.` }, 413);
       let driveInfo = null;
       if (await driveReady(env) && !(seriesKey && String(seriesKey).startsWith('brand:'))) {
         try { driveInfo = await driveUpload(env, file, projectId ? Number(projectId) : null, { module, category }); }
         catch (e) { if (file.size > 1500000) return json({ ok: false, error: 'Google Drive is paused right now (ask the Owner to reconnect it). Files over 1.5 MB cannot be saved until then.' }, 503); }
-      }
-      const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-      if (!sniffOk(file.type, head, new Uint8Array(await file.slice(0, 1024).arrayBuffer()))) {
-        return json({ ok: false, error: 'The file contents do not match its type. Re-save it as a normal PDF, JPG or PNG and try again.' }, 400);
       }
       const MAX_DB_BYTES = 1500000; // D1 rows top out near 2 MB; bigger files need Google Drive or a link
       if (!driveInfo && file.size > MAX_DB_BYTES) {
@@ -3214,49 +3235,45 @@ router.get('/api/dashboard', async (req, env) => {
       const inList = '(' + ids.map(() => '?').join(',') + ')';
       const params = ids;
 
-      // Money in - collected this month (non-reversed receipts)
-      const collected = await env.DB.prepare(
-        `SELECT COALESCE(SUM(r.amount_paise + r.tds_paise), 0) as total FROM sal_receipts r JOIN sal_bookings b ON b.id = r.booking_id
-         WHERE r.reversed_at IS NULL AND b.project_id IN ${inList} AND strftime('%Y-%m', r.received_on) = strftime('%Y-%m', 'now')`
-      ).bind(...params).first();
-
-      // Overdue receivables
-      const overdue = await env.DB.prepare(
-        `SELECT COALESCE(SUM(d.amount_paise + COALESCE(d.gst_paise, 0) - d.settled_paise), 0) as total, COUNT(*) as cnt FROM sal_demands d JOIN sal_bookings b ON b.id = d.booking_id
-         WHERE b.project_id IN ${inList} AND d.status NOT IN ('paid', 'cancelled') AND d.due_date < date('now')`
-      ).bind(...params).first();
-
-      // Bills due <=7 days
-      const billsDue = await env.DB.prepare(
-        `SELECT COALESCE(SUM(bl.amount_paise), 0) as total, COUNT(*) as cnt FROM pro_bills bl JOIN pro_pos p ON p.id = bl.po_id
-         WHERE p.project_id IN ${inList} AND bl.status NOT IN ('paid', 'cancelled') AND bl.due_date <= date('now', '+7 days')`
-      ).bind(...params).first();
-
-      // POs pending approval
-      const posPending = await env.DB.prepare(
-        `SELECT COUNT(*) as cnt FROM pro_pos WHERE deleted_at IS NULL AND project_id IN ${inList} AND status = 'pending_approval'`
-      ).bind(...params).first();
-
-      // Site reports yesterday (IST)
       const yesterday = new Date(Date.now() + 19800000 - 86400000).toISOString().substring(0, 10);
-      const dprsYesterday = await env.DB.prepare(
-        `SELECT COUNT(*) as cnt FROM site_dprs WHERE deleted_at IS NULL AND project_id IN ${inList} AND report_date = ?`
-      ).bind(...params, yesterday).first();
-
-      // Open high snags
-      const highSnags = await env.DB.prepare(
-        `SELECT COUNT(*) as cnt FROM site_snags WHERE deleted_at IS NULL AND project_id IN ${inList} AND severity = 'high' AND status != 'verified'`
-      ).bind(...params).first();
-
-      // New leads this week
-      const newLeads = await env.DB.prepare(
-        `SELECT COUNT(*) as cnt FROM sal_leads WHERE deleted_at IS NULL AND project_id IN ${inList} AND status = 'new' AND date(created_at) >= date('now', '-7 days')`
-      ).bind(...params).first();
-
-      const expiring = await env.DB.prepare(`SELECT COUNT(*) AS n FROM apr_items WHERE deleted_at IS NULL AND project_id IN ${inList} AND valid_till IS NOT NULL AND status NOT IN ('na') AND date(valid_till) <= date('now', '+30 days')`).bind(...params).first();
-      const staleQueries = await env.DB.prepare(`SELECT COUNT(*) AS n FROM apr_items i WHERE i.deleted_at IS NULL AND i.project_id IN ${inList} AND i.status = 'query' AND COALESCE((SELECT MAX(created_at) FROM apr_events e WHERE e.item_id = i.id), i.created_at) < datetime('now', '-5 days')`).bind(...params).first();
-      const waiting = await env.DB.prepare(`SELECT COUNT(*) AS n FROM drw_drawings d WHERE d.deleted_at IS NULL AND d.project_id IN ${inList} AND d.waiting_consultant = 1 AND NOT EXISTS (SELECT 1 FROM drw_revisions r WHERE r.drawing_id = d.id AND r.status = 'ifc')`).bind(...params).first();
-      const followupsDue = await env.DB.prepare(`SELECT COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL AND project_id IN ${inList} AND status NOT IN ('booked','lost') AND next_followup_at IS NOT NULL AND date(next_followup_at) <= date('now', '+5 hours', '+30 minutes')`).bind(...params).first();
+      // Eleven independent figures, read in one trip to the database.
+      const [[collected], [overdue], [billsDue], [posPending], [dprsYesterday], [highSnags], [newLeads], [expiring], [staleQueries], [waiting], [followupsDue]] = await readTogether(env.DB, [
+        // Money in - collected this month (non-reversed receipts)
+        env.DB.prepare(
+          `SELECT COALESCE(SUM(r.amount_paise + r.tds_paise), 0) as total FROM sal_receipts r JOIN sal_bookings b ON b.id = r.booking_id
+           WHERE r.reversed_at IS NULL AND b.project_id IN ${inList} AND strftime('%Y-%m', r.received_on) = strftime('%Y-%m', 'now')`
+        ).bind(...params),
+        // Overdue receivables
+        env.DB.prepare(
+          `SELECT COALESCE(SUM(d.amount_paise + COALESCE(d.gst_paise, 0) - d.settled_paise), 0) as total, COUNT(*) as cnt FROM sal_demands d JOIN sal_bookings b ON b.id = d.booking_id
+           WHERE b.project_id IN ${inList} AND d.status NOT IN ('paid', 'cancelled') AND d.due_date < date('now')`
+        ).bind(...params),
+        // Bills due <=7 days
+        env.DB.prepare(
+          `SELECT COALESCE(SUM(bl.amount_paise), 0) as total, COUNT(*) as cnt FROM pro_bills bl JOIN pro_pos p ON p.id = bl.po_id
+           WHERE p.project_id IN ${inList} AND bl.status NOT IN ('paid', 'cancelled') AND bl.due_date <= date('now', '+7 days')`
+        ).bind(...params),
+        // POs pending approval
+        env.DB.prepare(
+          `SELECT COUNT(*) as cnt FROM pro_pos WHERE deleted_at IS NULL AND project_id IN ${inList} AND status = 'pending_approval'`
+        ).bind(...params),
+        // Site reports yesterday (IST)
+        env.DB.prepare(
+          `SELECT COUNT(*) as cnt FROM site_dprs WHERE deleted_at IS NULL AND project_id IN ${inList} AND report_date = ?`
+        ).bind(...params, yesterday),
+        // Open high snags
+        env.DB.prepare(
+          `SELECT COUNT(*) as cnt FROM site_snags WHERE deleted_at IS NULL AND project_id IN ${inList} AND severity = 'high' AND status != 'verified'`
+        ).bind(...params),
+        // New leads this week
+        env.DB.prepare(
+          `SELECT COUNT(*) as cnt FROM sal_leads WHERE deleted_at IS NULL AND project_id IN ${inList} AND status = 'new' AND date(created_at) >= date('now', '-7 days')`
+        ).bind(...params),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM apr_items WHERE deleted_at IS NULL AND project_id IN ${inList} AND valid_till IS NOT NULL AND status NOT IN ('na') AND date(valid_till) <= date('now', '+30 days')`).bind(...params),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM apr_items i WHERE i.deleted_at IS NULL AND i.project_id IN ${inList} AND i.status = 'query' AND COALESCE((SELECT MAX(created_at) FROM apr_events e WHERE e.item_id = i.id), i.created_at) < datetime('now', '-5 days')`).bind(...params),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM drw_drawings d WHERE d.deleted_at IS NULL AND d.project_id IN ${inList} AND d.waiting_consultant = 1 AND NOT EXISTS (SELECT 1 FROM drw_revisions r WHERE r.drawing_id = d.id AND r.status = 'ifc')`).bind(...params),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL AND project_id IN ${inList} AND status NOT IN ('booked','lost') AND next_followup_at IS NOT NULL AND date(next_followup_at) <= date('now', '+5 hours', '+30 minutes')`).bind(...params),
+      ]);
       return json({
         ok: true,
         data: {
@@ -3502,10 +3519,8 @@ router.post('/api/storage/driver', async (req, env) => {
 router.get('/api/storage/status', async (req, env) => {
   return withAuth(req, env, 'users_settings', 'V', async (req, env) => {
     try {
-      const driver = await getSettingRaw(env, 'storage.driver');
-      const status = await getSettingRaw(env, 'storage.gdrive.status');
-      const accountEmail = await getSettingRaw(env, 'storage.gdrive.account_email');
-      const warnPercent = Number(await getSettingRaw(env, 'storage.warn_percent') || 80);
+      const [driver, status, accountEmail, warn] = await Promise.all(['storage.driver', 'storage.gdrive.status', 'storage.gdrive.account_email', 'storage.warn_percent'].map((k) => getSettingRaw(env, k)));
+      const warnPercent = Number(warn || 80);
 
       let quota = null;
       if (status === 'connected') {
@@ -3613,27 +3628,6 @@ async function maskPan(env, v) {
   return plain.length > 4 ? '••••' + plain.slice(-4) : '••••';
 }
 
-// Do the first bytes of an upload really look like what it claims to be?
-function sniffOk(type, h, body) {
-  const at = (i, ...b) => b.every((x, k) => h[i + k] === x);
-  switch (type) {
-    case 'application/pdf': return at(0, 0x25, 0x50, 0x44, 0x46);
-    case 'image/png': return at(0, 0x89, 0x50, 0x4e, 0x47);
-    case 'image/jpeg': return at(0, 0xff, 0xd8, 0xff);
-    case 'image/webp': return at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50);
-    case 'image/heic': return at(4, 0x66, 0x74, 0x79, 0x70);
-    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
-    case 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': return at(0, 0x50, 0x4b);
-    case 'application/msword': case 'application/vnd.ms-excel': return at(0, 0xd0, 0xcf, 0x11, 0xe0);
-    case 'text/plain': case 'text/csv': return !body.includes(0);
-    case 'audio/webm': return at(0, 0x1a, 0x45, 0xdf, 0xa3);                 // voice notes from Android
-    case 'audio/ogg': return at(0, 0x4f, 0x67, 0x67, 0x53);
-    case 'audio/mp4': case 'audio/x-m4a': case 'audio/aac': return at(4, 0x66, 0x74, 0x79, 0x70) || at(0, 0xff, 0xf1) || at(0, 0xff, 0xf9);   // iPhone
-    case 'audio/mpeg': return at(0, 0x49, 0x44, 0x33) || at(0, 0xff, 0xfb) || at(0, 0xff, 0xf3);
-    default: return false;
-  }
-}
-
 // Buyer KYC, legal and agreement documents are for sales/accounts/PM/Owner only (site, purchase, HR, viewer never see them).
 const RESTRICTED_DOC_CATS = ['kyc', 'legal', 'agreement'];
 const canSeeRestricted = (user) => ['owner', 'pm', 'sales', 'accounts'].includes(user.role);
@@ -3659,6 +3653,7 @@ async function setSettingRaw(env, key, value, updatedBy) {
     `INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at`
   ).bind(key, val, updatedBy, now).run();
+  forgetSettings(env, key);
 }
 
 async function encryptSetting(env, plaintext) {
@@ -3795,17 +3790,15 @@ async function approvalReminders(env) {
 async function leadSlaNudges(env) {
   const hour = new Date(Date.now() + 19800000).getUTCHours();
   if (hour < 9 || hour >= 19) return;
-  const rows = await env.DB.prepare("SELECT id, name, assigned_to, created_at FROM sal_leads WHERE deleted_at IS NULL AND status = 'new' AND first_contact_at IS NULL AND created_at < datetime('now', '-1 hours') LIMIT 50").all();
-  const mgr = await env.DB.prepare("SELECT id FROM users WHERE active = 1 AND deleted_at IS NULL AND role IN ('owner', 'pm')").all();
-  for (const l of rows.results) {
-    const late = l.created_at < new Date(Date.now() - 4 * 3600000).toISOString().replace('T', ' ').substring(0, 19);
-    const targets = late ? mgr.results.map((m) => m.id) : (l.assigned_to ? [l.assigned_to] : []);
-    for (const uid of targets) {
-      const key = `lead#${l.id}:${late ? '4h' : '1h'}`;
-      const dup = await env.DB.prepare('SELECT id FROM notifications WHERE user_id = ? AND link = ?').bind(uid, key).first();
-      if (!dup) await env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(uid, late ? `Lead waiting 4+ hours: ${l.name}` : `New lead not contacted yet: ${l.name}`, 'Please call or WhatsApp them.', key, nowStr()).run();
-    }
-  }
+  // One statement however many leads and managers there are (it was two per lead per manager, which could pass the free-plan 50).
+  // After 1 hour the salesperson is told; after 4 hours every Owner and PM. Each person is told once per lead and stage.
+  await env.DB.prepare(`WITH late AS (
+      SELECT id, name, assigned_to, created_at < datetime('now', '-4 hours') AS over4 FROM sal_leads
+      WHERE deleted_at IS NULL AND status = 'new' AND first_contact_at IS NULL AND created_at < datetime('now', '-1 hours') ORDER BY created_at DESC LIMIT 200)
+    INSERT INTO notifications (user_id, title, body, link, created_at)
+    SELECT u.id, CASE WHEN l.over4 THEN 'Lead waiting 4+ hours: ' ELSE 'New lead not contacted yet: ' END || l.name, 'Please call or WhatsApp them.', 'lead#' || l.id || CASE WHEN l.over4 THEN ':4h' ELSE ':1h' END, ?1
+    FROM late l JOIN users u ON CASE WHEN l.over4 THEN u.active = 1 AND u.deleted_at IS NULL AND u.role IN ('owner', 'pm') ELSE u.id = l.assigned_to END
+    WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.link = 'lead#' || l.id || CASE WHEN l.over4 THEN ':4h' ELSE ':1h' END)`).bind(nowStr()).run();
 }
 
 async function scheduled(event, rawEnv, ctx) {
@@ -3829,9 +3822,8 @@ function scheduledOne(event, env) {
   const who = env.TENANT ? ` [${env.TENANT.slug}]` : '';
 
   if (env.QCOUNT_LOG) {   // test builds only: count the database statements one sweep run uses (the free plan allows about 50)
-    let n = 0; const db = env.DB; const t0 = Date.now();
-    const counted = Object.assign(Object.create(env), { DB: new Proxy(db, { get(t, k) { if (k === 'prepare') return (q) => { n++; return t.prepare(q); }; const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } }) });
-    return runCron(cron, counted).then(() => console.log('QCRON', cron + who, n, Date.now() - t0)).catch((e) => console.error('cron failed', cron + who, e.message));
+    const c = { n: 0 }; const t0 = Date.now();
+    return runCron(cron, Object.assign(Object.create(env), { DB: countStatements(env.DB, c) })).then(() => console.log('QCRON', cron + who, c.n, Date.now() - t0)).catch((e) => console.error('cron failed', cron + who, e.message));
   }
   return runCron(cron, env).catch((e) => console.error('cron failed', cron + who, e.message));
 }
@@ -3852,7 +3844,7 @@ async function runCron(cron, env) {
 
   if (cron === '30 * * * *') {
     // Hourly: retry failed emails (max 3 attempts each)
-    await retryFailedEmails(env);
+    await retryFailedEmails(env, { dueOnly: true });
     await leadSlaNudges(env);
     await expireHolds(env);
     await wastageSweep(env, getSetting, nowStr);
@@ -3886,60 +3878,80 @@ async function runCron(cron, env) {
     // 19:00 IST: in-app nudge for projects with no site report today
     await notifyMissingDprs(env);
   } else if (cron === '30 20 * * *') {
-    // 02:00 IST: housekeeping — expired sessions, OTP codes and rate-limit rows
-    await env.DB.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
-    await env.DB.prepare("DELETE FROM otp_codes WHERE expires_at < datetime('now')").run();
-    await env.DB.prepare("DELETE FROM password_resets WHERE expires_at < datetime('now')").run();
-    await env.DB.prepare("DELETE FROM signup_requests WHERE status = 'verifying' AND created_at < datetime('now', '-7 days')").run();
+    // 02:00 IST: housekeeping: used-up codes and sessions, old read messages, database size (core/growth.js), then the backup
+    const { bytes } = await tidyUp(env);
+    await warnWhenBig(env, bytes, nowStr());
     await nightlyBackup(env);
   }
 }
 
 // ---------- Main fetch handler ----------
+// Page addresses that reach the Worker first (run_worker_first in wrangler.toml) only so that plain http can be sent to https.
+const PAGES = new Set(['/', '/index', '/login', '/print', '/trial', '/enquiry', '/complaint', '/signup-review', '/privacy', '/terms', '/cheatsheets']);
+
 export default {
   async fetch(request, rawEnv, ctx) {
     const url = new URL(request.url);
-    const path = url.pathname;
-    let env;
-    try {
-      // Which company is this address? Each company has its own database (core/tenants.js).
-      const t = resolveTenant(rawEnv, url.hostname);
-      if (t.mode === 'tenant' && path === '/api/storage/google/callback') t.tenant = tenantForGoogleCallback(rawEnv, t.tenant, url.searchParams.get('state'));   // shared Drive sign-in address
-      if (t.mode === 'redirect') return Response.redirect(`https://${t.tenant.hosts[0]}${url.pathname}${url.search}`, 308);
-      if (t.mode === 'tenant' && path !== '/api/health' && await isPaused(rawEnv, t.tenant)) return suspendedResponse(t.tenant, path);   // paused in TENANTS or from the control panel
-      env = tenantEnv(rawEnv, t.tenant);
-    } catch (err) {
-      console.error('Company lookup failed:', err.message);
-      return json({ ok: false, error: 'This address is not set up correctly. Please contact support.' }, 503);
-    }
-    env = Object.assign(Object.create(env), { DB: withLongInLists(env.DB), CTX: ctx });   // CTX: work that may finish after the reply (ctx.waitUntil)   // lists of more than 100 projects (core/db.js)
-    try {
-      // Only one address serves the CRM: anything else (old workers.dev link, a bare IP, another domain) is sent to it.
-      if (!env.TENANT && env.EXTERNAL_URL) {
-        const want = new URL(env.EXTERNAL_URL);
-        const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-        if (!local && url.hostname !== want.hostname) return Response.redirect(`${want.origin}${url.pathname}${url.search}`, 308);
-      }
-      if (path === '/api/health') {
-        return json({ ok: true, env: env.ENVIRONMENT || 'production', ...(env.TENANT ? { company: env.TENANT.slug } : {}) });
-      }
-      await ensureBootstrap(env);
-      if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/b/') || path.startsWith('/brand/')) {
-        // Test builds only (QCOUNT_LOG is set in .dev.vars / CI, never in production): report how many database statements a request used.
-        if (env.QCOUNT_LOG) {
-          let n = 0; const db = env.DB;
-          const counted = Object.assign(Object.create(env), { DB: new Proxy(db, { get(t, k) { if (k === 'prepare') return (q) => { n++; return t.prepare(q); }; const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } }) });
-          const t0 = Date.now(); const resp = await router.handle(request, counted);
-          console.log('QC', request.method, path.replace(/\/\d+/g, '/:n'), n, Date.now() - t0, resp.status);
-          const r2 = new Response(resp.body, resp); r2.headers.set('X-Query-Count', String(n)); r2.headers.set('X-Time-Ms', String(Date.now() - t0)); return r2;
-        }
-        return router.handle(request, env);
-      }
-      return env.ASSETS.fetch(request);
-    } catch (err) {
-      console.error('Worker error:', err);
-      return serverError(err, 'worker');
-    }
+    const secure = toHttps(request, url);
+    if (secure) return secure;
+    if (PAGES.has(url.pathname.replace(/\.html$/, ''))) return rawEnv.ASSETS.fetch(request);
+    const refused = refuseForeign(request, url.pathname);
+    const slowDown = refused || url.pathname === '/api/health' ? null : tooMany(request, rawEnv);   // core/overload.js
+    return withSafetyHeaders(refused || slowDown || await answer(request, rawEnv, ctx, url), url.pathname);
   },
   scheduled,
 };
+
+async function answer(request, rawEnv, ctx, url) {
+  const path = url.pathname;
+  let env;
+  try {
+    // Which company is this address? Each company has its own database (core/tenants.js).
+    const t = resolveTenant(rawEnv, url.hostname);
+    if (t.mode === 'tenant' && path === '/api/storage/google/callback') t.tenant = tenantForGoogleCallback(rawEnv, t.tenant, url.searchParams.get('state'));   // shared Drive sign-in address
+    if (t.mode === 'redirect') return Response.redirect(`https://${t.tenant.hosts[0]}${url.pathname}${url.search}`, 308);
+    if (t.mode === 'tenant' && path !== '/api/health' && await isPaused(rawEnv, t.tenant)) return suspendedResponse(t.tenant, path);   // paused in TENANTS or from the control panel
+    env = tenantEnv(rawEnv, t.tenant);
+  } catch (err) {
+    console.error('Company lookup failed:', err.message);
+    return json({ ok: false, error: 'This address is not set up correctly. Please contact support.' }, 503);
+  }
+  // DB_MAIN: always the main database (sign-in and settings read it). DB: the same, or a read copy for lists (core/readcopies.js).
+  // CTX: work that may finish after the reply (ctx.waitUntil).
+  const raw = env.DB;
+  const main = withLongInLists(raw);   // lists of more than 100 projects (core/db.js)
+  env = Object.assign(Object.create(env), { DB: main, DB_MAIN: main, CTX: ctx });
+  try {
+    // Only one address serves the CRM: anything else (old workers.dev link, a bare IP, another domain) is sent to it.
+    if (!env.TENANT && env.EXTERNAL_URL) {
+      const want = new URL(env.EXTERNAL_URL);
+      const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+      if (!local && url.hostname !== want.hostname) return Response.redirect(`${want.origin}${url.pathname}${url.search}`, 308);
+    }
+    if (path === '/api/health') {
+      return json({ ok: true, env: env.ENVIRONMENT || 'production', ...(env.TENANT ? { company: env.TENANT.slug } : {}) });
+    }
+    await ensureBootstrap(env);
+    if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/b/') || path.startsWith('/brand/')) {
+      const copy = wantsReadCopies(env, request, path) ? openSession(raw, request) : null;
+      if (copy) env = Object.assign(Object.create(env), { DB: withLongInLists(copy.db) });
+      const handle = async (e) => {
+        const resp = await heavyTurn(path, env.TENANT ? env.TENANT.slug : '', () => router.handle(request, e));   // big reports take turns (core/overload.js)
+        const out = path.startsWith('/api/') ? await withApiCacheRules(request, resp) : resp;
+        return copy ? copy.finish(out) : out;
+      };
+      // Test builds only (QCOUNT_LOG is set in .dev.vars / CI, never in production): report how many database statements a request used.
+      if (env.QCOUNT_LOG) {
+        const c = { n: 0 }; const t0 = Date.now();
+        const resp = await handle(Object.assign(Object.create(env), { DB: countStatements(env.DB, c), DB_MAIN: countStatements(env.DB_MAIN, c) }));
+        console.log('QC', request.method, path.replace(/\/\d+/g, '/:n'), c.n, Date.now() - t0, resp.status);
+        const r2 = new Response(resp.body, resp); r2.headers.set('X-Query-Count', String(c.n)); r2.headers.set('X-Time-Ms', String(Date.now() - t0)); return r2;
+      }
+      return await handle(env);
+    }
+    return env.ASSETS.fetch(request);
+  } catch (err) {
+    console.error('Worker error:', err);
+    return serverError(err, 'worker');
+  }
+}

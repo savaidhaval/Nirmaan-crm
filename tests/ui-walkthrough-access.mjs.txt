@@ -1,0 +1,30 @@
+// Back, Try again, dialogs, keyboard. Run: node tests/ui-walkthrough-access.mjs.txt http://localhost:8787
+const {chromium}=require('playwright');const B=process.argv[2]||'http://localhost:8787';(async()=>{
+const ok=(n,c,x='')=>console.log(c?'PASS':'FAIL',n,c?'':JSON.stringify(x));
+const b=await chromium.launch();const c=await b.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});const p=await c.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('dialog',d=>d.dismiss());
+await p.goto(B);await p.waitForSelector('#login-email');await p.fill('#login-email','owner@test.local');await p.fill('#login-password','CiStrongPass-12345');await p.press('#login-password','Enter');await p.waitForFunction(()=>typeof currentUser!=='undefined'&&!!currentUser);ok('Enter signs in',true);await p.waitForTimeout(1200);
+const at=()=>p.evaluate(()=>({r:currentPage,s:scopeProject,y:Math.round(scrollY)}));
+await p.evaluate(async()=>{const x=(await api('/api/projects')).data.projects.sort((a,b)=>a.id-b.id)[0];setScopeProject(x.id);navigate('home')});await p.waitForTimeout(700);const scope=(await at()).s;
+await p.evaluate(()=>navigate('sales'));await p.waitForTimeout(1500);await p.evaluate(()=>scrollTo({top:3000,behavior:'instant'}));await p.waitForTimeout(500);const y0=(await at()).y;
+await p.evaluate(()=>navigate('dashboard'));await p.waitForTimeout(900);ok('a new screen opens at the top',(await at()).y===0,await at());
+await p.goBack();await p.waitForTimeout(2500);let a=await at();ok('Back returns to Sales at the same place',a.r==='sales'&&Math.abs(a.y-y0)<5&&y0>800,[a,y0]);
+await p.goBack();await p.waitForTimeout(800);a=await at();ok('Back again: project home',a.r==='home'&&a.s===scope,a);
+await p.goBack();await p.waitForTimeout(800);a=await at();ok('Back again: project list',a.r==='home'&&a.s===0,a);
+await p.goForward();await p.waitForTimeout(700);await p.goForward();await p.waitForTimeout(1500);a=await at();ok('Forward works',a.r==='sales'&&a.s===scope,a);
+await p.reload();await p.waitForTimeout(3000);a=await at();ok('Refresh keeps the screen',a.r==='sales'&&a.s===scope,a);
+// dialogs
+await p.evaluate(()=>{scrollTo(0,0)});const nl=p.getByRole('button',{name:/New lead/}).first();await nl.focus();await p.keyboard.press('Enter');await p.waitForSelector('.modal-overlay');
+const d=await p.evaluate(()=>{const m=document.querySelector('.modal');return{role:m.getAttribute('role'),name:document.getElementById(m.getAttribute('aria-labelledby'))?.textContent,inside:m.contains(document.activeElement)}});ok('dialog has a role, a name and the focus',d.role==='dialog'&&!!d.name&&d.inside,d);
+let out=0;for(let i=0;i<25;i++){await p.keyboard.press('Tab');if(!await p.evaluate(()=>document.querySelector('.modal').contains(document.activeElement)))out++}ok('Tab stays inside the dialog',out===0,out);
+await p.keyboard.press('Escape');await p.waitForTimeout(200);ok('Escape closes it',await p.locator('.modal-overlay').count()===0);ok('focus returns to the button',await p.evaluate(()=>/New lead/.test(document.activeElement.textContent)),await p.evaluate(()=>document.activeElement.outerHTML.slice(0,80)));
+await nl.click();await p.waitForSelector('.modal-overlay');await p.locator('.modal input').first().fill('Half typed');await p.keyboard.press('Escape');await p.waitForTimeout(200);ok('typed text: first Escape only warns',await p.locator('.modal-overlay').count()===1);await p.keyboard.press('Escape');await p.waitForTimeout(200);ok('second Escape closes',await p.locator('.modal-overlay').count()===0);
+await nl.click();await p.waitForSelector('.modal-overlay');await p.goBack();await p.waitForTimeout(400);a=await at();ok('Back closes the dialog, not the screen',a.r==='sales'&&await p.locator('.modal-overlay').count()===0,a);
+// keyboard on cards
+await p.evaluate(()=>navigate('sales'));await p.waitForTimeout(1500);const card=p.locator('#app-main .card[data-tap]').first();if(await card.count()){await card.focus();await p.keyboard.press('Enter');await p.waitForTimeout(700);ok('a card opens with Enter',await p.locator('.modal-overlay').count()===1);await p.keyboard.press('Escape')}else console.log('SKIP no approval card');
+const early=[...errs];
+let fail=true;await p.route('**/api/**',r=>fail&&r.request().method()==='GET'&&!/auth|notif/.test(r.request().url())?r.fulfill({status:503,contentType:'application/json',body:'{"ok":false,"error":"The server is busy."}'}):r.continue());
+const routes=await p.evaluate(()=>sidebarItems('owner').flatMap(g=>g[1]).map(i=>i.route).filter(x=>x!=='welcome'&&x!=='home'));const none=[];
+for(const r of routes){await p.evaluate(x=>{navigate('home');navigate(x)},r);await p.waitForTimeout(650);if(!await p.locator('#app-main .retry-btn').count())none.push(r)}ok('every screen offers Try again when the server is down ('+routes.length+')',!none.length,none);
+await p.evaluate(()=>navigate('sales'));await p.waitForTimeout(800);await p.screenshot({path:'/tmp/w/retry.png'});fail=false;await p.locator('.retry-btn').first().click();await p.waitForTimeout(1500);ok('Try again fills the screen',await p.locator('.retry-btn').count()===0&&await p.locator('#app-main .card').count()>5);
+await c.setOffline(true);await p.evaluate(()=>navigate('insights'));await p.waitForTimeout(900);const off=await p.locator('.retry-btn').count();await c.setOffline(false);await p.waitForTimeout(2800);ok('offline: tries again by itself when the signal returns',off>0&&await p.locator('.retry-btn').count()===0,off);
+ok('no page errors in normal use',!early.length,early);await b.close()})()

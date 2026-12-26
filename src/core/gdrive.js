@@ -1,4 +1,5 @@
 import { appKeyBytes } from './settings.js';
+import { fetchRetry } from './retry.js';
 // core/gdrive.js — Google Drive integration (§3.4)
 // Plain fetch, no Google library. Scope: drive.file only.
 
@@ -170,13 +171,13 @@ export async function refreshAccessToken(env, refreshTokenEnc) {
     grant_type: 'refresh_token',
   });
 
-  const res = await fetch(TOKEN_URL, {
+  const res = await fetchRetry(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
-  });
+  }, { repeatable: true });
 
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));   // a busy server may answer with a page instead of JSON
   if (!res.ok) {
     throw new GDriveError(`Token refresh failed: ${data.error || res.status}`, data.error || 'refresh_error');
   }
@@ -189,42 +190,19 @@ export async function refreshAccessToken(env, refreshTokenEnc) {
 
 // ---------- Drive API calls ----------
 
+// Google also says "too busy" with a 403 whose text names the limit; any other 403 is a real refusal.
+const googleBusy = async (res) => res.status === 403 && /rateLimitExceeded/i.test(await res.clone().text());
+export const driveFetch = (url, init, opts = {}) => fetchRetry(url, init, { busy: googleBusy, ...opts });
+
 async function driveRequest(env, accessToken, method, path, body, headers = {}) {
-  const url = `${DRIVE_API}${path}`;
-  let attempts = 0;
-  const maxAttempts = 3;
-
-  while (attempts < maxAttempts) {
-    attempts++;
-    const h = { Authorization: `Bearer ${accessToken}`, ...headers };
-    const res = await fetch(url, { method, headers: h, body });
-
-    // Rate limit / server error — retry with growing pause
-    if (res.status === 429 || res.status >= 500) {
-      const retryAfter = res.headers.get('Retry-After') || Math.pow(2, attempts);
-      await new Promise((r) => setTimeout(r, Number(retryAfter) * 1000));
-      continue;
-    }
-
-    if (res.status === 401) {
-      throw new GDriveError('Drive access token expired or invalid.', 'invalid_token');
-    }
-
-    if (res.status === 403) {
-      const txt = await res.text();
-      throw new GDriveError(`Drive request forbidden: ${txt}`, 'forbidden');
-    }
-
-    if (!res.ok) {
-      const txt = await res.text();
-      throw new GDriveError(`Drive request failed (${res.status}): ${txt}`, 'drive_error');
-    }
-
-    if (res.status === 204) return null;
-    return res.json();
+  const res = await driveFetch(`${DRIVE_API}${path}`, { method, headers: { Authorization: `Bearer ${accessToken}`, ...headers }, body });
+  if (res.status === 401) throw new GDriveError('Drive access token expired or invalid.', 'invalid_token');
+  if (res.status === 429 || res.status >= 500) throw new GDriveError('Google Drive is busy. Please try again in a minute.', 'max_retries');
+  if (!res.ok) {
+    const txt = await res.text();
+    throw res.status === 403 ? new GDriveError(`Drive request forbidden: ${txt}`, 'forbidden') : new GDriveError(`Drive request failed (${res.status}): ${txt}`, 'drive_error');
   }
-
-  throw new GDriveError('Drive request failed after retries.', 'max_retries');
+  return res.status === 204 ? null : res.json();
 }
 
 export async function getDriveAbout(env, accessToken) {
@@ -254,7 +232,8 @@ export async function resumableUploadInit(env, accessToken, fileName, mimeType, 
     ...(parentId ? { parents: [parentId] } : {}),
   };
 
-  const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,md5Checksum,size', {
+  // starting an upload stores nothing yet, so it may be repeated
+  const res = await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,md5Checksum,size', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -263,7 +242,7 @@ export async function resumableUploadInit(env, accessToken, fileName, mimeType, 
       'X-Upload-Content-Length': String(size),
     },
     body: JSON.stringify(metadata),
-  });
+  }, { repeatable: true });
 
   if (!res.ok) {
     const txt = await res.text();
@@ -274,7 +253,7 @@ export async function resumableUploadInit(env, accessToken, fileName, mimeType, 
 }
 
 export async function resumableUploadPut(env, accessToken, sessionUrl, bodyStream, contentLength, mimeType) {
-  const res = await fetch(sessionUrl, {
+  const res = await driveFetch(sessionUrl, {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -282,7 +261,7 @@ export async function resumableUploadPut(env, accessToken, sessionUrl, bodyStrea
       'Content-Length': String(contentLength),
     },
     body: bodyStream,
-  });
+  }, { repeatable: false, timeoutMs: null });   // sent again only when Google says it took nothing
 
   if (!res.ok) {
     const txt = await res.text();
@@ -296,7 +275,7 @@ export async function getDriveFile(env, accessToken, fileId, rangeHeader) {
   const headers = { Authorization: `Bearer ${accessToken}` };
   if (rangeHeader) headers.Range = rangeHeader;
 
-  const res = await fetch(`${DRIVE_API}/files/${fileId}?alt=media`, { headers });
+  const res = await driveFetch(`${DRIVE_API}/files/${fileId}?alt=media`, { headers });
   if (!res.ok) {
     const txt = await res.text();
     throw new GDriveError(`Drive file download failed (${res.status}): ${txt}`, 'download_error');
@@ -305,7 +284,7 @@ export async function getDriveFile(env, accessToken, fileId, rangeHeader) {
 }
 
 export async function deleteDriveFile(env, accessToken, fileId) {
-  const res = await fetch(`${DRIVE_API}/files/${fileId}`, {
+  const res = await driveFetch(`${DRIVE_API}/files/${fileId}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${accessToken}` },
   });

@@ -38,7 +38,7 @@ async function costSheetsModal(u) {
   const ov = document.createElement('div'); ov.className = 'modal-overlay';
   ov.innerHTML = `<div class="modal"><h2>Cost sheets · ${esc(u.wing ? u.wing + '-' : '')}${esc(u.unit_no)}</h2><p class="muted">Rate card ${moneyP(u.list_paise)}. A booking can take its price from an approved sheet.</p>
     ${isRole(...SALES_WORKERS) ? '<button class="btn btn-primary btn-full" id="cs-quick">Quick cost sheet from the price list</button><button class="btn btn-full" id="cs-new" style="margin-top:8px">+ New cost sheet (type everything)</button>' : ''}
-    ${sheets.map((s) => `<div class="card"><div class="row"><div><b>Version ${s.version}${s.lead_name ? ' · ' + esc(s.lead_name) : ''}</b><p class="muted">Agreement ${moneyP(s.agreement_value_paise)} · total with taxes ${moneyP(s.total_paise)}${s.below_list_paise ? `<br><b>${moneyP(s.below_list_paise)} below the rate card</b>` : ''}${s.below_msp ? `<br><b style="color:#b91c1c">Below the minimum selling price (${moneyP(s.msp_paise)}): Owner approval PIN needed</b>` : ''}</p></div>${chip(String(s.status).replace(/_/g, ' '), CS_TONE[s.status])}</div>
+    ${sheets.map((s) => `<div class="card"><div class="row"><div><b>Version ${s.version}${s.lead_name ? ' · ' + esc(s.lead_name) : ''}</b><p class="muted">Agreement ${moneyP(s.agreement_value_paise)} · total with taxes ${moneyP(s.total_paise)}${s.below_list_paise ? `<br><b>${moneyP(s.below_list_paise)} below the rate card</b>` : ''}${s.below_msp ? `<br><b style="color:var(--danger)">Below the minimum selling price (${moneyP(s.msp_paise)}): Owner approval PIN needed</b>` : ''}</p></div>${chip(String(s.status).replace(/_/g, ' '), CS_TONE[s.status])}</div>
       <div class="row-btns"><button class="btn small" data-csp="${s.id}">Print / save as PDF</button><button class="btn small" data-csw="${s.id}">Send on WhatsApp</button>${['draft', 'rejected'].includes(s.status) && (s.created_by === currentUser.id || isRole('owner')) ? `<button class="btn small btn-primary" data-css="${s.id}">Send for approval</button>` : ''}
       ${s.status === 'pending_approval' && isRole(...SALES_APPROVERS) && (s.created_by !== currentUser.id || currentUser.role === 'owner') ? `<button class="btn small btn-primary" data-csa="approve" data-id="${s.id}" data-msp="${s.below_msp ? 1 : 0}">Approve</button><button class="btn small" data-csa="reject" data-id="${s.id}">Reject</button>` : ''}</div></div>`).join('') || '<p class="muted">No cost sheet yet.</p>'}
     <div class="modal-actions"><button class="btn btn-primary" id="cs-x">Close</button></div></div>`;
@@ -98,7 +98,7 @@ async function buyer360(id) {
       <div class="card"><b>${moneyP(m.outstanding_paise)}</b><p class="muted">Outstanding</p></div>
       <div class="card"><b>${moneyP(m.overdue_paise)}</b><p class="muted">Overdue</p></div></div>
     <h3>Booking file <span class="muted" style="font-size:.85rem;font-weight:400">${d.file.done} of ${d.file.total} done</span></h3>
-    <div style="height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin:6px 0 12px"><div style="height:100%;width:${d.file.percent}%;background:${d.file.percent === 100 ? '#16a34a' : '#f59e0b'}"></div></div>
+    <div style="height:8px;background:var(--neutral-bg);border-radius:999px;overflow:hidden;margin:6px 0 12px"><div style="height:100%;width:${d.file.percent}%;background:${d.file.percent === 100 ? '#16a34a' : '#f59e0b'}"></div></div>
     ${d.file.items.map((i) => `<p>${tick(i.done)} ${esc(i.label)}${i.optional ? ' <span class="muted">(optional)</span>' : ''}${i.done && i.by_name ? ` <span class="muted">· ${esc(i.by_name)}</span>` : ''}</p>`).join('')}
     <h3>Possession <span class="muted" style="font-size:.85rem;font-weight:400">${d.possession.done} of ${d.possession.total} done</span></h3>
     ${d.possession.steps.map((s) => `<p>${tick(s.done)} ${esc(s.label)} <span class="muted">· ${esc(s.detail)}</span></p>`).join('')}
@@ -135,7 +135,7 @@ async function buyer360(id) {
       if (r) {
         const url = location.origin + r.data.url;
         await drawLinks();
-        linksBox.insertAdjacentHTML('afterbegin', `<div class="card" style="margin:8px 0;border-left:4px solid #2563eb"><b>New link — valid ${r.data.days} days</b>
+        linksBox.insertAdjacentHTML('afterbegin', `<div class="card" style="margin:8px 0;border-left:4px solid var(--info-line)"><b>New link — valid ${r.data.days} days</b>
           <p style="word-break:break-all"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a></p>
           <button class="btn small" id="b360-copy">Copy link</button></div>`);
         const cp = ov.querySelector('#b360-copy'); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast(url, 6000); } };
@@ -161,7 +161,7 @@ bookingDetail = async function (id) {
   const fc = fcRes.data || { items: [], done: 0, total: 0, percent: 0 };
   const canFile = userCanClient('sales', 'E');
   const fileHtml = `<h3>Booking file <span class="muted" style="font-size:.85rem;font-weight:400">${fc.done} of ${fc.total} done</span></h3>
-    <div style="height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin:6px 0 12px"><div style="height:100%;width:${fc.percent}%;background:${fc.percent === 100 ? '#16a34a' : '#f59e0b'}"></div></div>
+    <div style="height:8px;background:var(--neutral-bg);border-radius:999px;overflow:hidden;margin:6px 0 12px"><div style="height:100%;width:${fc.percent}%;background:${fc.percent === 100 ? '#16a34a' : '#f59e0b'}"></div></div>
     ${(fc.items || []).map((i) => `<label class="check" style="display:flex;gap:8px;align-items:flex-start;margin:8px 0">
       <input type="checkbox" data-file-key="${esc(i.key)}"${i.done ? ' checked' : ''}${canFile ? '' : ' disabled'}>
       <span><b>${esc(i.label)}</b>${i.optional ? ' <span class="muted">(optional)</span>' : ''}<br>

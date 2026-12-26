@@ -31,6 +31,7 @@ export async function requestProjectId(req) {
 
 // Returns a Response to refuse the request, or null to let the route run.
 export async function projectGate(env, user, pid, area, method, json) {
+  if (method === 'GET' && user.role === 'owner') return null;   // the Owner may read every project, started or not: nothing to look up
   const p = await env.DB.prepare(`SELECT p.id, p.type, p.start_basis,
       EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ? AND m.removed_at IS NULL) AS member
     FROM projects p WHERE p.id = ? AND p.deleted_at IS NULL`).bind(user.user_id ?? user.id, pid).first();

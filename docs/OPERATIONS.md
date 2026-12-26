@@ -51,6 +51,27 @@ NirmaanCRM installs from the browser as a web app: Chrome or Edge (Windows, Mac,
 | Dashboard budget line looks old | Snapshot refreshes one project per hour | Wait; it catches up within a few hours. |
 | Phone shows an orange bar | Offline, or entries waiting | Tap it. "Send now" retries. Red = the server refused an entry: read the reason, then Discard. |
 | Website form says "not switched on" | TURNSTILE_SECRET / TURNSTILE_SITE_KEY missing | See "Website enquiry form" above. |
+| Bar says "A newer version is ready" | The CRM was updated while it was open | Tap Refresh now. Later is safe too; the new version opens next time. |
+| "This entry was already sent and may still be saving" | The same entry was sent twice, seconds apart | Open the list and look for it before entering it again. |
 | Install button does nothing on iPhone | iOS has no install prompt | Safari → Share → Add to Home Screen (the dialog shows the steps). |
 | A page says "Only the Owner can delete" | Delete is Owner-only | Ask the Owner; money is reversed, not deleted. |
 Checks you can run any time (developer): `node scripts/check-tables.mjs` (every table is backed up), `node scripts/restore-drill.mjs` (backup restores into an empty database and every table matches), `node scripts/query-report.mjs dev.log` (busiest requests against the 50-statement cap).
+
+## Many more users (scaling)
+Nothing here needs doing today. The database holds about 2 MB of the 500 MB allowed (checked 26 Dec 2026).
+
+**What the CRM does by itself.** Cloudflare starts more copies when more people come. One browser is slowed at 600 calls a minute. Big reports take turns. If people see "The CRM is very busy", look at Cloudflare dashboard, Workers & Pages, nirmaan-crm, Metrics. The limit per browser can be changed with the variable `API_PER_MINUTE` in `wrangler.toml`.
+
+**Read copies of the database.** Worth it when people far from India use the CRM daily, or when Cloudflare dashboard, D1, nirmaan-db, Metrics shows queries waiting in working hours. No extra charge. To switch on, in this order:
+1. Cloudflare dashboard, Storage & databases, D1, nirmaan-db, Settings, **Enable Read Replication**.
+2. In `wrangler.toml` change `DB_READ_COPIES = "off"` to `"on"` and publish.
+To switch off, set it back to `"off"` and publish. It is safe at any time.
+
+**Old records (the plan instead of table partitions).** The Owner gets a message when the database is 80% full, and again at 90%. The tables that grow fastest are `audit_log`, `email_log`, `site_dprs` with its rows, and `sal_activities`. At 80%:
+1. Take a full backup (More, Download for Excel, Backup 1, 2 and 3 of 3). Follow `docs/RESTORE.md` once on a test copy.
+2. Make a second database, `nirmaan-db-archive-<year>`, and load that export into it. It is a complete, read-only picture of the CRM on that day.
+3. Only then remove from the live database the bodies of emails older than two financial years, and the daily site reports of projects completed more than two years ago.
+4. Money records, agreements, approvals and the audit log stay in the live database. How long each must be kept: confirm with CA/advocate.
+Removing records needs the Owner's written yes each time; no job does it by itself. If the space is needed at once, the paid plan (5 dollars a month) raises the limit to 10 GB.
+
+**File storage.** Files are in Google Drive. If Drive ever becomes too small, a larger Google plan is the simplest step. Cloudflare R2 also works, but it needs a card on file.

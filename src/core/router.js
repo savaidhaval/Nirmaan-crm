@@ -1,6 +1,8 @@
 // core/router.js — tiny method+path router (§4.3)
 import { checkBody } from './inputs.js';
 
+const MAX_BODY = 1048576;
+
 export class Router {
   constructor() {
     this.routes = [];
@@ -39,8 +41,9 @@ export class Router {
         // Every JSON body is checked once here (core/inputs.js) before the route reads it. Lead webhooks from ad platforms are
         // left as sent (their signature covers the raw text, and the lead route cleans each field itself).
         if ((method === 'POST' || method === 'PUT') && !path.startsWith('/api/webhooks/') && /application\/json/i.test(request.headers.get('content-type') || '')
-          && Number(request.headers.get('content-length') || 0) <= 1048576) {   // bigger bodies are refused by withAuth as too large
+          && Number(request.headers.get('content-length') || 0) <= MAX_BODY) {   // bigger bodies are refused by withAuth as too large
           const text = await request.clone().text();
+          if (text.length > MAX_BODY) return Response.json({ ok: false, error: 'That request is too large.' }, { status: 413 });   // sent without saying its size
           if (text.trim()) {
             let parsed;
             try { parsed = JSON.parse(text); } catch (e) { parsed = undefined; }

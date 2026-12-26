@@ -27,7 +27,7 @@ async function uploadDoc41(file, projectId, title, extra) {
 function pinOnPlan(docId, cur) {
   return new Promise((resolve) => {
     const ov = document.createElement('div'); ov.className = 'modal-overlay';
-    ov.innerHTML = `<div class="modal"><h2>Tap the spot</h2><p class="help">Tap where the defect is on the plan.</p><div style="position:relative;display:inline-block;max-width:100%"><img id="pin-img" src="/api/files/download/${docId}" alt="Floor plan" style="max-width:100%;display:block;border:1px solid #cbd5e1"><span id="pin-dot" style="position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#dc2626;border:3px solid #fff;box-shadow:0 0 0 2px #dc2626;display:none"></span></div>
+    ov.innerHTML = `<div class="modal"><h2>Tap the spot</h2><p class="help">Tap where the defect is on the plan.</p><div style="position:relative;display:inline-block;max-width:100%"><img id="pin-img" src="/api/files/download/${docId}" alt="Floor plan" style="max-width:100%;display:block;border:1px solid var(--border)"><span id="pin-dot" style="position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:var(--danger);border:3px solid #fff;box-shadow:0 0 0 2px #dc2626;display:none"></span></div>
       <div class="modal-actions"><button class="btn" id="pin-cancel">Cancel</button><button class="btn btn-primary" id="pin-ok" disabled>Use this spot</button></div></div>`;
     document.body.appendChild(ov);
     let pos = cur && cur.x != null ? cur : null; const dot = ov.querySelector('#pin-dot'), img = ov.querySelector('#pin-img');

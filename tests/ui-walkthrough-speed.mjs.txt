@@ -1,0 +1,23 @@
+const {chromium}=require('playwright');const fs=require('fs');const B=process.argv[2],PUB=process.argv[3];(async()=>{
+const ok=(n,c,x='')=>console.log(c?'PASS':'FAIL',n,c?'':JSON.stringify(x));
+const b=await chromium.launch();const c=await b.newContext({viewport:{width:390,height:844},deviceScaleFactor:2});const p=await c.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('dialog',d=>d.dismiss());
+await p.goto(B);await p.waitForSelector('#login-email');await p.fill('#login-email','owner@test.local');await p.fill('#login-password','CiStrongPass-12345');await p.click('#login-btn');await p.waitForTimeout(2500);
+const run=Date.now().toString(36);const pid=await p.evaluate(async()=>(await api('/api/projects')).data.projects[0].id);
+const count=n=>p.evaluate(async([n,pid])=>(await api('/api/sales/leads?project_id='+pid,{fresh:true})).data.leads?.filter(l=>l.name===n).length,[n,pid]);
+const lead=(n,ph)=>({name:n,phone:ph,project_id:pid,source:'website'});const ph=()=>'9'+String(Math.floor(Math.random()*1e9)).padStart(9,'0');
+let l=lead('Tap '+run,ph());await p.evaluate(async l=>{await Promise.all([1,2,3].map(i=>api('/api/sales/leads',{method:'POST',body:JSON.stringify({...l,client_uuid:'u'+i})})))},l);ok('triple tap saves once',await count(l.name)===1,await count(l.name));
+l=lead('Lost '+run,ph());let drop=true;await p.route('**/api/sales/leads',async r=>{if(drop&&r.request().method()==='POST'){drop=false;await r.fetch();await r.abort('connectionreset')}else await r.continue()});
+const sends=await p.evaluate(async l=>{const o=[];for(let i=0;i<2;i++){try{await api('/api/sales/leads',{method:'POST',body:JSON.stringify({...l,client_uuid:'r'+i})});o.push('saved')}catch(e){o.push('failed')}}return o},l);await p.unroute('**/api/sales/leads');
+ok('lost reply then retry saves once',sends.join()==='failed,saved'&&await count(l.name)===1,[sends,await count(l.name)]);
+// button busy
+const busy=await p.evaluate(async()=>{const d=document.createElement('button');d.className='btn btn-primary';d.textContent='Save';d.style.position='fixed';let n=0;d.onclick=()=>{n++;return api('/api/tasks/none',{method:'POST',body:'{}'}).catch(()=>{})};document.body.appendChild(d);d.click();const st=d.getAttribute('aria-busy');d.click();d.click();await new Promise(r=>setTimeout(r,600));const after=d.getAttribute('aria-busy');d.remove();return[st,n,after]});ok('pressed button is busy, then free',busy[0]==='true'&&busy[1]===1&&busy[2]===null,busy);
+// long list
+const t=await p.evaluate(async()=>{const m=document.querySelector('#app-main')||document.querySelector('.main');const h=m.innerHTML;const one='<div class="card"><h3>Buyer name</h3><p>Flat 1204, follow up tomorrow</p><button class="btn small">Call</button> <button class="btn small">WhatsApp</button></div>';const f=async cv=>{m.innerHTML='<div>'+one.repeat(2000)+'</div>';if(!cv)m.querySelectorAll('.card').forEach(x=>x.style.contentVisibility='visible');const s=performance.now();void m.offsetHeight;await new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));return Math.round(performance.now()-s)};await f(1);const off=await f(0),on=await f(1);const cv=getComputedStyle(m.querySelector('.card')).contentVisibility;m.innerHTML=h;return{on,off,cv}});ok('2000 cards '+JSON.stringify(t),t.cv==='auto'&&t.on<t.off,t);
+// offline
+await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForTimeout(3000);await p.reload();await p.waitForTimeout(1500);ok('service worker in charge',await p.evaluate(()=>!!navigator.serviceWorker.controller));
+await c.setOffline(true);await p.reload().catch(e=>console.log(e.message));await p.waitForTimeout(2500);const txt=await p.evaluate(()=>document.body.innerText);ok('opens offline',txt.length>40&&await p.evaluate(()=>typeof speedOk==='undefined'&&typeof api==='function'),txt.slice(0,200));await p.screenshot({path:'/tmp/w/offline.png'});await c.setOffline(false);
+await p.reload();await p.waitForTimeout(2000);
+// update
+const f=PUB+'/sw.js',old=fs.readFileSync(f,'utf8');fs.writeFileSync(f,old.replace(/(VERSION = ')[0-9a-f]+/,'$1aaaaaaaaaaaa'));await p.waitForTimeout(3000);await p.evaluate(()=>navigator.serviceWorker.getRegistration().then(r=>r.update())).catch(()=>{});await p.waitForTimeout(5000);
+ok('update bar offered',await p.locator('.update-bar').count()===1);await p.screenshot({path:'/tmp/w/update.png'});fs.writeFileSync(f,old);
+ok('no page errors',!errs.length,errs);await b.close()})()

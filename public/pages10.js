@@ -26,7 +26,7 @@ async function aiAskPanel(box, st, onGo) {
   const factsBlock = (facts) => (facts && facts.length ? `<details style="margin-top:8px"><summary class="muted">The facts this is based on</summary>${facts.map((l) => `<p class="muted" style="margin:2px 0">${esc(l)}</p>`).join('')}</details>` : '');
   const show = (d) => {
     const links = (d.links || []).filter((l) => typeof PAGES !== 'undefined' && PAGES[l.route]);
-    out.innerHTML = `<div class="card" style="margin-top:10px;background:#f8fafc">${d.project ? `<p class="muted">Project: ${esc(d.project)}</p>` : ''}<p style="white-space:pre-wrap">${esc(d.answer)}</p>${(d.warnings || []).map((w) => `<p style="color:#92400e"><b>⚠ ${esc(w)}</b></p>`).join('')}
+    out.innerHTML = `<div class="card" style="margin-top:10px;background:var(--bg)">${d.project ? `<p class="muted">Project: ${esc(d.project)}</p>` : ''}<p style="white-space:pre-wrap">${esc(d.answer)}</p>${(d.warnings || []).map((w) => `<p style="color:var(--warning)"><b>⚠ ${esc(w)}</b></p>`).join('')}
       ${d.facts_only ? (d.facts || []).map((l) => `<p style="margin:2px 0">${esc(l)}</p>`).join('') : ''}
       ${d.model_used ? '<p class="muted">AI answer. Check important numbers against the facts below.</p>' : ''}${d.based_on && d.based_on.length ? `<p class="muted">Based on: ${esc(d.based_on.join(', '))}</p>` : ''}
       ${links.length ? `<div class="row-btns">${links.map((l) => `<button class="btn" data-go="${esc(l.route)}">Open ${esc(l.label)}</button>`).join('')}</div>` : ''}${d.facts_only ? '' : factsBlock(d.facts)}</div>`;

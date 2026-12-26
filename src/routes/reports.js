@@ -1,5 +1,6 @@
 // routes/reports.js — executive reporting: stacking plan, cash flow + escrow, receivable aging, marketing/CP ROI, velocity + discount leakage.
 import { approvalState } from '../core/gates.js';
+import { readTogether } from '../core/db.js';
 export function registerReports(router, h) {
   const { withAuth, json, serverError, visibleProjectIds, getSetting, nowStr } = h;
   const MONEY_ROLES = ['owner', 'pm', 'accounts'];
@@ -52,17 +53,19 @@ export function registerReports(router, h) {
       if (!MONEY_ROLES.includes(req.user.role)) return json({ ok: false, error: 'Not allowed.' }, 403);
       const ids = await scopeIds(env, req.user, Number(new URL(req.url).searchParams.get('project_id')) || null);
       if (!ids.length) return json({ ok: true, data: { months: [], totals: {}, escrow: {} } });
-      const dem = await env.DB.prepare(`SELECT substr(d.due_date, 1, 7) AS m, SUM(d.amount_paise + COALESCE(d.gst_paise, 0)) AS due FROM sal_demands d JOIN sal_bookings b ON b.id = d.booking_id
-        WHERE b.project_id IN (${ph(ids)}) AND d.status != 'cancelled' AND d.due_date IS NOT NULL GROUP BY m`).bind(...ids).all();
-      const rec = await env.DB.prepare(`SELECT substr(r.received_on, 1, 7) AS m, SUM(r.amount_paise + r.tds_paise) AS got FROM sal_receipts r JOIN sal_bookings b ON b.id = r.booking_id
-        WHERE b.project_id IN (${ph(ids)}) AND r.reversed_at IS NULL AND r.kind = 'principal' GROUP BY m`).bind(...ids).all();
-      const future = await env.DB.prepare(`SELECT COALESCE(SUM(d.amount_paise + COALESCE(d.gst_paise, 0) - d.settled_paise), 0) AS t FROM sal_demands d JOIN sal_bookings b ON b.id = d.booking_id WHERE b.project_id IN (${ph(ids)}) AND d.status = 'scheduled'`).bind(...ids).first();
+      const [dem, rec, [future], [tot]] = await readTogether(env.DB, [
+        env.DB.prepare(`SELECT substr(d.due_date, 1, 7) AS m, SUM(d.amount_paise + COALESCE(d.gst_paise, 0)) AS due FROM sal_demands d JOIN sal_bookings b ON b.id = d.booking_id
+        WHERE b.project_id IN (${ph(ids)}) AND d.status != 'cancelled' AND d.due_date IS NOT NULL GROUP BY m`).bind(...ids),
+        env.DB.prepare(`SELECT substr(r.received_on, 1, 7) AS m, SUM(r.amount_paise + r.tds_paise) AS got FROM sal_receipts r JOIN sal_bookings b ON b.id = r.booking_id
+        WHERE b.project_id IN (${ph(ids)}) AND r.reversed_at IS NULL AND r.kind = 'principal' GROUP BY m`).bind(...ids),
+        env.DB.prepare(`SELECT COALESCE(SUM(d.amount_paise + COALESCE(d.gst_paise, 0) - d.settled_paise), 0) AS t FROM sal_demands d JOIN sal_bookings b ON b.id = d.booking_id WHERE b.project_id IN (${ph(ids)}) AND d.status = 'scheduled'`).bind(...ids),
+        env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN r.account = 'rera_designated' THEN r.amount_paise ELSE 0 END), 0) AS designated, COALESCE(SUM(CASE WHEN r.account <> 'rera_designated' THEN r.amount_paise ELSE 0 END), 0) AS other, COALESCE(SUM(r.amount_paise), 0) AS all_paise
+          FROM sal_receipts r JOIN sal_bookings b ON b.id = r.booking_id WHERE b.project_id IN (${ph(ids)}) AND r.reversed_at IS NULL`).bind(...ids),
+      ]);
       const map = {};
-      for (const r of dem.results) (map[r.m] = map[r.m] || { month: r.m, due: 0, collected: 0 }).due = r.due;
-      for (const r of rec.results) (map[r.m] = map[r.m] || { month: r.m, due: 0, collected: 0 }).collected = r.got;
+      for (const r of dem) (map[r.m] = map[r.m] || { month: r.m, due: 0, collected: 0 }).due = r.due;
+      for (const r of rec) (map[r.m] = map[r.m] || { month: r.m, due: 0, collected: 0 }).collected = r.got;
       const months = Object.values(map).filter((x) => x.month).sort((a, b) => a.month.localeCompare(b.month)).slice(-12);
-      const tot = await env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN r.account = 'rera_designated' THEN r.amount_paise ELSE 0 END), 0) AS designated, COALESCE(SUM(CASE WHEN r.account <> 'rera_designated' THEN r.amount_paise ELSE 0 END), 0) AS other, COALESCE(SUM(r.amount_paise), 0) AS all_paise
-        FROM sal_receipts r JOIN sal_bookings b ON b.id = r.booking_id WHERE b.project_id IN (${ph(ids)}) AND r.reversed_at IS NULL`).bind(...ids).first();
       const designatedPct = tot.all_paise ? Math.round(tot.designated * 1000 / tot.all_paise) / 10 : null;
       const rawPct = Math.round(Number(await getSetting(env, 'rera.designated_pct_bp')));
       const reqPct = rawPct > 0 && rawPct <= 10000 ? rawPct : 7000;   // setting, default 70%
@@ -116,26 +119,28 @@ export function registerReports(router, h) {
       const u = new URL(req.url);
       const ids = await scopeIds(env, req.user, Number(u.searchParams.get('project_id')) || null);
       if (!ids.length) return json({ ok: true, data: { sources: [], partners: [] } });
-      const sources = await env.DB.prepare(`SELECT l.source,
+      const [sources, spend, partners] = await readTogether(env.DB, [
+        env.DB.prepare(`SELECT l.source,
         COUNT(*) AS leads,
         SUM(EXISTS (SELECT 1 FROM sal_visits v WHERE v.lead_id = l.id AND v.status = 'done')) AS visits,
         SUM(l.status = 'booked') AS bookings,
         COALESCE(SUM((SELECT b.agreed_price_paise FROM sal_bookings b WHERE b.lead_id = l.id AND b.status <> 'cancelled' AND b.deleted_at IS NULL LIMIT 1)), 0) AS booked_value_paise
-        FROM sal_leads l WHERE l.deleted_at IS NULL AND (l.project_id IS NULL OR l.project_id IN (${ph(ids)})) GROUP BY l.source ORDER BY leads DESC`).bind(...ids).all();
-      const spend = await env.DB.prepare(`SELECT source, SUM(amount_paise) AS spent FROM mkt_spend WHERE (project_id IS NULL OR project_id IN (${ph(ids)})) GROUP BY source`).bind(...ids).all();
-      const spent = Object.fromEntries(spend.results.map((r) => [r.source, r.spent]));
-      const out = sources.results.map((s) => {
-        const sp = spent[String(s.source || 'other').toLowerCase()] || 0;
-        return { source: s.source || 'other', leads: s.leads, visits: s.visits || 0, bookings: s.bookings || 0, booked_value_paise: s.booked_value_paise, spend_paise: sp,
-          cost_per_lead_paise: s.leads && sp ? Math.round(sp / s.leads) : null, cost_per_visit_paise: s.visits && sp ? Math.round(sp / s.visits) : null, cost_per_booking_paise: s.bookings && sp ? Math.round(sp / s.bookings) : null };
-      });
-      const partners = await env.DB.prepare(`SELECT p.id, p.firm,
+        FROM sal_leads l WHERE l.deleted_at IS NULL AND (l.project_id IS NULL OR l.project_id IN (${ph(ids)})) GROUP BY l.source ORDER BY leads DESC`).bind(...ids),
+        env.DB.prepare(`SELECT source, SUM(amount_paise) AS spent FROM mkt_spend WHERE (project_id IS NULL OR project_id IN (${ph(ids)})) GROUP BY source`).bind(...ids),
+        env.DB.prepare(`SELECT p.id, p.firm,
         (SELECT COUNT(*) FROM sal_leads l WHERE l.channel_partner_id = p.id AND l.deleted_at IS NULL) AS leads,
         COUNT(b.id) AS bookings, COALESCE(SUM(b.agreed_price_paise), 0) AS value_paise,
         COALESCE(SUM(CAST(b.agreed_price_paise * COALESCE(b.brokerage_bp, p.brokerage_default_bp, 0) / 10000 AS INTEGER)), 0) AS brokerage_paise
         FROM sal_partners p LEFT JOIN sal_bookings b ON b.channel_partner_id = p.id AND b.status <> 'cancelled' AND b.deleted_at IS NULL AND b.project_id IN (${ph(ids)})
-        WHERE p.deleted_at IS NULL GROUP BY p.id ORDER BY value_paise DESC`).bind(...ids).all();
-      return json({ ok: true, data: { sources: out, partners: partners.results.map((p) => ({ ...p, net_realisation_paise: p.value_paise - p.brokerage_paise })) } });
+        WHERE p.deleted_at IS NULL GROUP BY p.id ORDER BY value_paise DESC`).bind(...ids),
+      ]);
+      const spent = Object.fromEntries(spend.map((r) => [r.source, r.spent]));
+      const out = sources.map((s) => {
+        const sp = spent[String(s.source || 'other').toLowerCase()] || 0;
+        return { source: s.source || 'other', leads: s.leads, visits: s.visits || 0, bookings: s.bookings || 0, booked_value_paise: s.booked_value_paise, spend_paise: sp,
+          cost_per_lead_paise: s.leads && sp ? Math.round(sp / s.leads) : null, cost_per_visit_paise: s.visits && sp ? Math.round(sp / s.visits) : null, cost_per_booking_paise: s.bookings && sp ? Math.round(sp / s.bookings) : null };
+      });
+      return json({ ok: true, data: { sources: out, partners: partners.map((p) => ({ ...p, net_realisation_paise: p.value_paise - p.brokerage_paise })) } });
     } catch (e) { return serverError(e, 'marketing'); }
   }));
 
@@ -145,9 +150,17 @@ export function registerReports(router, h) {
       if (!['owner', 'pm', 'accounts', 'viewer'].includes(req.user.role)) return json({ ok: false, error: 'Not allowed.' }, 403);
       const ids = await scopeIds(env, req.user, Number(new URL(req.url).searchParams.get('project_id')) || null);
       if (!ids.length) return json({ ok: true, data: { by_type: [], by_floor: [], monthly: [], leakage: [] } });
-      const units = (await env.DB.prepare(`SELECT i.id, i.type, i.floor, i.price_paise + COALESCE(i.floor_rise_paise, 0) AS list_paise, b.id AS booking_id, b.agreed_price_paise, b.list_price_paise, b.created_at AS booked_at
+      const [units, monthlyRows, leak] = await readTogether(env.DB, [
+        env.DB.prepare(`SELECT i.id, i.type, i.floor, i.price_paise + COALESCE(i.floor_rise_paise, 0) AS list_paise, b.id AS booking_id, b.agreed_price_paise, b.list_price_paise, b.created_at AS booked_at
         FROM sal_inventory i LEFT JOIN sal_bookings b ON b.unit_id = i.id AND b.status <> 'cancelled' AND b.deleted_at IS NULL
-        WHERE i.project_id IN (${ph(ids)}) AND i.deleted_at IS NULL AND i.category = 'sale'`).bind(...ids).all()).results;
+        WHERE i.project_id IN (${ph(ids)}) AND i.deleted_at IS NULL AND i.category = 'sale'`).bind(...ids),
+        env.DB.prepare(`SELECT substr(b.created_at, 1, 7) AS m, COUNT(*) AS n, SUM(b.agreed_price_paise) AS v FROM sal_bookings b WHERE b.project_id IN (${ph(ids)}) AND b.status <> 'cancelled' AND b.deleted_at IS NULL GROUP BY m ORDER BY m DESC LIMIT 12`).bind(...ids),
+        env.DB.prepare(`SELECT b.id, b.customer_name, i.wing, i.unit_no, b.list_price_paise, b.agreed_price_paise, b.discount_reason, b.approved_by, u.name AS approver,
+        (b.list_price_paise - b.agreed_price_paise) * 10000 / b.list_price_paise AS discount_bp
+        FROM sal_bookings b JOIN sal_inventory i ON i.id = b.unit_id LEFT JOIN users u ON u.id = b.approved_by
+        WHERE b.project_id IN (${ph(ids)}) AND b.status <> 'cancelled' AND b.deleted_at IS NULL AND b.list_price_paise IS NOT NULL AND b.agreed_price_paise < b.list_price_paise
+        ORDER BY discount_bp DESC LIMIT 30`).bind(...ids),
+      ]);
       const group = (keyFn) => {
         const g = {};
         for (const u of units) {
@@ -160,16 +173,10 @@ export function registerReports(router, h) {
       const band = (f) => (f == null ? 'Unknown' : f <= 5 ? 'Floors 1–5' : f <= 10 ? 'Floors 6–10' : f <= 15 ? 'Floors 11–15' : 'Floors 16+');
       const by_type = group((u) => u.type || 'Unspecified').sort((a, b) => a.key.localeCompare(b.key));
       const by_floor = group((u) => band(u.floor));
-      const monthlyRows = await env.DB.prepare(`SELECT substr(b.created_at, 1, 7) AS m, COUNT(*) AS n, SUM(b.agreed_price_paise) AS v FROM sal_bookings b WHERE b.project_id IN (${ph(ids)}) AND b.status <> 'cancelled' AND b.deleted_at IS NULL GROUP BY m ORDER BY m DESC LIMIT 12`).bind(...ids).all();
       const limit = Number(await getSetting(env, 'sales.max_discount_bp')) || 100;
-      const leak = await env.DB.prepare(`SELECT b.id, b.customer_name, i.wing, i.unit_no, b.list_price_paise, b.agreed_price_paise, b.discount_reason, b.approved_by, u.name AS approver,
-        (b.list_price_paise - b.agreed_price_paise) * 10000 / b.list_price_paise AS discount_bp
-        FROM sal_bookings b JOIN sal_inventory i ON i.id = b.unit_id LEFT JOIN users u ON u.id = b.approved_by
-        WHERE b.project_id IN (${ph(ids)}) AND b.status <> 'cancelled' AND b.deleted_at IS NULL AND b.list_price_paise IS NOT NULL AND b.agreed_price_paise < b.list_price_paise
-        ORDER BY discount_bp DESC LIMIT 30`).bind(...ids).all();
-      return json({ ok: true, data: { by_type, by_floor, monthly: monthlyRows.results.reverse(), approved_limit_bp: limit,
-        leakage: leak.results.map((r) => ({ ...r, discount_bp: Math.round(r.discount_bp), over_limit: r.discount_bp > limit, unapproved: !r.approved_by })),
-        total_discount_paise: leak.results.reduce((t, r) => t + (r.list_price_paise - r.agreed_price_paise), 0) } });
+      return json({ ok: true, data: { by_type, by_floor, monthly: monthlyRows.reverse(), approved_limit_bp: limit,
+        leakage: leak.map((r) => ({ ...r, discount_bp: Math.round(r.discount_bp), over_limit: r.discount_bp > limit, unapproved: !r.approved_by })),
+        total_discount_paise: leak.reduce((t, r) => t + (r.list_price_paise - r.agreed_price_paise), 0) } });
     } catch (e) { return serverError(e, 'velocity'); }
   }));
 }

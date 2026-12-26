@@ -79,6 +79,9 @@ id INTEGER PK, user_id INTEGER NN, title TEXT NN, body TEXT, link TEXT, read_at 
 state_hash TEXT PK, user_id INTEGER NN, verifier_enc TEXT NN, purpose TEXT NN, expires_at TEXT NN, used_at TEXT, created_at TEXT
 ### otp_codes
 id INTEGER PK, email TEXT NN, code_hash TEXT NN, expires_at TEXT NN, attempts INTEGER NN, created_at TEXT
+### idempotency_keys
+user_id INTEGER NN, key TEXT NN, route TEXT NN, status INTEGER NN, response TEXT, created_at TEXT NN, PK (user_id, key)  (0070: entries already saved, so a repeated send gets the first answer; status 0 = still saving; kept one day; not backed up or exported; never holds an answer with a password, token or link)
+
 ### password_resets
 id INTEGER PK, user_id INTEGER NN, token_hash TEXT NN UNIQUE, expires_at TEXT NN, used_at TEXT, created_at TEXT NN  (0069: "Forgot password?" links; SHA-256 of the secret only, 30 minutes, one use; not backed up or exported)
 ### ppl_candidates
@@ -168,7 +171,7 @@ id INTEGER PK, booking_id INTEGER NN, amount_paise INTEGER NN, forfeited_paise I
 ### sal_visits
 id INTEGER PK, lead_id INTEGER NN, project_id INTEGER, visit_at TEXT NN, status TEXT, feedback TEXT, by_user INTEGER, created_at TEXT, deleted_at TEXT
 ### sessions
-id TEXT PK, user_id INTEGER NN, expires_at TEXT NN, user_agent TEXT, created_at TEXT
+id TEXT PK, user_id INTEGER NN, expires_at TEXT NN, user_agent TEXT, created_at TEXT, next_id TEXT, next_at TEXT, prev_id TEXT, rotated_at TEXT
 ### settings
 key TEXT PK, value_json TEXT NN, updated_by INTEGER, updated_at TEXT
 ### share_links
@@ -240,6 +243,7 @@ id TEXT PK, source TEXT, seen_at TEXT
 - oauth_states:idx_oauth_states_expiry
 - otp_codes:idx_otp_email
 - password_resets:idx_password_resets_user
+- idempotency_keys:idx_idempotency_created
 - password_resets:idx_password_resets_expires
 - ppl_candidates:idx_cand_hiring
 - pro_bills:idx_bill_due
@@ -301,6 +305,8 @@ id TEXT PK, source TEXT, seen_at TEXT
 - sal_refunds:idx_refund_booking
 - sal_visits:idx_visit_lead
 - sal_visits:idx_visit_day
+- sessions:idx_sessions_next
+- sessions:idx_sessions_prev
 - sessions:idx_sessions_user
 - share_links:idx_share_doc
 - share_links:idx_share_entity
@@ -618,3 +624,16 @@ id TEXT PK, source TEXT, seen_at TEXT
 - GET /api/documents?company=1: only files with no project (Owner and PM).
 - counters keys `audit.cleared_before_id` and `email.cleared_before_id` (Dec 2026, no migration): the Owner's "Clear audit log" and "Clear recent emails". The Audit log and Recent emails lists show only rows with id at or above the value; nothing is deleted (audit_log stays append-only, email_log is still counted by the daily demand cap). Each clear writes an audit_log row with action `clear`, entity `audit_log` or `email_log`.
 - projects delete (DELETE /api/projects/:id, Owner only) now needs `confirm_name` (the project name typed, any case), also works for archived projects, and is refused with a plain "use Archive" reason when the project holds bookings, buyer receipts, purchase orders, vendor bills or work orders. The audit row names the project.
+
+## 0070 the same entry never saves twice
+- idempotency_keys: see above. Used by POST routes under sales, procurement, contractors, petty, redev, stores, rera, bank, budget, chs, dlp, marketing, qa, site, bd, projects, approvals and drawings when the browser sends an `Idempotency-Key` header. Left out: links, share, check-in, import, upload and bulk `/process` routes. Adds 2 statements to such a save. A repeat gets header `Idempotent-Replay: 1`; one still being saved gets 409 with code `already_sent`.
+
+## 0071 a fresh sign-in cookie every day
+- sessions: next_id (SHA-256 of the replacement cookie that was sent out and not used yet), next_at (when it was sent), prev_id (SHA-256 of the cookie it replaced), rotated_at (when the replacement was first used). GET /api/auth/me replaces a cookie older than 24 hours. created_at and expires_at (30 days) never move. Cookie name `__Host-nirmaan_session`; the older name `nirmaan_session` is read until 31 March 2027.
+- rate_limits: rows are now cleared by the 02:00 IST housekeeping when older than 2 days. New keys `pwchange:<user>`; `login:<email>` is in small letters.
+- audit_log actions: `password_change`, `session_ended` (an old cookie was used again), `logout_user`.
+
+## Scalability (no migration)
+- email_log.next_attempt_at is now used: a failed email is tried again by the hourly job only after this time (about 1 hour, then about 3). A manual retry (POST /api/email/retry) does not wait for it.
+- Nightly clean-up (src/core/growth.js), at most 2,000 rows a table a night: sessions, otp_codes, password_resets, mfa_challenges past their expiry; oauth_states a day after expiry; rate_limits after 2 days; idempotency_keys after 1 day; signup_requests never confirmed after 7 days; webhook_seen after 90 days; notifications that were read and are over a year old.
+- notifications.link `storage#dbsize80` / `storage#dbsize90`: the database-space warning, once per Owner per step.

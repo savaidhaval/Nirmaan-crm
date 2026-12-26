@@ -12,6 +12,9 @@ function bindStmt(stmt, params) {
   return stmt.bind(...params);
 }
 
+// The main database, for reads that must never be a moment behind: sessions and settings (core/readcopies.js).
+export const mainDb = (env) => env.DB_MAIN || env.DB;
+
 export async function query(db, sql, params = []) {
   const stmt = bindStmt(db.prepare(sql), params);
   return stmt.all();
@@ -30,6 +33,12 @@ export async function run(db, sql, params = []) {
 export async function batch(db, statements) {
   const stmts = statements.map(({ sql, params = [] }) => bindStmt(db.prepare(sql), params));
   return db.batch(stmts);
+}
+
+// Run several independent reads in ONE trip to the database (instead of waiting for each in turn).
+// Returns the rows of each statement, in the same order. Every statement still counts towards the 50-per-request cap.
+export async function readTogether(db, statements) {
+  return (await db.batch(statements)).map((r) => r.results || []);
 }
 
 export async function paginate(db, sql, countSql, params, page, pageSize = 25) {
@@ -152,6 +161,17 @@ export function foldInLists(sql, params) {
   }
   out += sql.slice(pos);
   return { sql: out, params: newParams };
+}
+
+// Test builds only: counts the statements prepared through this database in counter.n.
+export function countStatements(db, counter) {
+  return new Proxy(db, {
+    get(t, k) {
+      if (k === 'prepare') return (sql) => { counter.n++; return t.prepare(sql); };
+      const v = t[k];
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
 }
 
 // Wrap a D1 database so statements with more than 100 values fold their IN lists before running.

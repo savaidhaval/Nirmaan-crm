@@ -315,7 +315,7 @@ async function renderParties(main) {
   };
   const duplicates = async () => {
     try { const d = (await api('/api/parties/duplicates')).data;
-      $('pt-dup').innerHTML = d.duplicates.length ? `<div class="card" style="border-left:4px solid #f59e0b"><b>${d.duplicates.length} possible duplicate group${d.duplicates.length === 1 ? '' : 's'}</b><p class="muted">These parties share a name or phone. Open one and merge the other record if they are the same firm.</p>${d.duplicates.map((g) => `<p>${esc(g.value)} — ${g.parties.map((p) => `<a href="#" data-party-open="${p.id}">${esc(p.name)}</a>`).join(', ')}</p>`).join('')}</div>` : '';
+      $('pt-dup').innerHTML = d.duplicates.length ? `<div class="card" style="border-left:4px solid var(--warning-line)"><b>${d.duplicates.length} possible duplicate group${d.duplicates.length === 1 ? '' : 's'}</b><p class="muted">These parties share a name or phone. Open one and merge the other record if they are the same firm.</p>${d.duplicates.map((g) => `<p>${esc(g.value)} — ${g.parties.map((p) => `<a href="#" data-party-open="${p.id}">${esc(p.name)}</a>`).join(', ')}</p>`).join('')}</div>` : '';
       $('pt-dup').querySelectorAll('[data-party-open]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); partyLedger(Number(a.dataset.partyOpen)); }; });
     } catch (e) { /* the list still works without the report */ }
   };

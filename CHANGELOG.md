@@ -1,6 +1,42 @@
 # Changelog
 
 ## Unreleased
+- Production readiness, section 4 of 5: scalability (Dhaval's checklist, Dec 2026; table in `docs/PRODUCTION_READINESS.md`). No database change.
+  - **Site photos and entries are no longer lost when the server is busy.** They stay on the phone and are sent by themselves, with a longer wait after each try. Before, a photo was thrown away on any server fault, and an entry made while others were being sent could vanish from the list.
+  - **Purchase order numbers never repeat**, also when two people save at the same moment. An order with many lines is saved whole or not at all.
+  - **A busy moment is explained.** "The CRM is very busy at this moment. Please try again in a few seconds." Screens try twice by themselves first.
+  - **Limits.** 600 calls a minute for one browser, 3,000 for one network; big reports and exports take turns, four at a time.
+  - **Google Drive and email calls try again politely**: the wait doubles, is partly random and has an end; nothing is done twice.
+  - **Nightly clean-up** of used-up codes and of read messages older than a year. Owners are told when the database is 80% and 90% full (today: under 1%).
+  - **Read copies of the database** are built and tested but switched off (`DB_READ_COPIES`); they would not help at today's size.
+  - Lead reminders now work with any number of waiting leads.
+  - New `src/core/retry.js`, `overload.js`, `readcopies.js`, `growth.js`; tests `tests/scale.mjs` (CI).
+- Production readiness, section 3 of 5: security (Dhaval's checklist, Dec 2026; table in `docs/PRODUCTION_READINESS.md`). Migration 0071.
+  - **Sign-in fault fixed.** Two people in one office signing in at the same moment: one was refused with a database message. Now both get in.
+  - **A fresh sign-in cookie every day.** The old one stops working. If a copied old cookie is used later, that device is signed out and the audit log says so. Nobody has to sign in again because of this update.
+  - **Customer links work again.** The "Open file" button on a shared-file link (/s/...) and the "Confirm your visit" page from reception (/c/...) did nothing, because the browser was not allowed to load their script. Found during this check; it was already so on the live site.
+  - **Changing your password signs out your other phones and computers.** Ten wrong guesses at the current password stop further tries for 15 minutes.
+  - **Always https.** Opening http://crm.ssavai.com now goes to the https address before anything is shown.
+  - **Calls from other websites are refused** for every change, signing in and out included.
+  - **Files are checked before they are stored or sent to Drive.** Programs, web pages, zips posing as Word files and Office files with macros are refused with a plain reason.
+  - **Typing checks.** A wrong amount inside a list of rows is refused and the line is named. Hidden characters are removed from names and notes.
+  - The sign-in screen says the same thing for an unknown email, a wrong password and a switched-off account. Capital letters in the email no longer matter.
+  - New `src/core/shield.js`, `src/core/filecheck.js`; tests `tests/authsafe.mjs` (56 checks, CI).
+- Production readiness, section 2 of 5: screens and accessibility (Dhaval's checklist, Dec 2026). No server or database change.
+  - **The phone's Back button works.** It goes to the screen you came from, at the place you had scrolled to, instead of leaving the CRM. With a dialog open it closes the dialog. Refreshing the page keeps you on the same screen.
+  - **Try again.** When the signal or the server fails, every screen now says so in plain words with a Try again button, and tries by itself when the signal returns. Checked on 39 screens with the server switched off.
+  - **Readable in the sun.** Secondary text, red, green and amber text, the bell's count and the bottom tabs are darker; boxes you type in have a visible edge. An automated check (axe, WCAG 2.1 A and AA) of 42 screens went from 208 problems to 0; the public pages and the common dialogs pass too.
+  - **Keyboard and screen readers.** Tab stays inside an open dialog, Escape closes it (it asks once more if you had typed something), the focus goes back to the button you came from, tappable cards open with Enter, every box is tied to its label, one clear blue ring shows where you are, and "Skip the menu" jumps to the screen.
+  - **One colour file.** `public/tokens.css` holds every colour, size and timing. Before, five style sheets each set their own and the last one won; about 80 colours typed into the page files now use the shared names.
+  - New `public/access.js`, `public/tokens.css`; tests `tests/access.mjs` (CI) and `tests/ui-walkthrough-access.mjs.txt` (browser).
+- Production readiness, section 1 of 5: speed (Dhaval's checklist, Dec 2026; plan and progress in `docs/PRODUCTION_READINESS.md`):
+  - **Nothing is saved twice.** A button that is saving greys out and ignores further taps. If the signal drops and the entry is sent again, the server recognises it and gives back the first answer instead of making a second receipt, bill or booking. A refused entry can still be corrected and sent again. New table `idempotency_keys` (migration 0070), cleaned after a day, left out of backups. Answers holding a password or a link are never stored.
+  - **Screens open sooner.** Parts of a screen that need the same list now share one request; lists a screen needs are asked for together instead of one after the other; an answer is reused for 3 seconds and cleared by every save; an unchanged list is answered with "unchanged" instead of being sent again (`src/core/httpcache.js`, ETag). Walking the Owner through 40 screens: 135 requests became 81, and the waiting time fell by 46% (local test, 25 ms per database trip, 80 ms network).
+  - **Fewer database trips.** Dashboard, search, sales funnel, cash flow, marketing, velocity and project financials ask their questions in one trip (`readTogether` in `src/core/db.js`); the settings screen asks 2 questions instead of one per saved setting (it was close to the 50 limit). Figures compared with the old code on the same data: identical. Settings are remembered for up to 15 seconds per company; passwords and keys never are.
+  - **Long lists.** Lists of 60 cards or more show the first 40 and bring in the rest as you scroll (`public/speed.js`): 1,000 cards draw about 5 times sooner on a slowed-down test phone. Printing still shows everything.
+  - **App opens from the phone's own copy** and fetches a new version in the background, then offers "A newer version is ready. Refresh now". `public/sw.js` carries a fingerprint of the files instead of a hand-counted cache number: run `node scripts/shell-version.mjs` after changing anything in `public/` (CI checks it).
+  - Every /api answer is now marked private, never stored by anything in between. The missing-logo request on every screen is gone.
+  - Tests: `tests/speed.mjs` (20 checks, CI) and `tests/ui-walkthrough-speed.mjs.txt` (browser).
 - "Forgot password?" on the sign-in screen (Dhaval, Dec 2026):
   - Tap "Forgot password?", type your email, and the CRM emails a link (from this company's own email sender, or the shared one) to this company's own address. The link works once, for 30 minutes; asking again cancels the older link.
   - The answer is the same whether or not the email has an account, and the email is sent after the reply so the reply time gives nothing away. Limits: 3 links per email and 10 per network an hour; 20 tries per network every 15 minutes on the reset page.

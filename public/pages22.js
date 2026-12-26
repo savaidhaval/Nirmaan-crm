@@ -22,6 +22,9 @@ const WRITE_OK = [
 ];
 const writeLabel = (path) => { const m = WRITE_OK.find(([re]) => re.test(path)); return m ? m[1] : null; };
 const isNetErr = (e) => e instanceof TypeError || !navigator.onLine;
+// "not now" answers: the entry is fine, the server is busy or restarting, so it waits on the phone like an entry made without a signal
+const notNow = (e) => isNetErr(e) || [429, 502, 503, 504].includes(e.status);
+const refused = (e) => !isNetErr(e) && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status);
 
 // ---- saved copies of what the phone has read ----
 const readKey = (path) => `${currentUser ? currentUser.id : 0}|${path}`;
@@ -48,7 +51,7 @@ function enqueue(path, options) {
   body.client_uuid = body.client_uuid || crypto.randomUUID();
   const q = jget(Q2); q.push({ id: crypto.randomUUID(), uid: currentUser ? currentUser.id : 0, url: path, method: (options.method || 'POST').toUpperCase(), body, label: writeLabel(path), at: Date.now(), tries: 0 });
   if (!jset(Q2, q)) throw new Error('This phone is out of space, so the entry could not be saved. Free some space and try again.');
-  paintOffline(); toast('Saved on this phone. It will be sent when you are online.', 5000);
+  paintOffline(); toast(navigator.onLine ? 'The server is busy. Saved on this phone; it will be sent by itself.' : 'Saved on this phone. It will be sent when you are online.', 5000);
 }
 api = async function (path, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
@@ -60,7 +63,7 @@ api = async function (path, options = {}) {
   if (method === 'POST' && writeLabel(path) && (options.body === undefined || (typeof options.body === 'object' && !(options.body instanceof FormData)))) {
     const src = options.body || {}; const body = { ...src, client_uuid: src.client_uuid || crypto.randomUUID() };
     try { return await _api22(path, { ...options, body }); }
-    catch (e) { if (isNetErr(e)) { enqueue(path, { ...options, body }); return { ok: true, data: { queued: true, offline: true } }; } throw e; }
+    catch (e) { if (notNow(e)) { enqueue(path, { ...options, body }); return { ok: true, data: { queued: true, offline: true } }; } throw e; }
   }
   return _api22(path, options);
 };
@@ -74,12 +77,19 @@ postOrQueue = async function (url, body, okMsg) {
 
 // ---- sending ----
 let sending = false;
+// The next try comes after about 45 seconds; while the server is busy the wait doubles, up to 10 minutes. It is partly random, so
+// a whole site's phones do not all send in the same second.
+let tries = 0, nextTry = null;
+function planNext() {
+  clearTimeout(nextTry);
+  nextTry = setTimeout(async () => { if (navigator.onLine && waiting().length + (await allPhotos().catch(() => [])).length) await sendWaiting(false); else planNext(); }, Math.min(600000, 45000 * 2 ** tries) * (0.75 + Math.random() * 0.5));
+}
 async function sendWaiting(manual) {
   if (sending || !currentUser) return; sending = true;
-  let sent = 0;
+  let sent = 0, busy = false;
   try {
-    const q = jget(Q2); const mine = q.filter((i) => i.uid === currentUser.id || i.uid === 0); const rest = q.filter((i) => !(i.uid === currentUser.id || i.uid === 0));
-    const keep = []; const failed = jget(Q2F); let stop = false;
+    const q = jget(Q2); const mine = q.filter((i) => i.uid === currentUser.id || i.uid === 0);
+    const keep = []; const failed = []; let stop = false;
     for (const item of mine) {
       if (stop) { keep.push(item); continue; }
       try {
@@ -87,25 +97,27 @@ async function sendWaiting(manual) {
         if (r.data && r.data.id && item.body.client_uuid) saveMapEntry(item.body.client_uuid, r.data.id);
         sent++;
       } catch (e) {
-        if (isNetErr(e)) { keep.push(item); stop = true; }
+        if (notNow(e)) { keep.push(item); stop = true; busy = !isNetErr(e); }
         else if (e.status === 401) { keep.push(item); stop = true; }
         else if (e.status >= 500 && item.tries < 4) keep.push({ ...item, tries: item.tries + 1 });
         else failed.push({ ...item, uid: currentUser.id, reason: e.message || 'The server did not accept it.', failed_at: Date.now() });
       }
     }
-    jset(Q2, [...rest, ...keep]); jset(Q2F, failed);
+    // read the list again: an entry made while these were being sent is in it and must stay
+    const handled = new Set(mine.map((i) => i.id)); const kept = new Map(keep.map((i) => [i.id, i]));
+    jset(Q2, jget(Q2).filter((i) => !handled.has(i.id) || kept.has(i.id)).map((i) => kept.get(i.id) || i)); jset(Q2F, [...jget(Q2F), ...failed]);
     // photos wait for the id of their report; send those whose report is now on the server
-    try { const map = readMap(); for (const rec of await allPhotos()) { const id = map[rec.uuid]; if (!id) continue; try { await uploadPhoto(rec, id); await dropPhoto(rec.id); } catch (e) { if (!isNetErr(e)) await dropPhoto(rec.id); } } } catch (e) { /* photos retry next time */ }
-  } finally { sending = false; paintOffline(); }
+    try { const map = readMap(); for (const rec of await allPhotos()) { const id = map[rec.uuid]; if (!id) continue; try { await uploadPhoto(rec, id); await dropPhoto(rec.id); } catch (e) { if (refused(e)) { await dropPhoto(rec.id); toast(`A photo was not accepted: ${e.message}`, 6000); } else { busy = true; break; } } } } catch (e) { /* photos retry next time */ }
+  } finally { sending = false; tries = busy ? tries + 1 : 0; planNext(); paintOffline(); }
   const f = failedList().length;
   if (sent) toast(`${sent} saved entr${sent > 1 ? 'ies' : 'y'} sent${f ? `. ${f} could not be sent: tap the orange bar to see why.` : '.'}`, 6000);
-  else if (manual) toast(waiting().length ? 'Still no connection. Your entries are safe on this phone.' : 'Nothing is waiting.');
+  else if (manual) toast(waiting().length ? (navigator.onLine ? 'The server is busy. Your entries are safe on this phone and will be sent by themselves.' : 'Still no connection. Your entries are safe on this phone.') : 'Nothing is waiting.');
   if (sent && typeof renderApp === 'function' && currentPage) { const m = $('app-main'); if (m && !document.querySelector('.modal-overlay')) renderApp(); }
 }
 syncQueue = () => sendWaiting(false);
-window.addEventListener('online', () => { paintOffline(); setTimeout(() => sendWaiting(false), 800); });
+window.addEventListener('online', () => { paintOffline(); tries = 0; setTimeout(() => sendWaiting(false), 800 + Math.random() * 4000); });
 window.addEventListener('offline', paintOffline);
-setInterval(() => { if (navigator.onLine && waiting().length) sendWaiting(false); }, 45000);
+planNext();
 
 // ---- the bar: offline notice, waiting entries, saved-information note ----
 function markStale() { const n = $('stale-note'); if (n) n.textContent = `Showing information saved on this phone at ${new Date(window.__staleAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}. It will refresh when you are online.`; paintOffline(); }
@@ -144,6 +156,8 @@ const ME_KEY = 'nirmaan.me';
 const _loadUser22 = loadUser;
 loadUser = async function () {
   let reachable = true;
+  // who is signed in is asked for at the same moment as the connection check, not after it (public/ui.js shares the answer)
+  api('/api/auth/me').catch(() => {}); if (localStorage.getItem('nirmaan.me')) api('/api/branding').catch(() => {});
   try { const ctl = new AbortController(); const t0 = setTimeout(() => ctl.abort(), 4000); await fetch('/api/health', { signal: ctl.signal, cache: 'no-store' }); clearTimeout(t0); } catch (e) { reachable = false; }
   if (!reachable) {
     let me = null; try { me = JSON.parse(localStorage.getItem(ME_KEY) || 'null'); } catch (e) { /* none */ }

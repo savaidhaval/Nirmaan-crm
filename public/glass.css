@@ -4,19 +4,6 @@
    bright specular rim, and spring-like motion. High-contrast (sunlight) mode, reduced
    transparency and reduced motion all fall back to solid, still surfaces. */
 
-:root {
-  --glass-blur: 26px;
-  --glass-sat: 190%;
-  --glass-tint: 255, 255, 255;
-  --glass-line: rgba(15, 37, 55, .09);
-  --glass-rim: rgba(255, 255, 255, .78);
-  --glass-shadow: 0 1px 0 rgba(255, 255, 255, .82) inset, 0 12px 36px rgba(15, 37, 55, .10), 0 2px 6px rgba(15, 37, 55, .05);
-  --glass-shadow-hover: 0 1px 0 rgba(255, 255, 255, .95) inset, 0 22px 54px rgba(15, 37, 55, .16), 0 2px 8px rgba(15, 37, 55, .07);
-  --ease-spring: cubic-bezier(.22, 1, .36, 1);
-  --ease-press: cubic-bezier(.3, .7, .3, 1);
-  --text: #101828;
-  --muted: #525d6e; /* deeper than flat grey so it stays legible through glass */
-}
 
 /* =====================================================================
    1. Ambient colour ground — soft light the glass can refract
@@ -336,7 +323,6 @@ h2 { letter-spacing: -.02em; }
     border-color: rgba(15, 37, 55, .4);
     box-shadow: 0 0 0 1px rgba(15, 37, 55, .12);
   }
-  :root { --muted: #374357; }
 }
 @media (prefers-reduced-motion: reduce) {
   body::before { animation: none; }
@@ -419,3 +405,6 @@ h2, .card h2 { letter-spacing: -.008em; }
   .dashboard-grid { grid-template-columns: 1fr; }
 }
 
+/* Public pages (enquiry, check-in, shared files): readable main button and visible boxes. On the CRM's own screens apple.css, loaded later, decides. */
+.btn-primary, .btn-primary:hover { background: var(--brand); color: #fff; }
+.field input:not([type=checkbox]):not([type=radio]):not([type=range]), .field select, .field textarea { border-color: var(--field-line); }

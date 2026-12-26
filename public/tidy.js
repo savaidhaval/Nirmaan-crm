@@ -27,7 +27,7 @@
     const bar = document.createElement('div');
     bar.className = 'row-btns';
     bar.id = id;
-    bar.innerHTML = `<button type="button" class="btn" data-clear style="color:#dc2626">${esc(label)}</button>
+    bar.innerHTML = `<button type="button" class="btn" data-clear style="color:var(--danger)">${esc(label)}</button>
       <label class="check" style="min-height:48px;display:inline-flex;align-items:center;gap:8px"><input type="checkbox" data-showcleared> Show cleared</label>`;
     bar.querySelector('[data-clear]').onclick = onClear;
     bar.querySelector('[data-showcleared]').onchange = (e) => onToggle(e.target.checked);
@@ -78,7 +78,7 @@
     }
     try {
       const rows = (await api('/api/email/log' + (emailShowCleared ? '?show_cleared=1' : ''))).data.emails;
-      $('email-log').innerHTML = rows.map((m) => `<div class="card"><div class="row"><div><b>${esc(m.subject)}</b><p class="muted">To ${esc(m.to_email)} · ${esc(dateIST(m.created_at))}</p>${m.error ? `<p style="color:#dc2626">${esc(m.error)}</p>` : ''}</div>${statusChip(m.status === 'sent' ? 'done' : m.status === 'failed' ? 'rejected' : 'draft').replace(/>[^<]*</, '>' + esc(m.status) + '<')}</div></div>`).join('') || '<p class="muted">No emails to show.</p>';
+      $('email-log').innerHTML = rows.map((m) => `<div class="card"><div class="row"><div><b>${esc(m.subject)}</b><p class="muted">To ${esc(m.to_email)} · ${esc(dateIST(m.created_at))}</p>${m.error ? `<p style="color:var(--danger)">${esc(m.error)}</p>` : ''}</div>${statusChip(m.status === 'sent' ? 'done' : m.status === 'failed' ? 'rejected' : 'draft').replace(/>[^<]*</, '>' + esc(m.status) + '<')}</div></div>`).join('') || '<p class="muted">No emails to show.</p>';
     } catch (e) { /* the settings box above already shows any error */ }
   };
 

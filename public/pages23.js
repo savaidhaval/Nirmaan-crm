@@ -341,7 +341,7 @@ loadApprovals = async function () {
       if ($('apr-tpl')) $('apr-tpl').onclick = async () => { const p = (await getProjects()).find((x) => x.id === pid); const r = await act(api('/api/approvals/load-template', { method: 'POST', body: { project_id: pid, redevelopment: p && p.type === 'redevelopment' } })); if (r) { toast(`Added ${r.data.count} approvals`); loadApprovals(); } };
       return; }
     const soon = items.filter((a) => a.valid_till && a.status === 'approved' && (new Date(a.valid_till) - new Date(today())) / 86400000 <= 30);
-    let html = soon.length ? `<div class="card" style="border-color:#f59e0b;background:#fffbeb"><b>${soon.length} approval${soon.length > 1 ? 's' : ''} expiring within 30 days</b></div>` : '';
+    let html = soon.length ? `<div class="card" style="border-color:var(--warning-line);background:var(--warning-bg)"><b>${soon.length} approval${soon.length > 1 ? 's' : ''} expiring within 30 days</b></div>` : '';
     const todayS = today();
     for (const [cat, label] of CAT_ORDER) {
       const group = items.filter((a) => (a.category || 'approval') === cat);

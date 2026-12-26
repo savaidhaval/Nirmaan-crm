@@ -17,7 +17,9 @@ database_id = "8883b3cf-8ba3-49a1-b31e-72d7776b7e60"
 [assets]
 binding = "ASSETS"
 directory = "public"
-run_worker_first = ["/api/*", "/s/*", "/c/*", "/h/*", "/brand/*"]
+# the page addresses at the end pass through the Worker only so that plain http is sent to https (src/core/shield.js)
+run_worker_first = ["/api/*", "/s/*", "/c/*", "/h/*", "/brand/*",
+  "/", "/index", "/index.html", "/login", "/login.html", "/print", "/print.html", "/trial", "/trial.html", "/enquiry", "/enquiry.html", "/complaint", "/complaint.html", "/signup-review", "/signup-review.html", "/privacy", "/privacy.html", "/terms", "/terms.html", "/cheatsheets", "/cheatsheets.html"]
 
 # Production crons — Phase 11
 [triggers]
@@ -26,6 +28,8 @@ crons = ["30 2 * * *", "30 13 * * *", "30 * * * *", "30 20 * * *", "*/15 * * * *
 [vars]
 ENVIRONMENT = "production"
 EXTERNAL_URL = "https://crm.ssavai.com"
+# Read copies of the database for lists and reports (src/core/readcopies.js). Leave "off" until docs/OPERATIONS.md, "Many more users", says it is worth it.
+DB_READ_COPIES = "off"
 # Company directory (src/core/tenants.js). Each company: its own web address(es) and its own D1 database binding.
 # To add a company: create its database (npx wrangler d1 create nirmaan-db-<slug>), add a [[d1_databases]] block with
 # binding DB_<SLUG>, add an entry here, set its secrets (OWNER_PASSWORD_<SLUG>), then deploy. Deploy applies the
@@ -45,7 +49,9 @@ database_id = "faea2f40-32a7-40b9-8d2e-57bfcf20da03"
 [env.staging.assets]
 binding = "ASSETS"
 directory = "public"
-run_worker_first = ["/api/*", "/s/*", "/c/*", "/h/*", "/brand/*"]
+# the page addresses at the end pass through the Worker only so that plain http is sent to https (src/core/shield.js)
+run_worker_first = ["/api/*", "/s/*", "/c/*", "/h/*", "/brand/*",
+  "/", "/index", "/index.html", "/login", "/login.html", "/print", "/print.html", "/trial", "/trial.html", "/enquiry", "/enquiry.html", "/complaint", "/complaint.html", "/signup-review", "/signup-review.html", "/privacy", "/privacy.html", "/terms", "/terms.html", "/cheatsheets", "/cheatsheets.html"]
 
 [env.staging.triggers]
 crons = []

@@ -40,12 +40,12 @@ const SV = {
       keys.forEach((k, j) => { const v = d[k] || 0; const bh = Math.max((h - 28) - y(v), v ? 2 : 0); g += `<rect class="bar" x="${x0 + j * (bw + 3)}" y="${h - 28 - bh}" width="${bw}" height="${bh}" rx="4" fill="${colors[j]}"><title>${esc(d.label)} — ${esc(keys[j])}: ${esc(fmt(v))}</title></rect>`; });
       g += `<text x="${40 + i * gw + gw / 2}" y="${h - 10}" text-anchor="middle" font-size="10" fill="#64748b">${esc(d.label)}</text>`;
     });
-    return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img">${g}</svg>`;
+    return `<svg viewBox="0 0 ${w} ${h}" class="chart" aria-hidden="true">${g}</svg>`;
   },
   donut(parts, { size = 150, label = '' }) {
     const total = parts.reduce((t, p) => t + p.value, 0) || 1; const r = 56; const c = 2 * Math.PI * r; let off = 0;
     const segs = parts.filter((p) => p.value > 0).map((p) => { const len = (p.value / total) * c; const s = `<circle cx="75" cy="75" r="${r}" fill="none" stroke="${p.color}" stroke-width="22" stroke-dasharray="${len} ${c - len}" stroke-dashoffset="${-off}" transform="rotate(-90 75 75)"><title>${esc(p.label)}: ${p.value}</title></circle>`; off += len; return s; }).join('');
-    return `<svg viewBox="0 0 150 150" width="${size}" height="${size}" class="chart" role="img"><circle cx="75" cy="75" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="22"/>${segs}<text x="75" y="72" text-anchor="middle" font-size="22" font-weight="800" fill="#0f172a">${total === 1 && !parts.some((p) => p.value) ? 0 : total}</text><text x="75" y="90" text-anchor="middle" font-size="10" fill="#64748b">${esc(label)}</text></svg>`;
+    return `<svg viewBox="0 0 150 150" width="${size}" height="${size}" class="chart" aria-hidden="true"><circle cx="75" cy="75" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="22"/>${segs}<text x="75" y="72" text-anchor="middle" font-size="22" font-weight="800" fill="#0f172a">${total === 1 && !parts.some((p) => p.value) ? 0 : total}</text><text x="75" y="90" text-anchor="middle" font-size="10" fill="#64748b">${esc(label)}</text></svg>`;
   },
   hbar(pct, color) { return `<div class="hbar"><div style="width:${Math.max(0, Math.min(100, pct))}%;background:${color}"></div></div>`; },
   building() {
@@ -60,7 +60,7 @@ function shortMoney(p) { const r = Number(p) / 100; if (r >= 1e7) return (r / 1e
 const emptyIllus = (msg) => `<div class="empty-state">${SV.building()}<p>${esc(msg)}</p></div>`;
 
 // ---------- Stacking plan ----------
-const STACK = { available: ['Available', '#dcfce7', '#166534'], token_locked: ['Token locked', '#fef3c7', '#92400e'], booked: ['Booked', '#dbeafe', '#1e40af'], registered: ['Registered', '#e9d5ff', '#6b21a8'], possessed: ['Handed over', '#ccfbf1', '#115e59'], rehab: ['Rehab', '#e5e7eb', '#374151'], landowner: ['Landowner', '#e0e7ff', '#3730a3'], not_open: ['Not open yet (above CC)', '#f3f4f6', '#6b7280'] };
+const STACK = { available: ['Available', 'var(--success-bg)', 'var(--success)'], token_locked: ['Token locked', 'var(--warning-bg)', 'var(--warning)'], booked: ['Booked', 'var(--info-bg)', 'var(--info)'], registered: ['Registered', '#e9d5ff', '#6b21a8'], possessed: ['Handed over', '#ccfbf1', '#115e59'], rehab: ['Rehab', '#e5e7eb', '#374151'], landowner: ['Landowner', '#e0e7ff', '#3730a3'], not_open: ['Not open yet (above CC)', 'var(--field)', 'var(--muted)'] };
 let stackProject = 0;
 
 async function renderStacking(main) {
@@ -170,16 +170,16 @@ const monthLabel = (m) => { const [y, mo] = m.split('-'); return ['Jan', 'Feb', 
 async function repCashflow() {
   const d = (await api('/api/reports/cashflow')).data; const o = $('report-out'); if (!o) return;
   const e = d.escrow; const pct = e.designated_pct;
-  o.innerHTML = `<div class="grid2"><div class="card"><h2>Scheduled vs collected</h2><p class="muted">Demands falling due each month against money actually received.</p>${d.months.length ? SV.bars(d.months.map((m) => ({ ...m, label: monthLabel(m.month) })), { keys: ['due', 'collected'], colors: ['#94a3b8', 'var(--brand)'] }) + '<div class="legend"><span><i style="background:#94a3b8"></i>Due</span><span><i style="background:var(--brand)"></i>Collected</span></div>' : emptyIllus('No demands or receipts yet.')}
+  o.innerHTML = `<div class="grid2"><div class="card"><h2>Scheduled vs collected</h2><p class="muted">Demands falling due each month against money actually received.</p>${d.months.length ? SV.bars(d.months.map((m) => ({ ...m, label: monthLabel(m.month) })), { keys: ['due', 'collected'], colors: ['#94a3b8', 'var(--brand)'] }) + '<div class="legend"><span><i style="background:var(--neutral-line)"></i>Due</span><span><i style="background:var(--brand)"></i>Collected</span></div>' : emptyIllus('No demands or receipts yet.')}
       <p class="muted">Still scheduled for future milestones: <b>${moneyP(d.unscheduled_future_paise)}</b></p></div>
-    <div class="card"><h2>RERA designated account (70%)</h2>${pct === null ? '<p class="muted">No receipts yet.</p>' : `<div class="ring">${SV.donut([{ label: 'Designated', value: e.designated_paise, color: '#16a34a' }, { label: 'Other account', value: e.other_paise, color: '#dc2626' }], { label: 'collected' })}<div><p><b style="font-size:1.6rem;color:${e.compliant ? '#15803d' : '#dc2626'}">${pct}%</b> deposited in the designated account</p><p class="muted">Required: at least ${e.required_pct}%</p>
-      ${e.compliant ? '<span class="chip" style="background:#dcfce7;color:#166534">On track</span>' : `<span class="chip" style="background:#fee2e2;color:#991b1b">Short by ${moneyP(e.shortfall_paise)}</span>`}</div></div>
+    <div class="card"><h2>RERA designated account (70%)</h2>${pct === null ? '<p class="muted">No receipts yet.</p>' : `<div class="ring">${SV.donut([{ label: 'Designated', value: e.designated_paise, color: '#16a34a' }, { label: 'Other account', value: e.other_paise, color: 'var(--danger)' }], { label: 'collected' })}<div><p><b style="font-size:1.6rem;color:${e.compliant ? '#15803d' : 'var(--danger)'}">${pct}%</b> deposited in the designated account</p><p class="muted">Required: at least ${e.required_pct}%</p>
+      ${e.compliant ? '<span class="chip" style="background:var(--success-bg);color:var(--success)">On track</span>' : `<span class="chip" style="background:var(--danger-bg);color:var(--danger)">Short by ${moneyP(e.shortfall_paise)}</span>`}</div></div>
       <div class="kv"><span>Collected</span><b>${moneyP(e.collected_paise)}</b><span>In designated account</span><b>${moneyP(e.designated_paise)}</b><span>Outside it</span><b>${moneyP(e.other_paise)}</b></div>`}<p class="help">${esc(e.note)}</p></div></div>`;
 }
 
 async function repAging() {
   const d = (await api('/api/reports/aging')).data; const o = $('report-out'); if (!o) return;
-  const tot = d.buckets.reduce((t, b) => t + b.amount_paise, 0) || 1; const cols = ['#16a34a', '#eab308', '#f97316', '#ef4444', '#991b1b'];
+  const tot = d.buckets.reduce((t, b) => t + b.amount_paise, 0) || 1; const cols = ['#16a34a', '#eab308', '#f97316', '#ef4444', 'var(--danger)'];
   o.innerHTML = `<div class="card"><h2>Receivables aging</h2><p class="muted">Money due from customers, by how long it is overdue.</p>${d.buckets.map((b, i) => `<div class="agerow"><span>${esc(b.label)}</span>${SV.hbar((b.amount_paise / tot) * 100, cols[i])}<b>${moneyP(b.amount_paise)}</b><span class="muted">${b.count}</span></div>`).join('')}
     <p class="muted" style="margin-top:10px">Scheduled for future milestones: <b>${moneyP(d.scheduled_paise)}</b> across ${d.scheduled_count} demands</p></div>
     <div class="card"><h2>Biggest overdue</h2>${d.top.map((t) => `<div class="row" style="margin:6px 0"><div><b>${esc(t.customer)}</b> <span class="muted">${esc(t.flat)} · ${esc(t.label)}</span></div><div style="text-align:right"><b>${moneyP(t.open_paise)}</b><div class="muted">${t.days} days</div></div></div>`).join('') || '<p class="muted">Nothing overdue.</p>'}</div>`;
@@ -242,7 +242,7 @@ async function repProcess() {
   const summary = d.metrics.map((m) => `<tr><td><b>${esc(m.label)}</b><div class="muted">${esc(m.from)} → ${esc(m.to)}</div></td>
     <td class="r">${m.count}</td><td class="r">${kpiDur(m.median, m.unit)}</td><td class="r">${kpiDur(m.p90, m.unit)}</td>
     <td class="r">${m.target == null ? '-' : kpiDur(m.target, m.unit)}</td>
-    <td class="r">${m.compliance == null ? '<span class="muted">-</span>' : `<span class="chip" style="background:${kpiTone(m.compliance) === 'good' ? '#dcfce7;color:#166534' : kpiTone(m.compliance) === 'warn' ? '#fef3c7;color:#92400e' : '#fee2e2;color:#991b1b'}">${m.compliance}%</span><div class="muted">${m.within} of ${m.count}</div>`}</td></tr>`).join('');
+    <td class="r">${m.compliance == null ? '<span class="muted">-</span>' : `<span class="chip" style="background:${kpiTone(m.compliance) === 'good' ? 'var(--success-bg);color:var(--success)' : kpiTone(m.compliance) === 'warn' ? 'var(--warning-bg);color:var(--warning)' : 'var(--danger-bg);color:var(--danger)'}">${m.compliance}%</span><div class="muted">${m.within} of ${m.count}</div>`}</td></tr>`).join('');
   const metric = d.metrics.find((m) => m.key === kpiMetric);
   const projRows = (d.by_project.find((g) => g.key === kpiMetric) || { rows: [] }).rows;
   const personRows = (d.by_person.find((g) => g.key === kpiMetric) || { rows: [] }).rows;
@@ -303,7 +303,7 @@ bookingDetail = async function (id) {
   ov.querySelectorAll('[data-prcp]').forEach((pb) => {
     const r = d.receipts.find((x) => String(x.id) === pb.dataset.prcp); if (!r) return;
     const tag = document.createElement('span'); tag.className = 'muted'; tag.textContent = ` ${r.receipt_no || ''}${r.reversed_at ? ' (reversed)' : ''} `; pb.before(tag);
-    if (money2 && !r.reversed_at) { const rb = document.createElement('button'); rb.className = 'btn small'; rb.textContent = 'Reverse'; rb.style.color = '#dc2626'; rb.onclick = async () => { const v = await openForm({ title: 'Reverse receipt', intro: 'Use this when a cheque bounces or a receipt was entered wrongly. It stays in the log.', fields: [{ name: 'reason', label: 'Reason', required: true }] }); if (v && await act(api(`/api/sales/receipts/${r.id}/reverse`, { method: 'POST', body: v }), 'Reversed')) again(); }; pb.after(rb); }
+    if (money2 && !r.reversed_at) { const rb = document.createElement('button'); rb.className = 'btn small'; rb.textContent = 'Reverse'; rb.style.color = 'var(--danger)'; rb.onclick = async () => { const v = await openForm({ title: 'Reverse receipt', intro: 'Use this when a cheque bounces or a receipt was entered wrongly. It stays in the log.', fields: [{ name: 'reason', label: 'Reason', required: true }] }); if (v && await act(api(`/api/sales/receipts/${r.id}/reverse`, { method: 'POST', body: v }), 'Reversed')) again(); }; pb.after(rb); }
   });
 };
 
@@ -368,7 +368,7 @@ renderDashboard = PAGES.dashboard = function (main) {
     const e = cf.data.escrow;
     g.insertAdjacentHTML('afterend', `<div id="snapshot" class="grid2" style="margin-top:16px">
       <div class="card"><h2>Collections</h2>${cf.data.months.length ? SV.bars(cf.data.months.slice(-6).map((m) => ({ ...m, label: monthLabel(m.month) })), { keys: ['due', 'collected'], colors: ['#94a3b8', 'var(--brand)'], h: 170 }) : emptyIllus('Collections will show here.')}
-        ${e.designated_pct != null ? `<p class="muted">RERA account: <b style="color:${e.compliant ? '#15803d' : '#dc2626'}">${e.designated_pct}%</b> of collections deposited (need 70%)</p>` : ''}</div>
+        ${e.designated_pct != null ? `<p class="muted">RERA account: <b style="color:${e.compliant ? '#15803d' : 'var(--danger)'}">${e.designated_pct}%</b> of collections deposited (need 70%)</p>` : ''}</div>
       <div class="card"><h2>Inventory</h2>${st ? `<div class="ring">${SV.donut(Object.entries(STACK).map(([k, [l, , fg]]) => ({ label: l, value: st.counts[k] || 0, color: fg })), { label: 'flats' })}<div>${Object.entries(STACK).map(([k, [l, , fg]]) => `<div class="muted"><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${fg};margin-right:6px"></i>${l}: <b>${st.counts[k] || 0}</b></div>`).join('')}<div class="row-btns"><button class="btn small" data-go="stacking">Open stacking plan</button></div></div></div>` : emptyIllus('Add flats to see inventory.')}</div></div>`);
     $('snapshot').querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => navigate(b.dataset.go); });
   }).catch(() => {});

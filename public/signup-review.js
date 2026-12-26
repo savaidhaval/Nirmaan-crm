@@ -52,7 +52,7 @@
     <div class="error" id="sr-err" style="display:none"></div>
     <div class="row-btns">
       <button type="button" class="btn btn-primary" id="sr-approve">Approve &amp; add to team</button>
-      <button type="button" class="btn" style="color:#dc2626" id="sr-reject">Reject</button>
+      <button type="button" class="btn" style="color:var(--danger)" id="sr-reject">Reject</button>
     </div>`;
 
   if (actionHint === 'reject') $('sr-reason').focus();

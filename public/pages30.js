@@ -92,8 +92,8 @@ async function renderSiteBoard(main) {
   const gateUrl = `${location.origin}/#inspection-${pid}`;
   let html = '';
   if (rd) {
-    const c = rd.data; const tone = c.pct >= 90 ? '#16a34a' : c.pct >= 60 ? '#d97706' : '#dc2626';
-    html += `<div class="card"><b>Site readiness</b><div style="height:18px;background:#e5e7eb;border-radius:9px;margin:10px 0;overflow:hidden"><div style="height:100%;width:${c.pct}%;background:${tone}"></div></div><p><b>${esc(c.headline)}</b></p>
+    const c = rd.data; const tone = c.pct >= 90 ? '#16a34a' : c.pct >= 60 ? '#d97706' : 'var(--danger)';
+    html += `<div class="card"><b>Site readiness</b><div style="height:18px;background:var(--neutral-bg);border-radius:9px;margin:10px 0;overflow:hidden"><div style="height:100%;width:${c.pct}%;background:${tone}"></div></div><p><b>${esc(c.headline)}</b></p>
       ${c.checks.map((k) => `<div class="row"><div>${esc(k.label)}</div><div>${k.done} of ${k.total} ${k.pct === 100 ? chip('Done', 'good') : chip(k.pct + '%', 'warn')}</div></div>`).join('')}<p class="help">${esc(c.how)}</p></div>`;
   }
   html += `<div class="card"><b>Gate board for inspectors</b><p class="muted">Print this once and put it at the site gate. Your site engineer scans it with the site tablet or phone, signs in, and sees the latest approvals and drawings below.</p>

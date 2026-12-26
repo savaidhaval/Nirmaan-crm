@@ -137,7 +137,7 @@ renderChsVault = async function (main) {
   const draw = async () => {
     let so, ex, st = null;
     try { so = (await api('/api/chs/society?project_id=' + pid)).data; } catch (e) { wrap.innerHTML = ''; return; }
-    if (money) { try { ex = (await api('/api/chs/expenses?project_id=' + pid)).data; st = (await api('/api/chs/statement?project_id=' + pid)).data; } catch (e) { /* not allowed */ } }
+    if (money) { try { [ex, st] = (await Promise.all([api('/api/chs/expenses?project_id=' + pid), api('/api/chs/statement?project_id=' + pid)])).map((r) => r.data); } catch (e) { /* not allowed */ } }
     const s = so.society;
     wrap.innerHTML = `<h3>Society formation</h3><div class="card"><p>${chip(s.stage, s.stage === 'registered' ? 'good' : 'warn')} <b>${esc(s.society_name || 'Society name not entered')}</b></p>
       <p class="muted">${s.registration_no ? 'Registration ' + esc(s.registration_no) + ' on ' + esc(s.registered_on || '') : 'Not registered yet'} · Share certificates: ${s.share_cert_count || 0}${s.shares_issued_on ? ' (issued ' + esc(s.shares_issued_on) + ')' : ''} · ${s.conveyance_on ? 'Conveyance ' + esc(s.conveyance_on) + ' (' + esc(s.conveyance_ref || '') + ')' : 'Conveyance not done'}</p>
