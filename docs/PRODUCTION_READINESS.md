@@ -110,6 +110,7 @@ Cost per request: no extra database statement for the limits, turns and retries.
 
 **Left as it is, with the reason**
 - The restore point uses Cloudflare Time Travel, not a downloaded copy: the code repository is public, and a copy of the database must never be stored there. The free plan keeps restore points for 7 days; the nightly backup covers older days.
+- Cloudflare's robot protection refuses GitHub's machines (found on the first release). The outside check then asks the database directly through Cloudflare and looks at the last hourly run. It still sees a dead database, stopped jobs, and a site that gives no answer or an error page of its own, but not a fault that only visitors of the pages would meet.
 - GitHub may run a scheduled check some minutes late, and switches schedules off in a repository with no changes for 60 days (it sends an email first).
 - If all hourly jobs are stopped by the 50-statement limit at once, the fault list may not be written either. `/health` then raises the alarm after 3 hours.
 

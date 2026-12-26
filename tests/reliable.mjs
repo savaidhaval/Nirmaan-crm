@@ -59,11 +59,27 @@ crm.close(); tally.close();
 
 // 4. Releases, alarms and the load test are wired
 const read = (f) => readFileSync(f, 'utf8'); const dep = read('.github/workflows/deploy.yml');
-ok('a release notes a restore point before changing the database, and checks the live CRM after', dep.indexOf('time-travel info') < dep.indexOf('migrations apply "$db"') && dep.indexOf('time-travel') > 0 && dep.indexOf('ssavai.com/health') > dep.indexOf('wrangler deploy --env'));
-ok('the alarm asks /health from outside', /cron: '7,22,37,52/.test(read('.github/workflows/uptime.yml')) && /ssavai\.com\/health/.test(read('.github/workflows/uptime.yml')));
+ok('a release notes a restore point before changing the database, and checks the live CRM after', dep.indexOf('time-travel info') < dep.indexOf('migrations apply "$db"') && dep.indexOf('time-travel') > 0 && dep.indexOf('live-check.mjs') > dep.indexOf('wrangler deploy --env'));
+ok('the alarm asks /health from outside', /cron: '7,22,37,52/.test(read('.github/workflows/uptime.yml')) && /live-check\.mjs/.test(read('.github/workflows/uptime.yml')) && /ssavai\.com\/health/.test(read('scripts/live-check.mjs')));
 ok('the load test refuses the live site', /ssavai\\\.com/.test(read('scripts/load/k6.js')));
 const idx = read('public/index.html');
 ok('the crash guard is loaded after every screen and kept offline', idx.indexOf('src="guard.js"') > idx.indexOf('src="access.js"') && idx.indexOf('src="guard.js"') > idx.lastIndexOf('src="pages') && read('public/sw.js').includes("'/guard.js'"));
+
+// The outside check: well, down, and "Cloudflare shows GitHub a robot check" (then it asks the database directly)
+let mode = 'well', heart = Date.now() / 1000, asked = 0;
+const live = createServer((q, r) => {
+  q.resume();
+  if (q.url.startsWith('/api')) { asked++; r.setHeader('Content-Type', 'application/json'); return mode === 'db down' ? r.writeHead(500).end('{}') : r.end(JSON.stringify({ success: true, result: [{ results: heart ? [{ value: heart }] : [] }] })); }
+  if (mode === 'well') return r.end('{"ok":true,"status":"ok"}');
+  if (mode === 'down') return r.writeHead(503).end('{"ok":false,"status":"database not answering"}');
+  r.writeHead(403, { 'cf-mitigated': 'challenge', 'Content-Type': 'text/html' }).end('<title>Just a moment...</title>');
+});
+await new Promise((r) => live.listen(0, r)); const L = `http://localhost:${live.address().port}`;
+const check = (extra = {}) => new Promise((done) => { let o = ''; const c = spawn(process.execPath, ['scripts/live-check.mjs'], { env: { ...process.env, NO_PROXY: '*', LIVE_URL: L + '/health', CF_API: L + '/api', TRIES: '1', CLOUDFLARE_API_TOKEN: 'tok-secret', CLOUDFLARE_ACCOUNT_ID: 'acc', ...extra } }); c.stdout.on('data', (d) => { o += d; }); c.stderr.on('data', (d) => { o += d; }); c.on('exit', (x) => done(x + ' ' + o.trim())); });
+const seen = [await check()]; mode = 'down'; seen.push(await check()); const direct = asked;
+mode = 'challenge'; seen.push(await check()); heart = 0; seen.push(await check()); heart = Date.now() / 1000 - 4 * 3600; seen.push(await check()); mode = 'db down'; seen.push(await check()); seen.push(await check({ CLOUDFLARE_API_TOKEN: '' })); live.close();
+ok('the outside check: a real fault raises the alarm, a robot check does not', /^0 well/.test(seen[0]) && /^1 .*database not answering/s.test(seen[1]) && direct === 0 && /^0 well/.test(seen[2]) && /^0 well/.test(seen[3]), JSON.stringify(seen));
+ok('behind the robot check it still sees stopped jobs, a dead database and missing secrets', /^1 .*jobs stopped/s.test(seen[4]) && /^1 .*database not answering/s.test(seen[5]) && /^1 .*missing/s.test(seen[6]) && !/tok-secret/.test(seen.join()), JSON.stringify(seen));
 
 // 5. Against the running CRM
 class C {
