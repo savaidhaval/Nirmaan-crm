@@ -5,7 +5,7 @@ import { Router } from './core/router.js';
 import {
   getCurrentUser, loginPassword, logout, ensureBootstrapOwner,
   setSessionCookie, clearSessionCookie, createOtpCode, verifyOtpCode, createSession, checkRateLimit,
-  createPasswordReset, consumePasswordReset, RESET_MINUTES,
+  createPasswordReset, consumePasswordReset, RESET_MINUTES, rotateSession, SignInError,
 } from './core/auth.js';
 import { userCan, visibleProjectIds } from './core/permissions.js';
 import { getSetting, setSetting, getAllSettings, forgetSettings, appKeyBytes } from './core/settings.js';
@@ -77,6 +77,8 @@ import { registerPlatform } from './routes/platform.js';
 import { isPaused, limitRefusal, companyInfo, companyCity } from './core/platform.js';
 import { idempotencyKey, saveOnce } from './core/idempotency.js';
 import { withApiCacheRules } from './core/httpcache.js';
+import { toHttps, refuseForeign, withSafetyHeaders } from './core/shield.js';
+import { fileProblem } from './core/filecheck.js';
 import { gateOf, GATE_DEPS, GATE_LABEL, approvalState, saleBlock, todayIST, isDate, holdFor } from './core/gates.js';
 
 const router = new Router();
@@ -197,7 +199,8 @@ router.post('/api/auth/login', async (req, env) => {
     setSessionCookie(res, session.token, session.expiresAt);
     return res;
   } catch (e) {
-    return json({ ok: false, error: e.message }, /Too many/.test(e.message) ? 429 : 401);
+    if (e instanceof SignInError) return json({ ok: false, error: e.message }, e.status);
+    return serverError(e, 'login');
   }
 });
 
@@ -215,7 +218,10 @@ router.get('/api/auth/me', async (req, env) => {
   if (!user.active || user.deactivated_at) return json({ ok: false, error: 'Account deactivated.' }, 403);
   const mfaRoles = await mfaRequiredRoles(env);
   const needsProjectChoice = !!(user.can_choose_projects && user.role !== 'owner' && Number(user.project_count || 0) === 0);
-  return json({ ok: true, data: { user: safeUser(user), must_change_password: !!user.must_change_password, mfa_enrolled: !!user.mfa_enabled_at, mfa_enroll_required: mfaRoles.includes(user.role) && !user.mfa_enabled_at, needs_project_choice: needsProjectChoice, company: companyInfo(env), operator: user.role === 'owner' && !!user.is_primary_owner && (!env.TENANT || !!env.TENANT.primary) } });
+  const fresh = await rotateSession(env, user);   // once a day this device gets a new cookie and the old one stops working
+  const res = json({ ok: true, data: { user: safeUser(user), must_change_password: !!user.must_change_password, mfa_enrolled: !!user.mfa_enabled_at, mfa_enroll_required: mfaRoles.includes(user.role) && !user.mfa_enabled_at, needs_project_choice: needsProjectChoice, company: companyInfo(env), operator: user.role === 'owner' && !!user.is_primary_owner && (!env.TENANT || !!env.TENANT.primary) } });
+  if (fresh) setSessionCookie(res, fresh.token, fresh.expiresAt);
+  return res;
 });
 
 // The company's name and city for its sign-in page. Public: it is the company's own address, and nothing else is shown.
@@ -230,18 +236,31 @@ router.post('/api/auth/change-password', async (req, env) => {
   if (req.headers.get('X-NirmaanCRM') !== '1') return json({ ok: false, error: 'Invalid request.' }, 403);
   if (!user.active || user.deactivated_at) return json({ ok: false, error: 'Account deactivated.' }, 403);
   const { currentPassword, newPassword } = await req.json();
-  if (!newPassword || newPassword.length < 10) {
+  if (typeof newPassword !== 'string' || newPassword.length < 10) {
     return json({ ok: false, error: 'New password must be at least 10 characters.' }, 400);
   }
+  if (newPassword.length > 200) return json({ ok: false, error: 'That password is too long (200 characters at most).' }, 400);
+  const rl = await checkRateLimit(env, `pwchange:${user.user_id}`, 10, 15);
+  if (!rl.allowed) return json({ ok: false, error: 'Too many tries. Try again in 15 minutes.' }, 429);
   const row = await env.DB.prepare('SELECT password_hash, password_salt FROM users WHERE id = ?').bind(user.user_id).first();
   if (!row) return json({ ok: false, error: 'User not found.' }, 404);
   const ok = await verifyPassword(currentPassword, base64ToBytes(row.password_salt), row.password_hash);
   if (!ok) return json({ ok: false, error: 'Current password is incorrect.' }, 400);
+  if (newPassword === currentPassword) return json({ ok: false, error: 'Choose a password that is different from the current one.' }, 400);
   const salt = makeSalt();
   const hash = await hashPassword(newPassword, salt);
   const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
-  await env.DB.prepare(`UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, password_changed_at = ? WHERE id = ?`).bind(hash, bytesToBase64(salt), now, user.user_id).run();
-  return json({ ok: true, data: { message: 'Password changed.' } });
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, password_changed_at = ? WHERE id = ?`).bind(hash, bytesToBase64(salt), now, user.user_id),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.user_id),            // every other phone and computer is signed out
+    env.DB.prepare('DELETE FROM password_resets WHERE user_id = ?').bind(user.user_id),
+    env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`pwchange:${user.user_id}`),
+  ]);
+  await audit(env, user.user_id, 'password_change', 'users', user.user_id, 'Changed own password; other devices signed out');
+  const session = await createSession(env, user.user_id, req.headers.get('user-agent') || '');   // this device stays signed in, with a new cookie
+  const res = json({ ok: true, data: { message: 'Password changed. Your other devices are signed out.' } });
+  setSessionCookie(res, session.token, session.expiresAt);
+  return res;
 });
 
 // ---------- Projects routes ----------
@@ -585,6 +604,7 @@ router.post('/api/users/:id/logout', async (req, env) => {
   return withAuth(req, env, 'users_settings', 'E', async (req, env) => {
     const id = Number(req.params.id);
     await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id).run();
+    await audit(env, req.user.user_id, 'logout_user', 'users', id, 'Signed this person out of every device');
     return json({ ok: true });
   });
 });
@@ -3002,7 +3022,7 @@ router.post('/api/auth/password/reset', async (req, env) => {
       env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, password_changed_at = ? WHERE id = ?').bind(hash, bytesToBase64(salt), now, user.id),
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),            // signed out everywhere: whoever had the old password is out
       env.DB.prepare('DELETE FROM password_resets WHERE user_id = ?').bind(user.id),
-      env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`login:${user.email}`),   // a locked-out person can sign in straight away
+      env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`login:${String(user.email).toLowerCase()}`),   // a locked-out person can sign in straight away
     ]);
     await audit(env, user.id, 'password_reset', 'users', user.id, 'Chose a new password with an emailed reset link');
     return json({ ok: true, data: { message: 'Password changed. Sign in with your new password.' } });
@@ -3016,6 +3036,9 @@ router.post('/api/files/upload', async (req, env) => {
   return withAuth(req, env, 'projects', 'V', async (req, env) => {
     try {
       const user = req.user;
+      const maxMb = Number(await getSetting(env, 'files.brochure_max_mb')) || 25;
+      // refused before it is read, so a huge file cannot fill the Worker's memory
+      if (Number(req.headers.get('content-length') || 0) > (maxMb + 1) * 1048576) return json({ ok: false, error: `This file is bigger than the ${maxMb} MB limit.` }, 413);
       const formData = await req.formData();
       const modForPerm = formData.get('module');
       const mayUpload = userCan(user, 'projects', 'C') || (['site', 'procurement', 'petty', 'rera', 'drawings'].includes(modForPerm) && userCan(user, modForPerm, 'C') && !formData.get('series_key')) || (modForPerm === 'sales' && formData.get('category') === 'kyc' && userCan(user, 'sales', 'C') && !formData.get('series_key')) || (modForPerm === 'statement' && ['owner', 'accounts'].includes(user.role) && formData.get('category') === 'statement' && !formData.get('series_key'));
@@ -3036,34 +3059,24 @@ router.post('/api/files/upload', async (req, env) => {
         if (!m || !(await env.DB.prepare('SELECT id FROM brands WHERE id = ? AND deleted_at IS NULL').bind(Number(m[1])).first())) return json({ ok: false, error: 'Unknown brand picture.' }, 400);
       }
 
-      if (!file || !title) {
+      if (!file || typeof file === 'string' || !title) {
         return json({ ok: false, error: 'File and title are required.' }, 400);
       }
 
-      // Upload allow-list — no SVG/HTML (§11.2)
-      const allowedTypes = ['image/jpeg','image/png','image/webp','image/heic','application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/csv','text/plain','audio/webm','audio/ogg','audio/mp4','audio/x-m4a','audio/aac','audio/mpeg'];
-      if (!allowedTypes.includes(file.type)) {
-        return json({ ok: false, error: 'This file type is not allowed. Please upload JPG, PNG, PDF, CSV, or documents only.' }, 400);
-      }
-      if (file.name.toLowerCase().endsWith('.svg') || file.name.toLowerCase().endsWith('.html') || file.name.toLowerCase().endsWith('.htm')) {
-        return json({ ok: false, error: 'SVG and HTML files are not allowed for security.' }, 400);
-      }
+      // Name, type and contents are checked before the file goes anywhere, Google Drive included (core/filecheck.js, §11.2)
+      const bad = await fileProblem(file);
+      if (bad) return json({ ok: false, error: bad }, 400);
 
       const ids = await visibleProjectIds(env, user);
       if (projectId && !ids.includes(Number(projectId))) {
         return json({ ok: false, error: 'Not allowed.' }, 403);
       }
 
-      const maxMb = Number(await getSetting(env, 'files.brochure_max_mb')) || 25;
       if (file.size > maxMb * 1048576) return json({ ok: false, error: `This file is bigger than the ${maxMb} MB limit.` }, 413);
       let driveInfo = null;
       if (await driveReady(env) && !(seriesKey && String(seriesKey).startsWith('brand:'))) {
         try { driveInfo = await driveUpload(env, file, projectId ? Number(projectId) : null, { module, category }); }
         catch (e) { if (file.size > 1500000) return json({ ok: false, error: 'Google Drive is paused right now (ask the Owner to reconnect it). Files over 1.5 MB cannot be saved until then.' }, 503); }
-      }
-      const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-      if (!sniffOk(file.type, head, new Uint8Array(await file.slice(0, 1024).arrayBuffer()))) {
-        return json({ ok: false, error: 'The file contents do not match its type. Re-save it as a normal PDF, JPG or PNG and try again.' }, 400);
       }
       const MAX_DB_BYTES = 1500000; // D1 rows top out near 2 MB; bigger files need Google Drive or a link
       if (!driveInfo && file.size > MAX_DB_BYTES) {
@@ -3609,27 +3622,6 @@ async function maskPan(env, v) {
   return plain.length > 4 ? '••••' + plain.slice(-4) : '••••';
 }
 
-// Do the first bytes of an upload really look like what it claims to be?
-function sniffOk(type, h, body) {
-  const at = (i, ...b) => b.every((x, k) => h[i + k] === x);
-  switch (type) {
-    case 'application/pdf': return at(0, 0x25, 0x50, 0x44, 0x46);
-    case 'image/png': return at(0, 0x89, 0x50, 0x4e, 0x47);
-    case 'image/jpeg': return at(0, 0xff, 0xd8, 0xff);
-    case 'image/webp': return at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50);
-    case 'image/heic': return at(4, 0x66, 0x74, 0x79, 0x70);
-    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
-    case 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': return at(0, 0x50, 0x4b);
-    case 'application/msword': case 'application/vnd.ms-excel': return at(0, 0xd0, 0xcf, 0x11, 0xe0);
-    case 'text/plain': case 'text/csv': return !body.includes(0);
-    case 'audio/webm': return at(0, 0x1a, 0x45, 0xdf, 0xa3);                 // voice notes from Android
-    case 'audio/ogg': return at(0, 0x4f, 0x67, 0x67, 0x53);
-    case 'audio/mp4': case 'audio/x-m4a': case 'audio/aac': return at(4, 0x66, 0x74, 0x79, 0x70) || at(0, 0xff, 0xf1) || at(0, 0xff, 0xf9);   // iPhone
-    case 'audio/mpeg': return at(0, 0x49, 0x44, 0x33) || at(0, 0xff, 0xfb) || at(0, 0xff, 0xf3);
-    default: return false;
-  }
-}
-
 // Buyer KYC, legal and agreement documents are for sales/accounts/PM/Owner only (site, purchase, HR, viewer never see them).
 const RESTRICTED_DOC_CATS = ['kyc', 'legal', 'agreement'];
 const canSeeRestricted = (user) => ['owner', 'pm', 'sales', 'accounts'].includes(user.role);
@@ -3887,6 +3879,7 @@ async function runCron(cron, env) {
     await env.DB.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
     await env.DB.prepare("DELETE FROM otp_codes WHERE expires_at < datetime('now')").run();
     await env.DB.prepare("DELETE FROM password_resets WHERE expires_at < datetime('now')").run();
+    await env.DB.prepare("DELETE FROM rate_limits WHERE window_start < datetime('now', '-2 days')").run();   // longer than the longest limit (one day)
     await env.DB.prepare("DELETE FROM idempotency_keys WHERE created_at < datetime('now', '-1 day')").run();
     await env.DB.prepare("DELETE FROM signup_requests WHERE status = 'verifying' AND created_at < datetime('now', '-7 days')").run();
     await nightlyBackup(env);
@@ -3894,51 +3887,62 @@ async function runCron(cron, env) {
 }
 
 // ---------- Main fetch handler ----------
+// Page addresses that reach the Worker first (run_worker_first in wrangler.toml) only so that plain http can be sent to https.
+const PAGES = new Set(['/', '/index', '/login', '/print', '/trial', '/enquiry', '/complaint', '/signup-review', '/privacy', '/terms', '/cheatsheets']);
+
 export default {
   async fetch(request, rawEnv, ctx) {
     const url = new URL(request.url);
-    const path = url.pathname;
-    let env;
-    try {
-      // Which company is this address? Each company has its own database (core/tenants.js).
-      const t = resolveTenant(rawEnv, url.hostname);
-      if (t.mode === 'tenant' && path === '/api/storage/google/callback') t.tenant = tenantForGoogleCallback(rawEnv, t.tenant, url.searchParams.get('state'));   // shared Drive sign-in address
-      if (t.mode === 'redirect') return Response.redirect(`https://${t.tenant.hosts[0]}${url.pathname}${url.search}`, 308);
-      if (t.mode === 'tenant' && path !== '/api/health' && await isPaused(rawEnv, t.tenant)) return suspendedResponse(t.tenant, path);   // paused in TENANTS or from the control panel
-      env = tenantEnv(rawEnv, t.tenant);
-    } catch (err) {
-      console.error('Company lookup failed:', err.message);
-      return json({ ok: false, error: 'This address is not set up correctly. Please contact support.' }, 503);
-    }
-    env = Object.assign(Object.create(env), { DB: withLongInLists(env.DB), CTX: ctx });   // CTX: work that may finish after the reply (ctx.waitUntil)   // lists of more than 100 projects (core/db.js)
-    try {
-      // Only one address serves the CRM: anything else (old workers.dev link, a bare IP, another domain) is sent to it.
-      if (!env.TENANT && env.EXTERNAL_URL) {
-        const want = new URL(env.EXTERNAL_URL);
-        const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-        if (!local && url.hostname !== want.hostname) return Response.redirect(`${want.origin}${url.pathname}${url.search}`, 308);
-      }
-      if (path === '/api/health') {
-        return json({ ok: true, env: env.ENVIRONMENT || 'production', ...(env.TENANT ? { company: env.TENANT.slug } : {}) });
-      }
-      await ensureBootstrap(env);
-      if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/b/') || path.startsWith('/brand/')) {
-        // Test builds only (QCOUNT_LOG is set in .dev.vars / CI, never in production): report how many database statements a request used.
-        if (env.QCOUNT_LOG) {
-          let n = 0; const db = env.DB;
-          const counted = Object.assign(Object.create(env), { DB: new Proxy(db, { get(t, k) { if (k === 'prepare') return (q) => { n++; return t.prepare(q); }; const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } }) });
-          const t0 = Date.now(); const resp = path.startsWith('/api/') ? await withApiCacheRules(request, await router.handle(request, counted)) : await router.handle(request, counted);
-          console.log('QC', request.method, path.replace(/\/\d+/g, '/:n'), n, Date.now() - t0, resp.status);
-          const r2 = new Response(resp.body, resp); r2.headers.set('X-Query-Count', String(n)); r2.headers.set('X-Time-Ms', String(Date.now() - t0)); return r2;
-        }
-        const resp = await router.handle(request, env);
-        return path.startsWith('/api/') ? await withApiCacheRules(request, resp) : resp;
-      }
-      return env.ASSETS.fetch(request);
-    } catch (err) {
-      console.error('Worker error:', err);
-      return serverError(err, 'worker');
-    }
+    const secure = toHttps(request, url);
+    if (secure) return secure;
+    if (PAGES.has(url.pathname.replace(/\.html$/, ''))) return rawEnv.ASSETS.fetch(request);
+    const refused = refuseForeign(request, url.pathname);
+    return withSafetyHeaders(refused || await answer(request, rawEnv, ctx, url), url.pathname);
   },
   scheduled,
 };
+
+async function answer(request, rawEnv, ctx, url) {
+  const path = url.pathname;
+  let env;
+  try {
+    // Which company is this address? Each company has its own database (core/tenants.js).
+    const t = resolveTenant(rawEnv, url.hostname);
+    if (t.mode === 'tenant' && path === '/api/storage/google/callback') t.tenant = tenantForGoogleCallback(rawEnv, t.tenant, url.searchParams.get('state'));   // shared Drive sign-in address
+    if (t.mode === 'redirect') return Response.redirect(`https://${t.tenant.hosts[0]}${url.pathname}${url.search}`, 308);
+    if (t.mode === 'tenant' && path !== '/api/health' && await isPaused(rawEnv, t.tenant)) return suspendedResponse(t.tenant, path);   // paused in TENANTS or from the control panel
+    env = tenantEnv(rawEnv, t.tenant);
+  } catch (err) {
+    console.error('Company lookup failed:', err.message);
+    return json({ ok: false, error: 'This address is not set up correctly. Please contact support.' }, 503);
+  }
+  env = Object.assign(Object.create(env), { DB: withLongInLists(env.DB), CTX: ctx });   // CTX: work that may finish after the reply (ctx.waitUntil)   // lists of more than 100 projects (core/db.js)
+  try {
+    // Only one address serves the CRM: anything else (old workers.dev link, a bare IP, another domain) is sent to it.
+    if (!env.TENANT && env.EXTERNAL_URL) {
+      const want = new URL(env.EXTERNAL_URL);
+      const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+      if (!local && url.hostname !== want.hostname) return Response.redirect(`${want.origin}${url.pathname}${url.search}`, 308);
+    }
+    if (path === '/api/health') {
+      return json({ ok: true, env: env.ENVIRONMENT || 'production', ...(env.TENANT ? { company: env.TENANT.slug } : {}) });
+    }
+    await ensureBootstrap(env);
+    if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/b/') || path.startsWith('/brand/')) {
+      // Test builds only (QCOUNT_LOG is set in .dev.vars / CI, never in production): report how many database statements a request used.
+      if (env.QCOUNT_LOG) {
+        let n = 0; const db = env.DB;
+        const counted = Object.assign(Object.create(env), { DB: new Proxy(db, { get(t, k) { if (k === 'prepare') return (q) => { n++; return t.prepare(q); }; const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } }) });
+        const t0 = Date.now(); const resp = path.startsWith('/api/') ? await withApiCacheRules(request, await router.handle(request, counted)) : await router.handle(request, counted);
+        console.log('QC', request.method, path.replace(/\/\d+/g, '/:n'), n, Date.now() - t0, resp.status);
+        const r2 = new Response(resp.body, resp); r2.headers.set('X-Query-Count', String(n)); r2.headers.set('X-Time-Ms', String(Date.now() - t0)); return r2;
+      }
+      const resp = await router.handle(request, env);
+      return path.startsWith('/api/') ? await withApiCacheRules(request, resp) : resp;
+    }
+    return env.ASSETS.fetch(request);
+  } catch (err) {
+    console.error('Worker error:', err);
+    return serverError(err, 'worker');
+  }
+}

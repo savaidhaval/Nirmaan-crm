@@ -5,12 +5,22 @@
 // 3. Each top-level field is checked by its name, the naming rule the whole database follows (docs/DATA_DICTIONARY.md):
 //    *_paise money, *_bp percentages, *_on / *_date dates, phone, email, *_id, *_sqft areas, counts, PAN, GSTIN, IFSC.
 //    A wrong value is refused with a plain-language message before the route runs.
+// 4. Inside lists of rows, amounts, percentages and areas are checked too, and the message names the line. (Other fields of a
+//    row are checked by the route, which knows what the row is.)
+// 5. Invisible characters are taken out of every text: control characters and the marks that make text read backwards,
+//    which can hide what a name or a file really is. Passwords are left exactly as typed.
 // Cost: no database query; one walk over the body (a few hundred fields at most).
 
 // Filled in by the server only. Never accepted from a browser.
 export const SERVER_FIELDS = new Set(['created_by', 'created_at', 'updated_by', 'updated_at', 'deleted_at', 'deleted_by', 'erased_at',
   'password_hash', 'password_salt', 'is_primary_owner', 'reversed_at', 'reversed_by', 'approved_by', 'approved_at', 'by_user', 'uploaded_by']);
 const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+// line breaks and tabs stay; the joiners that Indian scripts need stay
+const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+const AS_TYPED = /password|passphrase|secret|token/i;
+const clean = (s) => s.replace(HIDDEN, '');
+const ROW_FIELD = /_(paise|bp|pct|sqft|sqm|count)$/;      // a wrong figure here would go straight into the books
 
 const MAX_DEPTH = 6, MAX_KEYS = 5000, MAX_TEXT = 200000;
 const MAX_PAISE = 1e13;          // ₹1 lakh crore: far above any real figure, below where whole-number maths stops being exact
@@ -108,10 +118,11 @@ export function checkBody(input) {
   const walk = (o, depth, top) => {
     if (depth > MAX_DEPTH) return 'That request was not in the expected shape. Please refresh the page and try again.';
     if (Array.isArray(o)) {
-      for (const x of o) {
+      for (let i = 0; i < o.length; i++) {
+        const x = o[i];
         if (++keys > MAX_KEYS) return 'That request is too large.';
-        if (x && typeof x === 'object') { const e = walk(x, depth + 1, false); if (e) return e; }
-        else if (typeof x === 'string' && x.length > MAX_TEXT) return 'That request is too large.';
+        if (x && typeof x === 'object') { const e = walk(x, depth + 1, false); if (e) return /^(That request|Line )/.test(e) ? e : `Line ${i + 1}: ${e}`; }
+        else if (typeof x === 'string') { if (x.length > MAX_TEXT) return 'That request is too large.'; o[i] = clean(x); }
       }
       return '';
     }
@@ -119,9 +130,10 @@ export function checkBody(input) {
       if (++keys > MAX_KEYS) return 'That request is too large.';
       if (BAD_KEYS.has(k)) return 'That request was not in the expected shape. Please refresh the page and try again.';
       if (SERVER_FIELDS.has(k)) { delete o[k]; continue; }
+      if (typeof o[k] === 'string' && !AS_TYPED.test(k)) o[k] = clean(o[k]);
       const v = o[k];
       if (v && typeof v === 'object') { const e = walk(v, depth + 1, false); if (e) return e; continue; }
-      if (top) { const e = checkField(k, v); if (e) return e; }   // lists of rows (imports, bank lines) are checked row by row by their own route, which names the line
+      if (top || ROW_FIELD.test(k) || (typeof v === 'string' && v.length > MAX_TEXT)) { const e = checkField(k, v); if (e) return e; }
     }
     return '';
   };

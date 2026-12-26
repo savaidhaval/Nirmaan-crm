@@ -1,6 +1,6 @@
 // core/pin.js — the Director's approval PIN (maker-checker) and PAN helpers for society members.
 // The PIN is a 6-digit number kept only as a salted hash; wrong tries are limited. PAN is kept encrypted plus a keyed hash.
-import { hashPassword, makeSalt, bytesToBase64, base64ToBytes, checkRateLimit } from './auth.js';
+import { hashPassword, makeSalt, bytesToBase64, base64ToBytes, checkRateLimit, sameText } from './auth.js';
 
 export const PIN_RE = /^\d{6}$/;
 export const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
@@ -18,7 +18,7 @@ export async function checkPin(env, userId, pin) {
   if (!PIN_RE.test(String(pin || ''))) return 'Enter your 6-digit approval PIN.';
   const rl = await checkRateLimit(env, `pin:${userId}`, 5, 15);
   if (!rl.allowed) return 'Too many wrong PINs. Wait 15 minutes and try again.';
-  const ok = (await hashPassword(String(pin), base64ToBytes(u.approval_pin_salt))) === u.approval_pin_hash;
+  const ok = sameText(await hashPassword(String(pin), base64ToBytes(u.approval_pin_salt)), u.approval_pin_hash);
   if (!ok) return 'That PIN is not right.';
   await env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`pin:${userId}`).run();
   return null;

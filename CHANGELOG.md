@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+- Production readiness, section 3 of 5: security (Dhaval's checklist, Dec 2026; table in `docs/PRODUCTION_READINESS.md`). Migration 0071.
+  - **Sign-in fault fixed.** Two people in one office signing in at the same moment: one was refused with a database message. Now both get in.
+  - **A fresh sign-in cookie every day.** The old one stops working. If a copied old cookie is used later, that device is signed out and the audit log says so. Nobody has to sign in again because of this update.
+  - **Customer links work again.** The "Open file" button on a shared-file link (/s/...) and the "Confirm your visit" page from reception (/c/...) did nothing, because the browser was not allowed to load their script. Found during this check; it was already so on the live site.
+  - **Changing your password signs out your other phones and computers.** Ten wrong guesses at the current password stop further tries for 15 minutes.
+  - **Always https.** Opening http://crm.ssavai.com now goes to the https address before anything is shown.
+  - **Calls from other websites are refused** for every change, signing in and out included.
+  - **Files are checked before they are stored or sent to Drive.** Programs, web pages, zips posing as Word files and Office files with macros are refused with a plain reason.
+  - **Typing checks.** A wrong amount inside a list of rows is refused and the line is named. Hidden characters are removed from names and notes.
+  - The sign-in screen says the same thing for an unknown email, a wrong password and a switched-off account. Capital letters in the email no longer matter.
+  - New `src/core/shield.js`, `src/core/filecheck.js`; tests `tests/authsafe.mjs` (56 checks, CI).
 - Production readiness, section 2 of 5: screens and accessibility (Dhaval's checklist, Dec 2026). No server or database change.
   - **The phone's Back button works.** It goes to the screen you came from, at the place you had scrolled to, instead of leaving the CRM. With a dialog open it closes the dialog. Refreshing the page keeps you on the same screen.
   - **Try again.** When the signal or the server fails, every screen now says so in plain words with a Try again button, and tries by itself when the signal returns. Checked on 39 screens with the server switched off.

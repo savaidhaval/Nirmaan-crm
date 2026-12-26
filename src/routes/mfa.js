@@ -141,9 +141,11 @@ export function registerMfa(router, h) {
       const hash = await sha('mfa:' + String(mfa_token || ''));
       const ch = await env.DB.prepare("SELECT * FROM mfa_challenges WHERE token_hash = ? AND expires_at > datetime('now')").bind(hash).first();
       if (!ch) return json({ ok: false, error: 'That sign-in timed out. Start again.' }, 401);
-      if (ch.attempts >= 5) { await env.DB.prepare('DELETE FROM mfa_challenges WHERE token_hash = ?').bind(hash).run(); return json({ ok: false, error: 'Too many wrong codes. Start again.' }, 429); }
+      // the try is counted before the code is checked, so many tries at the same moment cannot get past five
+      const counted = await env.DB.prepare('UPDATE mfa_challenges SET attempts = attempts + 1 WHERE token_hash = ? AND attempts < 5').bind(hash).run();
+      if (!counted.meta.changes) { await env.DB.prepare('DELETE FROM mfa_challenges WHERE token_hash = ?').bind(hash).run(); return json({ ok: false, error: 'Too many wrong codes. Start again.' }, 429); }
       const good = (await verifyTotp(env, decryptSetting, ch.user_id, code)) || (await useRecoveryCode(env, ch.user_id, code));
-      if (!good) { await env.DB.prepare('UPDATE mfa_challenges SET attempts = attempts + 1 WHERE token_hash = ?').bind(hash).run(); return json({ ok: false, error: 'That code is not right.' }, 401); }
+      if (!good) { return json({ ok: false, error: 'That code is not right.' }, 401); }
       await env.DB.prepare('DELETE FROM mfa_challenges WHERE token_hash = ?').bind(hash).run();
       const user = await env.DB.prepare('SELECT * FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(ch.user_id).first();
       if (!user) return json({ ok: false, error: 'This account is not active.' }, 403);

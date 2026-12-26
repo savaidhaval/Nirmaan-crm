@@ -1,4 +1,5 @@
 // routes/profile.js — staff profile (position, mobile, display picture), team directory, kudos, the daily line, and each person's work report.
+import { firstBytesOk } from '../core/filecheck.js';
 import { QUOTES } from '../core/quotes.js';
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -17,13 +18,6 @@ const dayStartUtc = (day) => utcStamp(new Date(`${day}T00:00:00+05:30`));
 export function dailyQuote(userId, date = istDay()) {
   const day = Math.floor(Date.parse(date + 'T00:00:00Z') / 86400000);
   return QUOTES[(((day + Number(userId) * 37) % QUOTES.length) + QUOTES.length) % QUOTES.length];
-}
-
-function magicOk(mime, b) {
-  if (mime === 'image/jpeg') return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
-  if (mime === 'image/png') return b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
-  if (mime === 'image/webp') return b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50;
-  return false;
 }
 
 const W = 'created_at >= ?2 AND created_at < ?3';
@@ -47,10 +41,10 @@ const HIGHLIGHTS = [
 export async function buildWorkReport(env, userId, from, to) {
   const f = dayStartUtc(from), t = dayStartUtc(new Date(Date.parse(to + 'T00:00:00Z') + 86400000).toISOString().substring(0, 10));
   const [days, areas, high, recent] = await Promise.all([
-    env.DB.prepare("SELECT date(datetime(created_at, '+5 hours', '+30 minutes')) AS d, COUNT(*) AS n FROM audit_log WHERE user_id = ? AND created_at >= ? AND created_at < ? GROUP BY d ORDER BY d").bind(userId, f, t).all(),
-    env.DB.prepare('SELECT entity, COUNT(*) AS n FROM audit_log WHERE user_id = ? AND created_at >= ? AND created_at < ? GROUP BY entity ORDER BY n DESC LIMIT 12').bind(userId, f, t).all(),
+    env.DB.prepare("SELECT date(datetime(created_at, '+5 hours', '+30 minutes')) AS d, COUNT(*) AS n FROM audit_log WHERE user_id = ? AND action NOT IN ('password_change', 'password_reset', 'password_reset_requested', 'session_ended') AND created_at >= ? AND created_at < ? GROUP BY d ORDER BY d").bind(userId, f, t).all(),
+    env.DB.prepare("SELECT entity, COUNT(*) AS n FROM audit_log WHERE user_id = ? AND action NOT IN ('password_change', 'password_reset', 'password_reset_requested', 'session_ended') AND created_at >= ? AND created_at < ? GROUP BY entity ORDER BY n DESC LIMIT 12").bind(userId, f, t).all(),
     env.DB.batch(HIGHLIGHTS.map(([, sql]) => env.DB.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).bind(userId, f, t))),
-    env.DB.prepare("SELECT datetime(created_at, '+5 hours', '+30 minutes') AS at, summary FROM audit_log WHERE user_id = ? AND created_at >= ? AND created_at < ? ORDER BY id DESC LIMIT 15").bind(userId, f, t).all(),
+    env.DB.prepare("SELECT datetime(created_at, '+5 hours', '+30 minutes') AS at, summary FROM audit_log WHERE user_id = ? AND action NOT IN ('password_change', 'password_reset', 'password_reset_requested', 'session_ended') AND created_at >= ? AND created_at < ? ORDER BY id DESC LIMIT 15").bind(userId, f, t).all(),
   ]);
   // every day in the range, including the quiet ones, so the chart has no gaps
   const byDay = Object.fromEntries(days.results.map((r) => [r.d, r.n])); const series = [];
@@ -98,7 +92,7 @@ export function registerProfile(router, h) {
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return json({ ok: false, error: 'Use a JPG, PNG or WebP picture.' }, 400);
       if (file.size > AVATAR_MAX) return json({ ok: false, error: 'That picture is too big. A small square photo is enough.' }, 400);
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (!magicOk(file.type, bytes)) return json({ ok: false, error: 'That file does not look like a picture. Please choose another.' }, 400);
+      if (!firstBytesOk(file.type, bytes)) return json({ ok: false, error: 'That file does not look like a picture. Please choose another.' }, 400);
       const old = (await env.DB.prepare('SELECT avatar_blob_id FROM users WHERE id = ?').bind(req.user.user_id).first()).avatar_blob_id;
       const now = nowStr();
       await env.DB.batch([

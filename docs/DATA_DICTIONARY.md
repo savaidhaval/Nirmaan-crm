@@ -171,7 +171,7 @@ id INTEGER PK, booking_id INTEGER NN, amount_paise INTEGER NN, forfeited_paise I
 ### sal_visits
 id INTEGER PK, lead_id INTEGER NN, project_id INTEGER, visit_at TEXT NN, status TEXT, feedback TEXT, by_user INTEGER, created_at TEXT, deleted_at TEXT
 ### sessions
-id TEXT PK, user_id INTEGER NN, expires_at TEXT NN, user_agent TEXT, created_at TEXT
+id TEXT PK, user_id INTEGER NN, expires_at TEXT NN, user_agent TEXT, created_at TEXT, next_id TEXT, next_at TEXT, prev_id TEXT, rotated_at TEXT
 ### settings
 key TEXT PK, value_json TEXT NN, updated_by INTEGER, updated_at TEXT
 ### share_links
@@ -305,6 +305,8 @@ id TEXT PK, source TEXT, seen_at TEXT
 - sal_refunds:idx_refund_booking
 - sal_visits:idx_visit_lead
 - sal_visits:idx_visit_day
+- sessions:idx_sessions_next
+- sessions:idx_sessions_prev
 - sessions:idx_sessions_user
 - share_links:idx_share_doc
 - share_links:idx_share_entity
@@ -625,3 +627,8 @@ id TEXT PK, source TEXT, seen_at TEXT
 
 ## 0070 the same entry never saves twice
 - idempotency_keys: see above. Used by POST routes under sales, procurement, contractors, petty, redev, stores, rera, bank, budget, chs, dlp, marketing, qa, site, bd, projects, approvals and drawings when the browser sends an `Idempotency-Key` header. Left out: links, share, check-in, import, upload and bulk `/process` routes. Adds 2 statements to such a save. A repeat gets header `Idempotent-Replay: 1`; one still being saved gets 409 with code `already_sent`.
+
+## 0071 a fresh sign-in cookie every day
+- sessions: next_id (SHA-256 of the replacement cookie that was sent out and not used yet), next_at (when it was sent), prev_id (SHA-256 of the cookie it replaced), rotated_at (when the replacement was first used). GET /api/auth/me replaces a cookie older than 24 hours. created_at and expires_at (30 days) never move. Cookie name `__Host-nirmaan_session`; the older name `nirmaan_session` is read until 31 March 2027.
+- rate_limits: rows are now cleared by the 02:00 IST housekeeping when older than 2 days. New keys `pwchange:<user>`; `login:<email>` is in small letters.
+- audit_log actions: `password_change`, `session_ended` (an old cookie was used again), `logout_user`.

@@ -6,8 +6,8 @@ One section at a time, each in its own pull request. The tag says which Claude m
 |---|---|---|
 | 1. Performance and speed | [Sonnet] | Built, migration 0070 |
 | 2. UI/UX and accessibility | [Sonnet] | Built, no database change |
-| 3. Security | [Opus] | Next |
-| 4. Scalability | [Opus] | Waiting |
+| 3. Security | [Opus] | Built, migration 0071 |
+| 4. Scalability | [Opus] | Next |
 | 5. Reliability | [Sonnet] | Waiting |
 | Small wording and format edits in any section | [Haiku] | As needed |
 
@@ -48,3 +48,27 @@ Busiest request in the full test run: under the 50-statement cap. Extra Worker C
 | Scroll on Back | Back left the CRM. | Back returns to the screen and the place on it. |
 
 Automated check (axe-core 4, WCAG 2.1 A and AA, 42 Owner screens on a phone size): 208 problems before, 0 after. An automated check finds only part of what a person with a screen reader would; it does not replace trying one.
+
+## 3. Security
+
+| Checklist item | What was missing or weak | What was done |
+|---|---|---|
+| CSRF | Cookie was SameSite=Lax, but signing in and out did not check that the call came from the CRM. | One gate for every change under /api (`src/core/shield.js`): the CRM's own header, and the browser's own word that the call is from the same address. Another company's address under the same domain is refused too. The cookie is now `__Host-`, so no other address can plant or read it. |
+| Strict CSP | Scripts were already limited to the CRM's own files. Answers from the Worker had no protections at all. | No plug-ins, everything upgraded to https, camera, microphone and location limited to the CRM; Worker answers carry their own strict rules. |
+| Input checks | Amounts inside rows were not checked; hidden characters were kept. A body without a stated size skipped the 1 MB limit. | Figures inside rows are checked and the line is named; control and text-reversing characters are removed; the limit holds either way. |
+| Token rotation | One cookie for 30 days. Changing the password left other devices signed in. | A new cookie every day; the old one stops working when the new one is first used (requests already on their way get 20 seconds). An old cookie seen again ends the session and is noted in the audit log. A password change signs out every other device. |
+| Uploads | The type and first bytes were checked, but after the file had gone to Google Drive. Any zip passed as Word or Excel. | Checked before the file goes anywhere: name, type, contents, size (`src/core/filecheck.js`). Programs, web pages, plain zips and Office files with macros are refused. |
+| Reset links | Already single use, 30 minutes, stored as a hash. | Kept. Changing the password also cancels any open link. |
+| HTTPS and HSTS | http://crm.ssavai.com showed the sign-in page without https on a first visit (checked 26 Dec 2026). HSTS only on page files. | Pages and API calls on http are sent to https. HSTS on every answer. |
+| Sign-in fault | Two people on one network signing in at the same moment: one was refused with a database message. | The counter is one statement. Tested with 36 at once. |
+
+Found on the way: the pages behind shared-file links (/s/) and reception check-in links (/c/) asked for their script at a wrong address, so their buttons did nothing on the live site. Fixed, with a test for all four kinds of customer link.
+
+Also: an unknown email, a wrong password and a switched-off account give the same answer in about the same time; code tries (email code, two-step) are counted before the code is checked.
+
+**Left as it is, with the reason**
+- `style-src 'unsafe-inline'`: the screens set sizes and colours inside the page in several hundred places. This allows styles only, never scripts. Removing it means rewriting those screens.
+- `SameSite=Lax`, not Strict: Google sends the Owner back to the CRM when Drive is connected, and Strict would lose the sign-in on that trip.
+- No virus scanner: Cloudflare's free plan has none and a scanning service costs money. Files are never run by the CRM and are opened only as downloads, pictures or PDFs.
+
+Cost: normal requests ask the database nothing extra. Opening the CRM once a day costs 1 more statement, and the first request with the new cookie 2 more. Each limit check (sign-in, public forms) went from 3 statements to 1.
