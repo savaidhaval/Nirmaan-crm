@@ -24,6 +24,10 @@ jobs:
           set -e
           for db in $(node scripts/tenant-dbs.mjs); do
             echo "== migrations for $db"
+            # Restore point: Cloudflare can take the database back to this moment (docs/RESTORE.md). No customer data leaves Cloudflare.
+            mark=$(npx wrangler d1 time-travel info "$db" --json 2>/dev/null | grep -oE '[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}' | head -1 || true)
+            if [ -z "$mark" ]; then echo "No restore point for $db, so nothing was changed. Run this workflow again."; exit 1; fi
+            echo "Restore point for $db before this release: \`$mark\` ($(date -u '+%d %b %Y %H:%M') UTC)" >> "$GITHUB_STEP_SUMMARY"
             npx wrangler d1 migrations apply "$db" --remote
           done
       # Cloudflare's free AI binding makes local runs and tests try to connect to Cloudflare, so it is added here, at deploy time only.
@@ -34,3 +38,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --env=""
+      # The release is good only when the CRM answers and its database works. A failure here turns the run red and GitHub sends an email.
+      - name: Check the live CRM
+        run: |
+          for i in 1 2 3 4 5 6; do
+            sleep 10; if curl -sf --max-time 15 https://crm.ssavai.com/health; then exit 0; fi
+          done
+          echo "The CRM does not answer well after this release. To go back: docs/OPERATIONS.md, \"Going back to the version before\"."; exit 1

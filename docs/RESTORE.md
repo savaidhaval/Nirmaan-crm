@@ -24,3 +24,6 @@ Same steps against production **only after** creating a fresh empty D1 database 
 
 ## Verified
 `scripts/restore.mjs` output was loaded into a fresh database built from `migrations/` and every table's row count matched the export.
+
+## Faster way for the last 7 days
+Every release notes a restore point before it changes the database. See "Going back to the version before" in `docs/OPERATIONS.md`. Everything entered after that point is lost, so take a backup first.

@@ -8,7 +8,7 @@ One section at a time, each in its own pull request. The tag says which Claude m
 | 2. UI/UX and accessibility | [Sonnet] | Built, no database change |
 | 3. Security | [Opus] | Built, migration 0071 |
 | 4. Scalability | [Opus] | Built, no database change |
-| 5. Reliability | [Sonnet] | Next |
+| 5. Reliability | [Sonnet] | Built, migration 0072 |
 | Small wording and format edits in any section | [Haiku] | As needed |
 
 ## 1. Performance and speed
@@ -96,3 +96,23 @@ Cost per request: no extra database statement for the limits, turns and retries.
 **Limits that remain, so they are not a surprise**
 - Free plan: 100,000 requests, 5 million rows read and 100,000 rows written a day for all companies together. Since September 2026 Cloudflare refuses more than that until 5:30 in the morning, India time.
 - The hourly and nightly jobs run for all companies in one go and share 50 database trips. That is enough for one company. The paid plan is needed before a second real company starts (also in `docs/MULTI_COMPANY.md`).
+
+## 5. Reliability
+
+| Checklist item | What was missing or weak | What was done |
+|---|---|---|
+| Graceful shutdown (SIGTERM, SIGINT) | The CRM has no server program to stop: Cloudflare starts and ends each request itself, and a release lets running requests finish. Two things could still be cut off half-way: an email being sent (it stayed "queued" for ever), and the Tally bridge on the office computer. | A cut-off email is found by the next hourly job and sent. The Tally bridge now finishes the voucher in hand and tells the CRM before it stops. The backup already carried on by itself. |
+| Error boundaries | A fault in one screen left a blank page. Late faults showed nothing. | `public/guard.js`: a card with Try again and Go to Home; the menu keeps working. Each fault is reported to the Owner without names, numbers or anything typed. |
+| Dead letter queue | One failing hourly job stopped all the jobs after it, in silence. Emails given up after 3 tries were only visible in the email log. | Each job runs on its own (`src/core/jobs.js`). What failed waits in `system_faults` until it works again, or until the Owner presses Run again. Emails can be sent again from the same place: Storage, System check. |
+| Uptime alerts | `/api/health` said "ok" even with a dead database. Nobody was told. | `/health` checks the database and the jobs: 200 when well, 503 when not. GitHub asks it every 15 minutes from outside and emails the owner after three failures in a row (`.github/workflows/uptime.yml`). |
+| Versioned migrations | Already numbered files, applied once each. A release had no restore point and no check afterwards. | A restore point is noted before every release, a check of the live CRM follows it, and CI refuses a migration that drops, renames, or edits an old file. |
+| Load test | None. | `scripts/load/k6.js` (k6): 5, 30 or 120 people, with pass marks. It refuses the live site. |
+
+**Left as it is, with the reason**
+- The restore point uses Cloudflare Time Travel, not a downloaded copy: the code repository is public, and a copy of the database must never be stored there. The free plan keeps restore points for 7 days; the nightly backup covers older days.
+- GitHub may run a scheduled check some minutes late, and switches schedules off in a repository with no changes for 60 days (it sends an email first).
+- If all hourly jobs are stopped by the 50-statement limit at once, the fault list may not be written either. `/health` then raises the alarm after 3 hours.
+
+**Measured** (on a computer, not on Cloudflare)
+- Load test, a working day with 30 people for two minutes, reading and saving leads: 2,581 requests, no failures, 95 of 100 answers within 24 ms.
+- Database statements: `/health` 1 (its answer is reused for 30 seconds), System check 4 plus sign-in, each background run 2 more than before (4 when something failed). `/api/export-all` stays at 47 of 50.

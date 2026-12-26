@@ -17,6 +17,13 @@ if (!CRM || !TOKEN || CRM === 'true' || TOKEN === 'true') { console.error('Give 
 const log = (m) => console.log(`${new Date().toLocaleString('en-IN')}  ${m}`);
 const headers = { Authorization: 'Bearer ' + TOKEN, 'X-NirmaanCRM': '1', 'Content-Type': 'application/json' };
 
+// Ctrl+C, closing the window or a restart of the computer: finish the voucher being sent, tell the CRM what was posted, then stop.
+// Stopping in between would leave a voucher in Tally that the CRM still thinks is waiting, and it would be sent twice.
+let stopping = false, wake = null;
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
+  try { process.on(signal, () => { if (stopping) process.exit(1); stopping = true; log('Stopping after the voucher being sent. Press again to stop at once.'); if (wake) wake(); }); } catch (e) { /* not on this system */ }
+}
+
 async function cycle() {
   const r = await fetch(`${CRM}/api/tally/bridge/pending${SINCE && SINCE !== true ? '?since=' + SINCE : ''}`, { headers });
   if (r.status === 401 || r.status === 403) { log('The CRM refused the token (revoked or wrong). Stopping.'); process.exit(3); }
@@ -26,12 +33,13 @@ async function cycle() {
   log(`${data.vouchers.length} voucher(s) to send${data.blocked ? `, ${data.blocked} held back for a missing ledger name` : ''}.`);
   const results = [];
   for (const v of data.vouchers) {
+    if (stopping) break;
     if (DRY) { log(`[dry run] ${v.vtype} ${v.number || ''} ${v.date} ${v.narration}`); continue; }
     let ans;
     try {
       const res = await fetch(TALLY, { method: 'POST', headers: { 'Content-Type': 'text/xml' }, body: buildEnvelope(v, data.company) });
       ans = parseAnswer(await res.text());
-    } catch (e) { log('Cannot reach Tally on ' + TALLY + ': is Tally open with its XML port on? Will try again.'); return; }   // nothing is reported: the vouchers stay pending
+    } catch (e) { log('Cannot reach Tally on ' + TALLY + ': is Tally open with its XML port on? Will try again.'); break; }   // the rest stay pending; those already posted are reported below
     results.push({ key: v.key, ok: ans.ok, error: ans.error });
     log(`${ans.ok ? 'posted ' : 'FAILED '} ${v.vtype} ${v.number || ''} ${v.date}${ans.ok ? '' : ': ' + ans.error}`);
   }
@@ -42,4 +50,6 @@ async function cycle() {
 }
 
 log(`Tally bridge started. CRM ${CRM}, Tally ${TALLY}${DRY ? ', dry run' : ''}.`);
-do { try { await cycle(); } catch (e) { log('Problem: ' + e.message); } if (!ONCE) await new Promise((ok) => setTimeout(ok, EVERY * 1000)); } while (!ONCE);
+do { try { await cycle(); } catch (e) { log('Problem: ' + e.message); } if (!ONCE && !stopping) await new Promise((ok) => { const t = setTimeout(ok, EVERY * 1000); wake = () => { clearTimeout(t); ok(); }; }); } while (!ONCE && !stopping);
+log('Tally bridge stopped.');
+process.exit(0);

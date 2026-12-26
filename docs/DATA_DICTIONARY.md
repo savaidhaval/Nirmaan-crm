@@ -637,3 +637,9 @@ id TEXT PK, source TEXT, seen_at TEXT
 - email_log.next_attempt_at is now used: a failed email is tried again by the hourly job only after this time (about 1 hour, then about 3). A manual retry (POST /api/email/retry) does not wait for it.
 - Nightly clean-up (src/core/growth.js), at most 2,000 rows a table a night: sessions, otp_codes, password_resets, mfa_challenges past their expiry; oauth_states a day after expiry; rate_limits after 2 days; idempotency_keys after 1 day; signup_requests never confirmed after 7 days; webhook_seen after 90 days; notifications that were read and are over a year old.
 - notifications.link `storage#dbsize80` / `storage#dbsize90`: the database-space warning, once per Owner per step.
+
+## 0072 things that failed and wait for a person
+### system_faults
+id INTEGER PK, kind TEXT NN (job | screen), name TEXT NN (unique with kind), error TEXT, times INTEGER NN (in a row since last solved), status TEXT NN (open | solved), first_at TEXT NN, last_at TEXT NN, solved_at TEXT, solved_by INTEGER (empty when it solved itself). Written by src/core/jobs.js and POST /api/system/screen-error. Not in the backup: technical, not business records.
+- counters: `job.hourly`, `job.morning`, `job.evening`, `job.nightly` hold the time of the last run (seconds since 1970), read by /health and System check.
+- email_log: a row still "queued" after an hour (up to a day old) is marked failed and tried again.

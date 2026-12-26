@@ -75,6 +75,8 @@ import { registerPrivacy } from './routes/privacy.js';
 import { registerSignup } from './routes/signup.js';
 import { registerDelete } from './routes/delete.js';
 import { registerClearLogs } from './routes/clearlogs.js';
+import { registerSystem } from './routes/system.js';
+import { runSteps, health } from './core/jobs.js';
 import { registerProjectCards } from './routes/projcards.js';
 import { registerPlatform } from './routes/platform.js';
 import { isPaused, limitRefusal, companyInfo, companyCity } from './core/platform.js';
@@ -2683,6 +2685,7 @@ registerSales3(router, { withAuth, json, serverError, visibleProjectIds, getSett
 registerSignup(router, { withAuth, json, serverError, nowStr, getCurrentUser, authFailure, mfaRequiredRoles, sendMail, escHtml, publicBase, clientIp, checkRateLimit });
 registerDelete(router, { withAuth, json, serverError, visibleProjectIds, nowStr });
 registerClearLogs(router, { withAuth, json, serverError });
+registerSystem(router, { withAuth, json, serverError, nowStr, audit, sendMail, getCurrentUser, authFailure, checkRateLimit, get jobs() { return RUN_AGAIN; } });
 registerPlatform(router, { withAuth, json, clientIp, checkRateLimit, sendMail });
 
 // ---------- Branding routes ----------
@@ -3829,7 +3832,6 @@ function scheduledOne(event, env) {
 }
 
 async function runCron(cron, env) {
-  const now = new Date();
   // 30 2 * * * = 08:00 IST digest
   // 30 13 * * * = 19:00 IST DPR nudge
   // 30 * * * * = hourly reminder sweep + email retry
@@ -3842,48 +3844,58 @@ async function runCron(cron, env) {
     return;
   }
 
-  if (cron === '30 * * * *') {
-    // Hourly: retry failed emails (max 3 attempts each)
-    await retryFailedEmails(env, { dueOnly: true });
-    await leadSlaNudges(env);
-    await expireHolds(env);
-    await wastageSweep(env, getSetting, nowStr);
-    await raDueSweep(env, getSetting);
-    await continueBackup(env);
-    await lowStockSweep(env);
-    await partyDocsSweep(env);
-    await handoverDueSweep(env);
-    await reraSweep(env, getSetting);
-    await feasibilitySweep(env, getSetting);
-    await redevSweep(env, getSetting);
-    await bankSweep(env, getSetting);
-    await drawingAckSweep(env, getSetting);
-    await dashSnapshotSweep(env, getSetting);
-    await cubeSweep(env);
-    await bdSweep(env);
-  } else if (cron === '30 2 * * *') {
-    // 08:00 IST digest to every active Owner and PM, with the oldest ten open items across modules
-    const [recipients, projects] = await env.DB.batch([
-      env.DB.prepare("SELECT email FROM users WHERE role IN ('owner', 'pm') AND active = 1 AND deleted_at IS NULL"),
-      env.DB.prepare("SELECT * FROM projects WHERE deleted_at IS NULL AND status != 'completed' ORDER BY name"),
-    ]);
-    if (recipients.results.length) {
-      const queue = await buildWorkQueue(env, { role: 'owner', user_id: 0 }, projects.results.map((p) => p.id), 0, 0);
-      const digest = await buildDigest(env, projects.results, queue);
-      // One message to the whole management team: two database statements however many Owners and PMs there are.
-      try { await sendMail(env, recipients.results.map((r) => r.email), digest.subject, digest.html, { template: 'digest' }); } catch (e) { console.error('digest failed', e.message); }
-    }
-    await approvalReminders(env);
-  } else if (cron === '30 13 * * *') {
-    // 19:00 IST: in-app nudge for projects with no site report today
-    await notifyMissingDprs(env);
-  } else if (cron === '30 20 * * *') {
-    // 02:00 IST: housekeeping: used-up codes and sessions, old read messages, database size (core/growth.js), then the backup
-    const { bytes } = await tidyUp(env);
-    await warnWhenBig(env, bytes, nowStr());
-    await nightlyBackup(env);
-  }
+  // Each step runs on its own: one that fails is written down for the Owner and the next one goes on (core/jobs.js).
+  if (cron === '30 * * * *') await runSteps(env, 'hourly', HOURLY, { tellAt: 2 });   // one bad hour is normal: the Owner hears at the second
+  else if (cron === '30 2 * * *') await runSteps(env, 'morning', MORNING);
+  else if (cron === '30 13 * * *') await runSteps(env, 'evening', EVENING);
+  else if (cron === '30 20 * * *') await runSteps(env, 'nightly', NIGHTLY);
 }
+
+// Hourly: email retries, reminders and dashboards.
+const HOURLY = {
+  email_retry: { label: 'Sending failed emails again', run: (env) => retryFailedEmails(env, { dueOnly: true }) },
+  lead_reminders: { label: 'Reminders about new leads', run: (env) => leadSlaNudges(env) },
+  holds: { label: 'Ending expired flat holds', run: (env) => expireHolds(env) },
+  wastage: { label: 'Wastage check', run: (env) => wastageSweep(env, getSetting, nowStr) },
+  ra_due: { label: 'Contractor bills due', run: (env) => raDueSweep(env, getSetting) },
+  backup_parts: { label: 'Rest of the night backup', run: (env) => continueBackup(env) },
+  low_stock: { label: 'Low stock', run: (env) => lowStockSweep(env) },
+  party_docs: { label: 'Expiring party documents', run: (env) => partyDocsSweep(env) },
+  handover: { label: 'Handovers due', run: (env) => handoverDueSweep(env) },
+  rera: { label: 'RERA dates', run: (env) => reraSweep(env, getSetting) },
+  feasibility: { label: 'Feasibility dates', run: (env) => feasibilitySweep(env, getSetting) },
+  redevelopment: { label: 'Redevelopment dates', run: (env) => redevSweep(env, getSetting) },
+  bank: { label: 'Bank checks', run: (env) => bankSweep(env, getSetting) },
+  drawing_acks: { label: 'Drawings not yet seen', run: (env) => drawingAckSweep(env, getSetting) },
+  dashboard: { label: 'Dashboard figures', run: (env) => dashSnapshotSweep(env, getSetting) },
+  cubes: { label: 'Cube test dates', run: (env) => cubeSweep(env) },
+  land: { label: 'Land and new project dates', run: (env) => bdSweep(env) },
+};
+
+// 08:00 IST: one report to every active Owner and PM, with the oldest ten open items across modules.
+async function morningReport(env) {
+  const [recipients, projects] = await env.DB.batch([
+    env.DB.prepare("SELECT email FROM users WHERE role IN ('owner', 'pm') AND active = 1 AND deleted_at IS NULL"),
+    env.DB.prepare("SELECT * FROM projects WHERE deleted_at IS NULL AND status != 'completed' ORDER BY name"),
+  ]);
+  if (!recipients.results.length) return;
+  const queue = await buildWorkQueue(env, { role: 'owner', user_id: 0 }, projects.results.map((p) => p.id), 0, 0);
+  const digest = await buildDigest(env, projects.results, queue);
+  // One message to the whole management team: two database statements however many Owners and PMs there are.
+  // A mail that cannot be sent is kept in the email log and tried again by the hourly job.
+  await sendMail(env, recipients.results.map((r) => r.email), digest.subject, digest.html, { template: 'digest' });
+}
+const MORNING = {
+  morning_report: { label: 'Morning report', run: morningReport },
+  approval_reminders: { label: 'Approval reminders', run: (env) => approvalReminders(env) },
+};
+const EVENING = { missing_reports: { label: 'Missing site reports', run: (env) => notifyMissingDprs(env) } };   // 19:00 IST: projects with no report today
+// 02:00 IST: used-up codes and sessions, old read messages, database size (core/growth.js), then the backup. A failed backup is kept in backup_log.
+const NIGHTLY = {
+  clean_up: { label: 'Nightly clean-up', run: async (env) => { const { bytes } = await tidyUp(env); await warnWhenBig(env, bytes, nowStr()); } },
+  backup: { label: 'Night backup', run: (env) => nightlyBackup(env) },
+};
+const RUN_AGAIN = { ...HOURLY, ...MORNING, ...EVENING, ...NIGHTLY };
 
 // ---------- Main fetch handler ----------
 // Page addresses that reach the Worker first (run_worker_first in wrangler.toml) only so that plain http can be sent to https.
@@ -3930,6 +3942,10 @@ async function answer(request, rawEnv, ctx, url) {
     }
     if (path === '/api/health') {
       return json({ ok: true, env: env.ENVIRONMENT || 'production', ...(env.TENANT ? { company: env.TENANT.slug } : {}) });
+    }
+    if (path === '/health' || path === '/api/health/full') {   // for an uptime service: is the database answering, are the jobs running (core/jobs.js)
+      const h = await health(env, tenantKey(env));
+      return Response.json(h, { status: h.ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } });
     }
     await ensureBootstrap(env);
     if (path.startsWith('/api/') || path.startsWith('/s/') || path.startsWith('/c/') || path.startsWith('/h/') || path.startsWith('/d/') || path.startsWith('/b/') || path.startsWith('/brand/')) {

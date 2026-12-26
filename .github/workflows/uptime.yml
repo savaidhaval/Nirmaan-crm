@@ -1,0 +1,46 @@
+# Every 15 minutes GitHub, from outside Cloudflare, asks the live CRM whether it is well (/health: database and background jobs).
+# When it is not, an issue is opened and assigned to the repository owner, which makes GitHub send an email. When the CRM is well again the
+# issue is closed by itself. Free: scheduled runs cost nothing on a public repository.
+name: Uptime
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  issues: write
+concurrency: uptime
+jobs:
+  check:
+    if: github.repository_owner == 'savaidhaval'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      URL: https://crm.ssavai.com/health
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - name: Ask the CRM
+        id: ask
+        run: |
+          # three tries, one minute apart, so a short hiccup wakes nobody
+          for i in 1 2 3; do
+            code=$(curl -s -o answer.json -w '%{http_code}' --max-time 20 "$URL" || true)
+            if [ "$code" = 200 ] && jq -e '.ok == true' answer.json > /dev/null 2>&1; then echo "well=yes" >> "$GITHUB_OUTPUT"; cat answer.json; exit 0; fi
+            echo "try $i: answer $code"; [ "$i" = 3 ] || sleep 60
+          done
+          echo "well=no" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "status=$(jq -r '.status // "no readable answer"' answer.json 2>/dev/null | tr -cd 'a-z A-Z' | head -c 60)" >> "$GITHUB_OUTPUT"
+      - name: Tell the owner, or close the alarm
+        env:
+          WELL: ${{ steps.ask.outputs.well }}
+          CODE: ${{ steps.ask.outputs.code }}
+          STATUS: ${{ steps.ask.outputs.status }}
+        run: |
+          open=$(gh issue list -R "$REPO" --state open --search 'in:title "CRM is not answering"' --json number --jq '.[0].number // empty')
+          if [ "$WELL" = yes ]; then
+            if [ -n "$open" ]; then gh issue close "$open" -R "$REPO" --comment "The CRM is well again."; fi
+          elif [ -z "$open" ]; then
+            gh issue create -R "$REPO" --assignee "$OWNER" --title "CRM is not answering" --body "The check of $URL failed three times in a row (answer $CODE, $STATUS). What to do: docs/OPERATIONS.md, \"When the alarm goes off\"."
+          fi

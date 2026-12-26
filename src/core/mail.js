@@ -92,6 +92,8 @@ async function sendViaBrevo(cfg, to, subject, html) {
 // Hourly: retry failed emails (max 3 attempts). The first retry comes about an hour later, the second about three hours after
 // that, so a mail server that is down for the morning is not knocked on every hour. dueOnly false: a manual retry (POST /api/email/retry).
 export async function retryFailedEmails(env, { dueOnly = false } = {}) {
+  // An email whose send was cut off half-way (the Worker was stopped) stays "queued" for ever: after an hour it counts as failed.
+  if (dueOnly) await env.DB.prepare("UPDATE email_log SET status = 'failed', attempts = attempts + 1, error = 'The sending was cut off.' WHERE status = 'queued' AND created_at BETWEEN datetime('now', '-1 day') AND datetime('now', '-1 hour') AND COALESCE(template, '') NOT IN ('otp', 'pwreset')").run();
   const rows = await env.DB.prepare(`SELECT id, to_email, subject, body_html FROM email_log WHERE status = 'failed' AND attempts < 3${dueOnly ? " AND (next_attempt_at IS NULL OR next_attempt_at <= datetime('now'))" : ''} ORDER BY created_at ASC LIMIT 20`).all();
   for (const row of rows.results) {
     await sendMail(env, row.to_email, row.subject, row.body_html || '', { logId: row.id });
