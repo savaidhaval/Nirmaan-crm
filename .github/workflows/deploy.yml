@@ -40,8 +40,10 @@ jobs:
         run: npx wrangler deploy --env=""
       # The release is good only when the CRM answers and its database works. A failure here turns the run red and GitHub sends an email.
       - name: Check the live CRM
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TRIES: 6
+          WAIT_SECONDS: 10
         run: |
-          for i in 1 2 3 4 5 6; do
-            sleep 10; if curl -sf --max-time 15 https://crm.ssavai.com/health; then exit 0; fi
-          done
-          echo "The CRM does not answer well after this release. To go back: docs/OPERATIONS.md, \"Going back to the version before\"."; exit 1
+          sleep 10; node scripts/live-check.mjs || { echo "The CRM does not answer well after this release. To go back: docs/OPERATIONS.md, \"Going back to the version before\"."; exit 1; }

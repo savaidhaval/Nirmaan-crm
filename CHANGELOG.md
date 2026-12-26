@@ -6,6 +6,7 @@
   - **System check** on the Owner's Storage screen: last job run, last backup, faults with Run again, unsent emails with Send again.
   - **A broken screen says so** and offers Try again and Go to Home, instead of a blank page.
   - **Alarm.** https://crm.ssavai.com/health tells whether the CRM is really working; GitHub asks every 15 minutes and emails when it is not.
+  - The alarm and the check after a release no longer mistake Cloudflare's robot check for a broken CRM (`scripts/live-check.mjs`).
   - **Safer releases.** A restore point is noted before the database changes, and the live CRM is checked after. CI refuses a migration that removes anything.
   - **The Tally bridge stops cleanly**, and no longer sends a voucher twice when Tally is closed half-way through a batch.
   - An email whose sending was cut off is sent by the next hourly job.
