@@ -23,6 +23,7 @@ jobs:
       - name: Ask the CRM
         id: ask
         run: |
+          curl -s -o probe.txt -D - --max-time 20 "$URL" | grep -iE '^HTTP|^server|cf-mitigated|content-type' || true; head -c 300 probe.txt; echo
           # three tries, one minute apart, so a short hiccup wakes nobody
           for i in 1 2 3; do
             code=$(curl -s -o answer.json -w '%{http_code}' --max-time 20 "$URL" || true)
@@ -33,6 +34,7 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "status=$(jq -r '.status // "no readable answer"' answer.json 2>/dev/null | tr -cd 'a-z A-Z' | head -c 60)" >> "$GITHUB_OUTPUT"
       - name: Tell the owner, or close the alarm
+        if: github.ref == 'refs/heads/main'
         env:
           WELL: ${{ steps.ask.outputs.well }}
           CODE: ${{ steps.ask.outputs.code }}
