@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Production readiness, section 5 of 5: reliability (Dhaval's checklist, Dec 2026; table in `docs/PRODUCTION_READINESS.md`). Migration 0072.
+  - **One failing background job no longer stops the others.** Failures wait on a list, close by themselves when the job works again, and the Owner is told.
+  - **System check** on the Owner's Storage screen: last job run, last backup, faults with Run again, unsent emails with Send again.
+  - **A broken screen says so** and offers Try again and Go to Home, instead of a blank page.
+  - **Alarm.** https://crm.ssavai.com/health tells whether the CRM is really working; GitHub asks every 15 minutes and emails when it is not.
+  - **Safer releases.** A restore point is noted before the database changes, and the live CRM is checked after. CI refuses a migration that removes anything.
+  - **The Tally bridge stops cleanly**, and no longer sends a voucher twice when Tally is closed half-way through a batch.
+  - An email whose sending was cut off is sent by the next hourly job.
+  - Load test `scripts/load/k6.js`. New `src/core/jobs.js`, `src/routes/system.js`, `public/guard.js`; tests `tests/reliable.mjs` (CI).
 - Production readiness, section 4 of 5: scalability (Dhaval's checklist, Dec 2026; table in `docs/PRODUCTION_READINESS.md`). No database change.
   - **Site photos and entries are no longer lost when the server is busy.** They stay on the phone and are sent by themselves, with a longer wait after each try. Before, a photo was thrown away on any server fault, and an entry made while others were being sent could vanish from the list.
   - **Purchase order numbers never repeat**, also when two people save at the same moment. An order with many lines is saved whole or not at all.

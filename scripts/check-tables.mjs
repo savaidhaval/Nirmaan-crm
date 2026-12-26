@@ -9,6 +9,7 @@ const EXCLUDED = {
   settings: 'holds encrypted secrets: re-enter after a restore', user_recovery_codes: 'secret: never exported', user_totp: 'secret: never exported', email_log: 'sent-mail log with message bodies: not business records',
   sal_demand_links: 'expiring links (token hashes): not exported', sal_hv_links: 'expiring buyer links (token hashes): not exported', sal_buyer_links: 'expiring buyer file links (token hashes): not exported', share_links: 'expiring links (token hashes): not exported', d1_migrations: 'tool table', sqlite_sequence: 'sqlite internal', oauth_states: 'temporary sign-in handshakes', password_resets: 'one-time reset links (token hashes): temporary',
   idempotency_keys: 'one-day memory of entries already saved, so a retry never saves twice: temporary',
+  system_faults: 'jobs and screens that failed, for the System check card: technical, not business records',
   signup_requests: 'pending self-signups with password hashes, OTP hashes and approval tokens; approved users are exported in users',
 };
 const db = new DatabaseSync(':memory:');

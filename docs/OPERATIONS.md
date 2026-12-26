@@ -75,3 +75,30 @@ To switch off, set it back to `"off"` and publish. It is safe at any time.
 Removing records needs the Owner's written yes each time; no job does it by itself. If the space is needed at once, the paid plan (5 dollars a month) raises the limit to 10 GB.
 
 **File storage.** Files are in Google Drive. If Drive ever becomes too small, a larger Google plan is the simplest step. Cloudflare R2 also works, but it needs a card on file.
+
+## When the alarm goes off
+GitHub emails you: an issue "CRM is not answering" was opened. It closes by itself when the CRM is well.
+1. Open https://crm.ssavai.com/health on your phone. "ok" means it is over.
+2. "database not answering": look at https://www.cloudflarestatus.com. If Cloudflare is fine and the message stays for 10 minutes, the daily free allowance may be used up (it starts again at 5:30 in the morning).
+3. "jobs stopped": people can work, but reminders and backups are not running. Cloudflare dashboard, Workers & Pages, nirmaan-crm, Settings, Triggers: five schedules must be listed.
+4. It began right after a release: go back to the version before (next part).
+
+Inside the CRM: **Storage, System check** (Owner) shows the last job run, the last backup, faults with **Run again**, and emails with **Send again**.
+
+## Going back to the version before
+The screens and the program (safe, takes a minute, no entries are lost): Cloudflare dashboard, Workers & Pages, nirmaan-crm, Deployments, the version before, **Rollback**. Database changes only ever add, so the older version works with the newer database.
+
+The database itself: only when data was damaged, because **everything entered after that moment is lost**. Every release notes its restore point: GitHub, Actions, Deploy, the run, Summary. First take a backup (More, Download for Excel, Backup 1 to 3), then:
+```
+npx wrangler d1 time-travel restore nirmaan-db --bookmark=<restore point>
+```
+The free plan keeps restore points for 7 days.
+
+## Load test
+Never on the live site: the free allowance is shared with everyone's work. On a copy on your computer:
+```
+npx wrangler d1 migrations apply nirmaan-db --local
+npx wrangler dev --port 8787 --var API_PER_MINUTE:100000
+k6 run -e BASE=http://localhost:8787 -e EMAIL=<owner email> -e PASSWORD=<password> scripts/load/k6.js
+```
+k6 is one free program from https://k6.io. All the pretend people share one sign-in, so the limit per browser is raised for the copy. At the end each pass mark shows a tick or a cross. A computer is not Cloudflare: use it to compare before and after a change, not to promise a number of users.

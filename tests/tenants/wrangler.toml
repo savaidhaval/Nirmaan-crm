@@ -35,7 +35,7 @@ migrations_dir = "../../migrations"
 binding = "ASSETS"
 directory = "../../public"
 # the page addresses at the end pass through the Worker only so that plain http is sent to https (src/core/shield.js)
-run_worker_first = ["/api/*", "/s/*", "/c/*", "/h/*", "/brand/*",
+run_worker_first = ["/api/*", "/s/*", "/c/*", "/h/*", "/brand/*", "/health",
   "/", "/index", "/index.html", "/login", "/login.html", "/print", "/print.html", "/trial", "/trial.html", "/enquiry", "/enquiry.html", "/complaint", "/complaint.html", "/signup-review", "/signup-review.html", "/privacy", "/privacy.html", "/terms", "/terms.html", "/cheatsheets", "/cheatsheets.html"]
 
 [vars]
