@@ -32,6 +32,12 @@ export async function batch(db, statements) {
   return db.batch(stmts);
 }
 
+// Run several independent reads in ONE trip to the database (instead of waiting for each in turn).
+// Returns the rows of each statement, in the same order. Every statement still counts towards the 50-per-request cap.
+export async function readTogether(db, statements) {
+  return (await db.batch(statements)).map((r) => r.results || []);
+}
+
 export async function paginate(db, sql, countSql, params, page, pageSize = 25) {
   const offset = (page - 1) * pageSize;
   const dataParams = [...params, pageSize, offset];

@@ -79,6 +79,9 @@ id INTEGER PK, user_id INTEGER NN, title TEXT NN, body TEXT, link TEXT, read_at 
 state_hash TEXT PK, user_id INTEGER NN, verifier_enc TEXT NN, purpose TEXT NN, expires_at TEXT NN, used_at TEXT, created_at TEXT
 ### otp_codes
 id INTEGER PK, email TEXT NN, code_hash TEXT NN, expires_at TEXT NN, attempts INTEGER NN, created_at TEXT
+### idempotency_keys
+user_id INTEGER NN, key TEXT NN, route TEXT NN, status INTEGER NN, response TEXT, created_at TEXT NN, PK (user_id, key)  (0070: entries already saved, so a repeated send gets the first answer; status 0 = still saving; kept one day; not backed up or exported; never holds an answer with a password, token or link)
+
 ### password_resets
 id INTEGER PK, user_id INTEGER NN, token_hash TEXT NN UNIQUE, expires_at TEXT NN, used_at TEXT, created_at TEXT NN  (0069: "Forgot password?" links; SHA-256 of the secret only, 30 minutes, one use; not backed up or exported)
 ### ppl_candidates
@@ -240,6 +243,7 @@ id TEXT PK, source TEXT, seen_at TEXT
 - oauth_states:idx_oauth_states_expiry
 - otp_codes:idx_otp_email
 - password_resets:idx_password_resets_user
+- idempotency_keys:idx_idempotency_created
 - password_resets:idx_password_resets_expires
 - ppl_candidates:idx_cand_hiring
 - pro_bills:idx_bill_due
@@ -618,3 +622,6 @@ id TEXT PK, source TEXT, seen_at TEXT
 - GET /api/documents?company=1: only files with no project (Owner and PM).
 - counters keys `audit.cleared_before_id` and `email.cleared_before_id` (Dec 2026, no migration): the Owner's "Clear audit log" and "Clear recent emails". The Audit log and Recent emails lists show only rows with id at or above the value; nothing is deleted (audit_log stays append-only, email_log is still counted by the daily demand cap). Each clear writes an audit_log row with action `clear`, entity `audit_log` or `email_log`.
 - projects delete (DELETE /api/projects/:id, Owner only) now needs `confirm_name` (the project name typed, any case), also works for archived projects, and is refused with a plain "use Archive" reason when the project holds bookings, buyer receipts, purchase orders, vendor bills or work orders. The audit row names the project.
+
+## 0070 the same entry never saves twice
+- idempotency_keys: see above. Used by POST routes under sales, procurement, contractors, petty, redev, stores, rera, bank, budget, chs, dlp, marketing, qa, site, bd, projects, approvals and drawings when the browser sends an `Idempotency-Key` header. Left out: links, share, check-in, import, upload and bulk `/process` routes. Adds 2 statements to such a save. A repeat gets header `Idempotent-Replay: 1`; one still being saved gets 409 with code `already_sent`.

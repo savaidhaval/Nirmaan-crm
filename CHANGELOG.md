@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Production readiness, section 1 of 5: speed (Dhaval's checklist, Dec 2026; plan and progress in `docs/PRODUCTION_READINESS.md`):
+  - **Nothing is saved twice.** A button that is saving greys out and ignores further taps. If the signal drops and the entry is sent again, the server recognises it and gives back the first answer instead of making a second receipt, bill or booking. A refused entry can still be corrected and sent again. New table `idempotency_keys` (migration 0070), cleaned after a day, left out of backups. Answers holding a password or a link are never stored.
+  - **Screens open sooner.** Parts of a screen that need the same list now share one request; lists a screen needs are asked for together instead of one after the other; an answer is reused for 3 seconds and cleared by every save; an unchanged list is answered with "unchanged" instead of being sent again (`src/core/httpcache.js`, ETag). Walking the Owner through 40 screens: 135 requests became 81, and the waiting time fell by 46% (local test, 25 ms per database trip, 80 ms network).
+  - **Fewer database trips.** Dashboard, search, sales funnel, cash flow, marketing, velocity and project financials ask their questions in one trip (`readTogether` in `src/core/db.js`); the settings screen asks 2 questions instead of one per saved setting (it was close to the 50 limit). Figures compared with the old code on the same data: identical. Settings are remembered for up to 15 seconds per company; passwords and keys never are.
+  - **Long lists.** Lists of 60 cards or more show the first 40 and bring in the rest as you scroll (`public/speed.js`): 1,000 cards draw about 5 times sooner on a slowed-down test phone. Printing still shows everything.
+  - **App opens from the phone's own copy** and fetches a new version in the background, then offers "A newer version is ready. Refresh now". `public/sw.js` carries a fingerprint of the files instead of a hand-counted cache number: run `node scripts/shell-version.mjs` after changing anything in `public/` (CI checks it).
+  - Every /api answer is now marked private, never stored by anything in between. The missing-logo request on every screen is gone.
+  - Tests: `tests/speed.mjs` (20 checks, CI) and `tests/ui-walkthrough-speed.mjs.txt` (browser).
 - "Forgot password?" on the sign-in screen (Dhaval, Dec 2026):
   - Tap "Forgot password?", type your email, and the CRM emails a link (from this company's own email sender, or the shared one) to this company's own address. The link works once, for 30 minutes; asking again cancels the older link.
   - The answer is the same whether or not the email has an account, and the email is sent after the reply so the reply time gives nothing away. Limits: 3 links per email and 10 per network an hour; 20 tries per network every 15 minutes on the reset page.

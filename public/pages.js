@@ -266,7 +266,7 @@ async function loadBrandChrome() {
   if (brandChrome) return brandChrome;
   let name = 'Nirman';
   try { name = JSON.parse(sessionStorage.getItem('nirmaan.brandname') || '"NirmaanCRM"'); } catch (e) { /* ignore */ }
-  brandChrome = { name };
+  brandChrome = { name }; noBrandIconUntil = 0;   // branding was changed or just opened: look for the logo again
   try {
     const d = await api('/api/branding');
     const n = d.data.branding && (d.data.branding.trade_name || d.data.branding.legal_name);
@@ -275,16 +275,18 @@ async function loadBrandChrome() {
   return brandChrome;
 }
 
+let noBrandIconUntil = 0;   // no logo uploaded: do not ask again on every screen
 function paintChrome() {
   const name = (brandChrome && brandChrome.name) || 'Nirman';
   const initial = esc(name.trim().charAt(0).toUpperCase() || 'N');
   for (const id of ['side-name', 'topbar-trade-name']) { const el = $(id); if (el) el.textContent = name; }
   for (const id of ['side-logo', 'top-logo']) {
     const el = $(id); if (!el) continue;
+    if (Date.now() < noBrandIconUntil) { el.textContent = (name.trim().charAt(0) || 'N').toUpperCase(); continue; }
     el.innerHTML = `${initial}<img src="/brand/logo_icon.png" alt="" hidden>`;
     const img = el.querySelector('img');
     img.addEventListener('load', () => { el.textContent = ''; img.hidden = false; el.appendChild(img); });
-    img.addEventListener('error', () => img.remove());
+    img.addEventListener('error', () => { img.remove(); noBrandIconUntil = Date.now() + 600000; });
   }
 }
 

@@ -8,8 +8,8 @@ import {
   createPasswordReset, consumePasswordReset, RESET_MINUTES,
 } from './core/auth.js';
 import { userCan, visibleProjectIds } from './core/permissions.js';
-import { getSetting, setSetting, appKeyBytes } from './core/settings.js';
-import { query, withLongInLists } from './core/db.js';
+import { getSetting, setSetting, getAllSettings, forgetSettings, appKeyBytes } from './core/settings.js';
+import { query, readTogether, withLongInLists } from './core/db.js';
 import { resolveTenant, tenantEnv, cronTenants, tenantKey, suspendedResponse, googleCallbackBase, googleStatePrefix, tenantForGoogleCallback } from './core/tenants.js';
 import { sendMail, retryFailedEmails, sendDigest, buildDigest, notifyMissingDprs, getEmailConfig, emailReady, esc as escHtml } from './core/mail.js';
 import { buildWorkQueue } from './core/workqueue.js';
@@ -75,6 +75,8 @@ import { registerClearLogs } from './routes/clearlogs.js';
 import { registerProjectCards } from './routes/projcards.js';
 import { registerPlatform } from './routes/platform.js';
 import { isPaused, limitRefusal, companyInfo, companyCity } from './core/platform.js';
+import { idempotencyKey, saveOnce } from './core/idempotency.js';
+import { withApiCacheRules } from './core/httpcache.js';
 import { gateOf, GATE_DEPS, GATE_LABEL, approvalState, saleBlock, todayIST, isDate, holdFor } from './core/gates.js';
 
 const router = new Router();
@@ -147,7 +149,8 @@ async function withAuth(req, env, module, action, handler, requireHeader = true)
     const pid = Number(new URL(req.url).searchParams.get('project_id'));
     if (pid > 0) user.scopeProject = pid;
   }
-  const response = await handler(req, env);
+  const once = idempotencyKey(req);
+  const response = once ? await saveOnce(env, user.user_id, once, json, () => handler(req, env)) : await handler(req, env);
   if (delegation && response && response.ok) {
     await audit(env, user.user_id, 'delegated_action', 'approval_delegates', delegation.id,
       `${req.method} ${new URL(req.url).pathname} on behalf of ${delegation.from_name} (${module})`);
@@ -687,12 +690,7 @@ router.delete('/api/documents/:id', async (req, env) => {
 router.get('/api/settings', async (req, env) => {
   return withAuth(req, env, 'users_settings', 'V', async (req, env) => {
     try {
-      const rows = await env.DB.prepare('SELECT key FROM settings').all();
-      const settings = {};
-      for (const r of rows.results) {
-        if (/password|secret|token|api_key|refresh|oauth/i.test(r.key)) { settings[r.key] = '[hidden]'; continue; }
-        try { settings[r.key] = await getSetting(env, r.key); } catch (e) { settings[r.key] = '[unreadable]'; }
-      }
+      const settings = await getAllSettings(env);   // one read, however many settings are saved
       // Values the code uses when nothing is saved yet, so the screen shows what is really in force.
       const DEFAULTS = { 'con.variation_owner_limit_paise': 50000000, 'con.advance_recovery_bp': 1000, 'con.dlp_months': 60, 'pro.tolerance_bp': 300, 'tax.tds_no_pan_bp': 2000, 'rera.cert_valid_days': 90, 'qa.cube_7day_pct_bp': 6500, 'bd.vacate_to_plinth_months': 7, 'bd.completion_months': 36, 'wf.escalate_after_days': 7, 'kpi.lead_hours': 24, 'kpi.approval_days': 7, 'kpi.ra_days': 7, 'kpi.snag_days': 7 };
       for (const [k, v] of Object.entries(DEFAULTS)) if (settings[k] == null || settings[k] === '') settings[k] = v;
@@ -2499,12 +2497,14 @@ router.get('/api/reports/funnel', async (req, env) => {
     const scope = req.user.scopeProject ? ' AND project_id = ' + Number(req.user.scopeProject) : '';
     const seeAll = ['owner', 'pm', 'accounts', 'viewer'].includes(req.user.role) || (await getSetting(env, 'sales.share_all_leads')) === 'on';
     const mine = seeAll ? '' : ' AND assigned_to = ' + Number(req.user.user_id);
-    const status = await env.DB.prepare(`SELECT status, COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL${scope}${mine} GROUP BY status`).all();
-    const source = await env.DB.prepare(`SELECT source, COUNT(*) AS n, SUM(status = 'booked') AS booked FROM sal_leads WHERE deleted_at IS NULL${scope}${mine} GROUP BY source ORDER BY n DESC`).all();
-    const resp = await env.DB.prepare(`SELECT AVG((julianday(first_contact_at) - julianday(created_at)) * 24) AS hrs, COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL AND first_contact_at IS NOT NULL${scope}${mine}`).first();
-    const vis = await env.DB.prepare(`SELECT COUNT(DISTINCT l.id) AS visited, COUNT(DISTINCT CASE WHEN l.status = 'booked' THEN l.id END) AS booked FROM sal_visits v JOIN sal_leads l ON l.id = v.lead_id
-      WHERE v.status = 'done' AND v.deleted_at IS NULL AND l.deleted_at IS NULL${scope.replace('project_id', 'l.project_id')}${mine.replace('assigned_to', 'l.assigned_to')}`).first();
-    return json({ ok: true, data: { status: status.results, source: source.results, avg_first_response_hours: resp.hrs == null ? null : Math.round(resp.hrs * 10) / 10, responded: resp.n,
+    const [status, source, [resp], [vis]] = await readTogether(env.DB, [
+      env.DB.prepare(`SELECT status, COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL${scope}${mine} GROUP BY status`),
+      env.DB.prepare(`SELECT source, COUNT(*) AS n, SUM(status = 'booked') AS booked FROM sal_leads WHERE deleted_at IS NULL${scope}${mine} GROUP BY source ORDER BY n DESC`),
+      env.DB.prepare(`SELECT AVG((julianday(first_contact_at) - julianday(created_at)) * 24) AS hrs, COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL AND first_contact_at IS NOT NULL${scope}${mine}`),
+      env.DB.prepare(`SELECT COUNT(DISTINCT l.id) AS visited, COUNT(DISTINCT CASE WHEN l.status = 'booked' THEN l.id END) AS booked FROM sal_visits v JOIN sal_leads l ON l.id = v.lead_id
+      WHERE v.status = 'done' AND v.deleted_at IS NULL AND l.deleted_at IS NULL${scope.replace('project_id', 'l.project_id')}${mine.replace('assigned_to', 'l.assigned_to')}`),
+    ]);
+    return json({ ok: true, data: { status, source, avg_first_response_hours: resp.hrs == null ? null : Math.round(resp.hrs * 10) / 10, responded: resp.n,
       visit_to_booking: { visited: vis.visited, booked: vis.booked, pct: vis.visited ? Math.round((vis.booked * 1000) / vis.visited) / 10 : 0 } } });
   });
 });
@@ -2516,26 +2516,28 @@ router.get('/api/search', async (req, env) => {
     if (q.length < 2) return json({ ok: true, data: { results: [] } });
     const like = '%' + q.replace(/[%_\\]/g, '') + '%';
     const user = req.user; const ids = await visibleProjectIds(env, user);
-    const out = [];
+    const out = []; const reads = [];   // each entry: [statement, what to do with one row]; all run in one trip
     if (!ids.length) return json({ ok: true, data: { results: [] } });
     const ph = ids.map(() => '?').join(',');
-    for (const r of (await env.DB.prepare(`SELECT id, name, code FROM projects WHERE deleted_at IS NULL AND id IN (${ph}) AND (name LIKE ? OR code LIKE ?) LIMIT 5`).bind(...ids, like, like).all()).results) out.push({ kind: 'Project', title: r.name, sub: r.code, route: 'projects' });
-    if (userCan(user, 'drawings', 'V')) for (const r of (await env.DB.prepare(`SELECT code, title FROM drw_drawings WHERE deleted_at IS NULL AND project_id IN (${ph}) AND (code LIKE ? OR title LIKE ?) LIMIT 8`).bind(...ids, like, like).all()).results) out.push({ kind: 'Drawing', title: r.code, sub: r.title, route: 'drawings' });
-    if (userCan(user, 'approvals', 'V')) for (const r of (await env.DB.prepare(`SELECT name, status FROM apr_items WHERE deleted_at IS NULL AND project_id IN (${ph}) AND name LIKE ? LIMIT 6`).bind(...ids, like).all()).results) out.push({ kind: 'Approval', title: r.name, sub: r.status, route: 'approvals' });
+    reads.push([env.DB.prepare(`SELECT id, name, code FROM projects WHERE deleted_at IS NULL AND id IN (${ph}) AND (name LIKE ? OR code LIKE ?) LIMIT 5`).bind(...ids, like, like), (r) => out.push({ kind: 'Project', title: r.name, sub: r.code, route: 'projects' })]);
+    if (userCan(user, 'drawings', 'V')) reads.push([env.DB.prepare(`SELECT code, title FROM drw_drawings WHERE deleted_at IS NULL AND project_id IN (${ph}) AND (code LIKE ? OR title LIKE ?) LIMIT 8`).bind(...ids, like, like), (r) => out.push({ kind: 'Drawing', title: r.code, sub: r.title, route: 'drawings' })]);
+    if (userCan(user, 'approvals', 'V')) reads.push([env.DB.prepare(`SELECT name, status FROM apr_items WHERE deleted_at IS NULL AND project_id IN (${ph}) AND name LIKE ? LIMIT 6`).bind(...ids, like), (r) => out.push({ kind: 'Approval', title: r.name, sub: r.status, route: 'approvals' })]);
     if (userCan(user, 'sales', 'V')) {
       const seeAll = ['owner', 'pm'].includes(user.role) || (await getSetting(env, 'sales.share_all_leads')) === 'on';
-      for (const r of (await (seeAll ? env.DB.prepare('SELECT id, name, phone FROM sal_leads WHERE deleted_at IS NULL AND (name LIKE ? OR phone LIKE ?) LIMIT 8').bind(like, like) : env.DB.prepare('SELECT id, name, phone FROM sal_leads WHERE deleted_at IS NULL AND assigned_to = ? AND (name LIKE ? OR phone LIKE ?) LIMIT 8').bind(user.user_id, like, like)).all()).results) out.push({ kind: 'Lead', title: r.name, sub: r.phone, route: 'sales' });
-      for (const r of (await env.DB.prepare(`SELECT b.customer_name, i.unit_no FROM sal_bookings b JOIN sal_inventory i ON i.id = b.unit_id WHERE b.deleted_at IS NULL AND b.project_id IN (${ph}) AND (b.customer_name LIKE ? OR i.unit_no LIKE ?) LIMIT 6`).bind(...ids, like, like).all()).results) out.push({ kind: 'Booking', title: r.customer_name, sub: 'Flat ' + r.unit_no, route: 'sales' });
+      reads.push([seeAll ? env.DB.prepare('SELECT id, name, phone FROM sal_leads WHERE deleted_at IS NULL AND (name LIKE ? OR phone LIKE ?) LIMIT 8').bind(like, like) : env.DB.prepare('SELECT id, name, phone FROM sal_leads WHERE deleted_at IS NULL AND assigned_to = ? AND (name LIKE ? OR phone LIKE ?) LIMIT 8').bind(user.user_id, like, like), (r) => out.push({ kind: 'Lead', title: r.name, sub: r.phone, route: 'sales' })]);
+      reads.push([env.DB.prepare(`SELECT b.customer_name, i.unit_no FROM sal_bookings b JOIN sal_inventory i ON i.id = b.unit_id WHERE b.deleted_at IS NULL AND b.project_id IN (${ph}) AND (b.customer_name LIKE ? OR i.unit_no LIKE ?) LIMIT 6`).bind(...ids, like, like), (r) => out.push({ kind: 'Booking', title: r.customer_name, sub: 'Flat ' + r.unit_no, route: 'sales' })]);
     }
     if (userCan(user, 'procurement', 'V') && user.role !== 'site') {
-      for (const r of (await env.DB.prepare('SELECT name, phone FROM pro_vendors WHERE deleted_at IS NULL AND (name LIKE ? OR phone LIKE ?) LIMIT 6').bind(like, like).all()).results) out.push({ kind: 'Vendor', title: r.name, sub: r.phone || '', route: 'procurement' });
-      for (const r of (await env.DB.prepare(`SELECT po_no, status FROM pro_pos WHERE deleted_at IS NULL AND project_id IN (${ph}) AND po_no LIKE ? LIMIT 6`).bind(...ids, like).all()).results) out.push({ kind: 'PO', title: r.po_no, sub: r.status, route: 'procurement' });
+      reads.push([env.DB.prepare('SELECT name, phone FROM pro_vendors WHERE deleted_at IS NULL AND (name LIKE ? OR phone LIKE ?) LIMIT 6').bind(like, like), (r) => out.push({ kind: 'Vendor', title: r.name, sub: r.phone || '', route: 'procurement' })]);
+      reads.push([env.DB.prepare(`SELECT po_no, status FROM pro_pos WHERE deleted_at IS NULL AND project_id IN (${ph}) AND po_no LIKE ? LIMIT 6`).bind(...ids, like), (r) => out.push({ kind: 'PO', title: r.po_no, sub: r.status, route: 'procurement' })]);
     }
-    for (const r of (await env.DB.prepare(`SELECT title, category, module, audience FROM documents WHERE deleted_at IS NULL AND (series_key IS NULL OR series_key NOT LIKE 'brand:%') AND (project_id IS NULL OR project_id IN (${ph})) AND title LIKE ? LIMIT 8`).bind(...ids, like).all()).results) {
-      if (r.module === 'brochure' && r.audience !== 'customer' && !['owner', 'pm'].includes(user.role)) continue;
-      if (!docVisible(user, r)) continue;
+    reads.push([env.DB.prepare(`SELECT title, category, module, audience FROM documents WHERE deleted_at IS NULL AND (series_key IS NULL OR series_key NOT LIKE 'brand:%') AND (project_id IS NULL OR project_id IN (${ph})) AND title LIKE ? LIMIT 8`).bind(...ids, like), (r) => {
+      if (r.module === 'brochure' && r.audience !== 'customer' && !['owner', 'pm'].includes(user.role)) return;
+      if (!docVisible(user, r)) return;
       out.push({ kind: r.module === 'brochure' ? 'Brochure' : 'Document', title: r.title, sub: r.category || '', route: r.module === 'brochure' ? 'brochures' : 'documents' });
-    }
+    }]);
+    const found = await readTogether(env.DB, reads.map(([st]) => st));
+    found.forEach((rows, n) => rows.forEach(reads[n][1]));
     return json({ ok: true, data: { results: out.slice(0, 40) } });
   });
 });
@@ -3214,49 +3216,45 @@ router.get('/api/dashboard', async (req, env) => {
       const inList = '(' + ids.map(() => '?').join(',') + ')';
       const params = ids;
 
-      // Money in - collected this month (non-reversed receipts)
-      const collected = await env.DB.prepare(
-        `SELECT COALESCE(SUM(r.amount_paise + r.tds_paise), 0) as total FROM sal_receipts r JOIN sal_bookings b ON b.id = r.booking_id
-         WHERE r.reversed_at IS NULL AND b.project_id IN ${inList} AND strftime('%Y-%m', r.received_on) = strftime('%Y-%m', 'now')`
-      ).bind(...params).first();
-
-      // Overdue receivables
-      const overdue = await env.DB.prepare(
-        `SELECT COALESCE(SUM(d.amount_paise + COALESCE(d.gst_paise, 0) - d.settled_paise), 0) as total, COUNT(*) as cnt FROM sal_demands d JOIN sal_bookings b ON b.id = d.booking_id
-         WHERE b.project_id IN ${inList} AND d.status NOT IN ('paid', 'cancelled') AND d.due_date < date('now')`
-      ).bind(...params).first();
-
-      // Bills due <=7 days
-      const billsDue = await env.DB.prepare(
-        `SELECT COALESCE(SUM(bl.amount_paise), 0) as total, COUNT(*) as cnt FROM pro_bills bl JOIN pro_pos p ON p.id = bl.po_id
-         WHERE p.project_id IN ${inList} AND bl.status NOT IN ('paid', 'cancelled') AND bl.due_date <= date('now', '+7 days')`
-      ).bind(...params).first();
-
-      // POs pending approval
-      const posPending = await env.DB.prepare(
-        `SELECT COUNT(*) as cnt FROM pro_pos WHERE deleted_at IS NULL AND project_id IN ${inList} AND status = 'pending_approval'`
-      ).bind(...params).first();
-
-      // Site reports yesterday (IST)
       const yesterday = new Date(Date.now() + 19800000 - 86400000).toISOString().substring(0, 10);
-      const dprsYesterday = await env.DB.prepare(
-        `SELECT COUNT(*) as cnt FROM site_dprs WHERE deleted_at IS NULL AND project_id IN ${inList} AND report_date = ?`
-      ).bind(...params, yesterday).first();
-
-      // Open high snags
-      const highSnags = await env.DB.prepare(
-        `SELECT COUNT(*) as cnt FROM site_snags WHERE deleted_at IS NULL AND project_id IN ${inList} AND severity = 'high' AND status != 'verified'`
-      ).bind(...params).first();
-
-      // New leads this week
-      const newLeads = await env.DB.prepare(
-        `SELECT COUNT(*) as cnt FROM sal_leads WHERE deleted_at IS NULL AND project_id IN ${inList} AND status = 'new' AND date(created_at) >= date('now', '-7 days')`
-      ).bind(...params).first();
-
-      const expiring = await env.DB.prepare(`SELECT COUNT(*) AS n FROM apr_items WHERE deleted_at IS NULL AND project_id IN ${inList} AND valid_till IS NOT NULL AND status NOT IN ('na') AND date(valid_till) <= date('now', '+30 days')`).bind(...params).first();
-      const staleQueries = await env.DB.prepare(`SELECT COUNT(*) AS n FROM apr_items i WHERE i.deleted_at IS NULL AND i.project_id IN ${inList} AND i.status = 'query' AND COALESCE((SELECT MAX(created_at) FROM apr_events e WHERE e.item_id = i.id), i.created_at) < datetime('now', '-5 days')`).bind(...params).first();
-      const waiting = await env.DB.prepare(`SELECT COUNT(*) AS n FROM drw_drawings d WHERE d.deleted_at IS NULL AND d.project_id IN ${inList} AND d.waiting_consultant = 1 AND NOT EXISTS (SELECT 1 FROM drw_revisions r WHERE r.drawing_id = d.id AND r.status = 'ifc')`).bind(...params).first();
-      const followupsDue = await env.DB.prepare(`SELECT COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL AND project_id IN ${inList} AND status NOT IN ('booked','lost') AND next_followup_at IS NOT NULL AND date(next_followup_at) <= date('now', '+5 hours', '+30 minutes')`).bind(...params).first();
+      // Eleven independent figures, read in one trip to the database.
+      const [[collected], [overdue], [billsDue], [posPending], [dprsYesterday], [highSnags], [newLeads], [expiring], [staleQueries], [waiting], [followupsDue]] = await readTogether(env.DB, [
+        // Money in - collected this month (non-reversed receipts)
+        env.DB.prepare(
+          `SELECT COALESCE(SUM(r.amount_paise + r.tds_paise), 0) as total FROM sal_receipts r JOIN sal_bookings b ON b.id = r.booking_id
+           WHERE r.reversed_at IS NULL AND b.project_id IN ${inList} AND strftime('%Y-%m', r.received_on) = strftime('%Y-%m', 'now')`
+        ).bind(...params),
+        // Overdue receivables
+        env.DB.prepare(
+          `SELECT COALESCE(SUM(d.amount_paise + COALESCE(d.gst_paise, 0) - d.settled_paise), 0) as total, COUNT(*) as cnt FROM sal_demands d JOIN sal_bookings b ON b.id = d.booking_id
+           WHERE b.project_id IN ${inList} AND d.status NOT IN ('paid', 'cancelled') AND d.due_date < date('now')`
+        ).bind(...params),
+        // Bills due <=7 days
+        env.DB.prepare(
+          `SELECT COALESCE(SUM(bl.amount_paise), 0) as total, COUNT(*) as cnt FROM pro_bills bl JOIN pro_pos p ON p.id = bl.po_id
+           WHERE p.project_id IN ${inList} AND bl.status NOT IN ('paid', 'cancelled') AND bl.due_date <= date('now', '+7 days')`
+        ).bind(...params),
+        // POs pending approval
+        env.DB.prepare(
+          `SELECT COUNT(*) as cnt FROM pro_pos WHERE deleted_at IS NULL AND project_id IN ${inList} AND status = 'pending_approval'`
+        ).bind(...params),
+        // Site reports yesterday (IST)
+        env.DB.prepare(
+          `SELECT COUNT(*) as cnt FROM site_dprs WHERE deleted_at IS NULL AND project_id IN ${inList} AND report_date = ?`
+        ).bind(...params, yesterday),
+        // Open high snags
+        env.DB.prepare(
+          `SELECT COUNT(*) as cnt FROM site_snags WHERE deleted_at IS NULL AND project_id IN ${inList} AND severity = 'high' AND status != 'verified'`
+        ).bind(...params),
+        // New leads this week
+        env.DB.prepare(
+          `SELECT COUNT(*) as cnt FROM sal_leads WHERE deleted_at IS NULL AND project_id IN ${inList} AND status = 'new' AND date(created_at) >= date('now', '-7 days')`
+        ).bind(...params),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM apr_items WHERE deleted_at IS NULL AND project_id IN ${inList} AND valid_till IS NOT NULL AND status NOT IN ('na') AND date(valid_till) <= date('now', '+30 days')`).bind(...params),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM apr_items i WHERE i.deleted_at IS NULL AND i.project_id IN ${inList} AND i.status = 'query' AND COALESCE((SELECT MAX(created_at) FROM apr_events e WHERE e.item_id = i.id), i.created_at) < datetime('now', '-5 days')`).bind(...params),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM drw_drawings d WHERE d.deleted_at IS NULL AND d.project_id IN ${inList} AND d.waiting_consultant = 1 AND NOT EXISTS (SELECT 1 FROM drw_revisions r WHERE r.drawing_id = d.id AND r.status = 'ifc')`).bind(...params),
+        env.DB.prepare(`SELECT COUNT(*) AS n FROM sal_leads WHERE deleted_at IS NULL AND project_id IN ${inList} AND status NOT IN ('booked','lost') AND next_followup_at IS NOT NULL AND date(next_followup_at) <= date('now', '+5 hours', '+30 minutes')`).bind(...params),
+      ]);
       return json({
         ok: true,
         data: {
@@ -3502,10 +3500,8 @@ router.post('/api/storage/driver', async (req, env) => {
 router.get('/api/storage/status', async (req, env) => {
   return withAuth(req, env, 'users_settings', 'V', async (req, env) => {
     try {
-      const driver = await getSettingRaw(env, 'storage.driver');
-      const status = await getSettingRaw(env, 'storage.gdrive.status');
-      const accountEmail = await getSettingRaw(env, 'storage.gdrive.account_email');
-      const warnPercent = Number(await getSettingRaw(env, 'storage.warn_percent') || 80);
+      const [driver, status, accountEmail, warn] = await Promise.all(['storage.driver', 'storage.gdrive.status', 'storage.gdrive.account_email', 'storage.warn_percent'].map((k) => getSettingRaw(env, k)));
+      const warnPercent = Number(warn || 80);
 
       let quota = null;
       if (status === 'connected') {
@@ -3659,6 +3655,7 @@ async function setSettingRaw(env, key, value, updatedBy) {
     `INSERT INTO settings (key, value_json, updated_by, updated_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at`
   ).bind(key, val, updatedBy, now).run();
+  forgetSettings(env, key);
 }
 
 async function encryptSetting(env, plaintext) {
@@ -3890,6 +3887,7 @@ async function runCron(cron, env) {
     await env.DB.prepare("DELETE FROM sessions WHERE expires_at < datetime('now')").run();
     await env.DB.prepare("DELETE FROM otp_codes WHERE expires_at < datetime('now')").run();
     await env.DB.prepare("DELETE FROM password_resets WHERE expires_at < datetime('now')").run();
+    await env.DB.prepare("DELETE FROM idempotency_keys WHERE created_at < datetime('now', '-1 day')").run();
     await env.DB.prepare("DELETE FROM signup_requests WHERE status = 'verifying' AND created_at < datetime('now', '-7 days')").run();
     await nightlyBackup(env);
   }
@@ -3929,11 +3927,12 @@ export default {
         if (env.QCOUNT_LOG) {
           let n = 0; const db = env.DB;
           const counted = Object.assign(Object.create(env), { DB: new Proxy(db, { get(t, k) { if (k === 'prepare') return (q) => { n++; return t.prepare(q); }; const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } }) });
-          const t0 = Date.now(); const resp = await router.handle(request, counted);
+          const t0 = Date.now(); const resp = path.startsWith('/api/') ? await withApiCacheRules(request, await router.handle(request, counted)) : await router.handle(request, counted);
           console.log('QC', request.method, path.replace(/\/\d+/g, '/:n'), n, Date.now() - t0, resp.status);
           const r2 = new Response(resp.body, resp); r2.headers.set('X-Query-Count', String(n)); r2.headers.set('X-Time-Ms', String(Date.now() - t0)); return r2;
         }
-        return router.handle(request, env);
+        const resp = await router.handle(request, env);
+        return path.startsWith('/api/') ? await withApiCacheRules(request, resp) : resp;
       }
       return env.ASSETS.fetch(request);
     } catch (err) {

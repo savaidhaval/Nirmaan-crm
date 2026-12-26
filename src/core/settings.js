@@ -1,5 +1,7 @@
 // settings.js — get/set with AES-GCM encrypt/decrypt using APP_KEY (§4.4, §5)
 
+import { tenantKey } from './tenants.js';
+
 const PLAIN_PREFIX = 'plain:';
 
 // APP_KEY -> raw AES key bytes. A valid base64/base64url 16/24/32-byte key is used as-is
@@ -20,21 +22,54 @@ function isEncrypted(v) {
   return typeof v === 'string' && v.startsWith(ENC_PREFIX);
 }
 
+// ---------- A short memory for settings ----------
+// Business rules (limits, percentages, switches) are read on almost every request and change perhaps once a month, so each
+// Worker remembers them for SETTINGS_TTL_MS. Changing a setting forgets it at once in the Worker that saved it; any other
+// Worker follows within those few seconds. Passwords, keys, tokens and the Drive connection are never remembered.
+export const SETTINGS_TTL_MS = 15000;
+const NEVER_CACHED = /password|secret|token|api_key|refresh|oauth|^storage\.|^smtp\.|^brevo\.|^email\./i;
+const settingsCache = new Map();   // company -> Map(key -> { at, text }); text is null when the setting was never saved
+
+function companySettings(env) {
+  const k = tenantKey(env);
+  if (!settingsCache.has(k)) settingsCache.set(k, new Map());
+  return settingsCache.get(k);
+}
+
+export function forgetSettings(env, key) {
+  if (key) companySettings(env).delete(key); else settingsCache.delete(tenantKey(env));
+}
+
+const HIDDEN_SETTING = /password|secret|token|api_key|refresh|oauth/i;
+
+async function plainText(env, stored) {
+  return isEncrypted(stored) ? decryptValue(env.APP_KEY, stored.substring(ENC_PREFIX.length)) : stored;
+}
+function parsed(text) {
+  if (text === null) return null;
+  try { return JSON.parse(text); } catch (e) { return text; }   // parsed afresh each time, so no caller can change the remembered copy
+}
+
 export async function getSetting(env, key) {
-  const { results } = await env.DB.prepare(
-    'SELECT value_json FROM settings WHERE key = ?'
-  ).bind(key).all();
-  if (!results || results.length === 0) return null;
-  const row = results[0];
-  let val = row.value_json;
-  if (isEncrypted(val)) {
-    val = await decryptValue(env.APP_KEY, val.substring(ENC_PREFIX.length));
-  }
-  try {
-    return JSON.parse(val);
-  } catch (e) {
-    return val;
-  }
+  const keep = !NEVER_CACHED.test(key);
+  const mine = companySettings(env);
+  const hit = keep ? mine.get(key) : null;
+  if (hit && Date.now() - hit.at < SETTINGS_TTL_MS) return parsed(hit.text);
+  const row = await env.DB.prepare('SELECT value_json FROM settings WHERE key = ?').bind(key).first();
+  const text = row ? await plainText(env, row.value_json) : null;
+  if (keep) mine.set(key, { at: Date.now(), text });
+  return parsed(text);
+}
+
+// Every saved setting in one read, for the Settings screen. Secrets are shown as [hidden].
+export async function getAllSettings(env) {
+  const { results } = await env.DB.prepare('SELECT key, value_json FROM settings').all();
+  const out = {};
+  await Promise.all(results.map(async (r) => {
+    if (HIDDEN_SETTING.test(r.key)) { out[r.key] = '[hidden]'; return; }
+    try { out[r.key] = parsed(await plainText(env, r.value_json)); } catch (e) { out[r.key] = '[unreadable]'; }
+  }));
+  return out;
 }
 
 export async function setSetting(env, key, value, updatedBy) {
@@ -46,10 +81,12 @@ export async function setSetting(env, key, value, updatedBy) {
      VALUES (?, ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at`
   ).bind(key, encrypted, updatedBy, now).run();
+  forgetSettings(env, key);
 }
 
 export async function deleteSetting(env, key) {
   await env.DB.prepare('DELETE FROM settings WHERE key = ?').bind(key).run();
+  forgetSettings(env, key);
 }
 
 async function encryptValue(appKeyB64, plaintext) {

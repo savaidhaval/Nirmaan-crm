@@ -559,3 +559,17 @@ body.hc .task-row.late { border-left-width: 8px !important; }
   .appr-actions .btn { flex: 1 1 44%; }
   .appr-open { margin-left: 0; flex: 1 1 100% !important; }
 }
+
+/* ---- Speed ---- */
+/* Long lists (public/speed.js marks the cards): what is far below the screen waits, and comes in by the batch as you scroll.
+   They stay in the page, and printing shows every one. Cards already shown but off the screen are not redrawn. */
+.main [data-later] { display: none !important; }
+.main .long-list > .card { content-visibility: auto; contain-intrinsic-size: auto 104px; }
+.long-list-end { height: 1px; }
+@media print { .main [data-later] { display: revert !important; } .main .long-list > .card { content-visibility: visible; } }
+/* A button whose save is still on its way */
+button[aria-busy="true"] { opacity: .6; cursor: progress; }
+.update-bar { position: fixed; left: 12px; right: 12px; margin: 0 auto; max-width: 460px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 85; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 14px 16px; border-radius: 14px; background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.update-bar span { flex: 1 1 200px; }
+.update-bar .btn { min-height: 48px; white-space: nowrap; }

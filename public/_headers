@@ -8,6 +8,20 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Fonts never change under the same name; photos and logos rarely do. Page files (js, css, html) keep Cloudflare's default:
+# the browser checks each time and downloads only what changed.
+/identity/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/img/photos/*
+  Cache-Control: public, max-age=2592000
+
+/identity/*.png
+  Cache-Control: public, max-age=604800
+
+/icons/*
+  Cache-Control: public, max-age=604800
+
 /s/*
   Cache-Control: no-store
 

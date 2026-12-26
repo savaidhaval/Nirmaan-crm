@@ -144,6 +144,8 @@ const ME_KEY = 'nirmaan.me';
 const _loadUser22 = loadUser;
 loadUser = async function () {
   let reachable = true;
+  // who is signed in is asked for at the same moment as the connection check, not after it (public/ui.js shares the answer)
+  api('/api/auth/me').catch(() => {}); if (localStorage.getItem('nirmaan.me')) api('/api/branding').catch(() => {});
   try { const ctl = new AbortController(); const t0 = setTimeout(() => ctl.abort(), 4000); await fetch('/api/health', { signal: ctl.signal, cache: 'no-store' }); clearTimeout(t0); } catch (e) { reachable = false; }
   if (!reachable) {
     let me = null; try { me = JSON.parse(localStorage.getItem(ME_KEY) || 'null'); } catch (e) { /* none */ }

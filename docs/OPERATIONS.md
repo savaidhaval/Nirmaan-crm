@@ -51,6 +51,8 @@ NirmaanCRM installs from the browser as a web app: Chrome or Edge (Windows, Mac,
 | Dashboard budget line looks old | Snapshot refreshes one project per hour | Wait; it catches up within a few hours. |
 | Phone shows an orange bar | Offline, or entries waiting | Tap it. "Send now" retries. Red = the server refused an entry: read the reason, then Discard. |
 | Website form says "not switched on" | TURNSTILE_SECRET / TURNSTILE_SITE_KEY missing | See "Website enquiry form" above. |
+| Bar says "A newer version is ready" | The CRM was updated while it was open | Tap Refresh now. Later is safe too; the new version opens next time. |
+| "This entry was already sent and may still be saving" | The same entry was sent twice, seconds apart | Open the list and look for it before entering it again. |
 | Install button does nothing on iPhone | iOS has no install prompt | Safari → Share → Add to Home Screen (the dialog shows the steps). |
 | A page says "Only the Owner can delete" | Delete is Owner-only | Ask the Owner; money is reversed, not deleted. |
 Checks you can run any time (developer): `node scripts/check-tables.mjs` (every table is backed up), `node scripts/restore-drill.mjs` (backup restores into an empty database and every table matches), `node scripts/query-report.mjs dev.log` (busiest requests against the 50-statement cap).
