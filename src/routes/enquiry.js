@@ -47,16 +47,11 @@ export function registerEnquiry(router, h) {
       const message = String(b.message || '').trim().slice(0, 500);
       const r = await shared.createLead(env, null, { name, phone: String(b.phone).trim(), email, project_id: proj ? proj.id : null, notes: message, consent: true, source_detail: 'enquiry form' }, { systemSource: 'website' });
       if (r.status === 409 && r.duplicate) {
-        // a repeat enquiry: no second lead; the first lead gets a note and its owner a nudge
-        const lead = await env.DB.prepare('SELECT id, name, assigned_to FROM sal_leads WHERE id = ?').bind(r.duplicate).first();
-        await env.DB.batch([
-          env.DB.prepare("INSERT INTO sal_activities (lead_id, type, note, by_user, created_at) VALUES (?, 'note', ?, NULL, ?)").bind(lead.id, `Enquired again through the website form${proj ? ' about ' + proj.name : ''}.${message ? ' Message: ' + message : ''}`, nowStr()),
-          ...(lead.assigned_to ? [env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(lead.assigned_to, `${lead.name} enquired again`, 'They filled in the website form again. Call them today.', 'sales', nowStr())] : []),
-        ]);
+        await shared.repeatLead(env, r.duplicate, { where: 'the website form', project: proj ? proj.name : '', message });
         return json({ ok: true, data: { received: true } });
       }
       if (r.status !== 200) return bad(r.error || 'Something went wrong. Please try again.', r.status === 400 ? 400 : 500);
-      if (r.assignee) await env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(r.assignee, `New website enquiry: ${name.slice(0, 60)}`, 'Call within the hour.', 'sales', nowStr()).run();
+      await shared.tellLead(env, r.assignee, `New website enquiry: ${name.slice(0, 60)}`, 'Call within the hour.', 'sales');
       return json({ ok: true, data: { received: true } });
     } catch (e) { return serverError(e, 'enquiry'); }
   });

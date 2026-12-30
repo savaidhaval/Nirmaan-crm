@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Leads from ssavai.com (docs/LEADS_FROM_WEBSITE.md). No database change.
+  - Website enquiries for Ssavai Apartments, Ssavai Sunshine and Odina can arrive as leads through the signed lead address.
+  - **A new lead is never silent.** While there is no salesperson to give it to, every Owner is told.
+  - **A second enquiry from the same number is no longer dropped** on the signed address: the first lead gets a note, as the public form already did.
+  - A lead that failed half-way can be sent again; before, the second try was taken for a repeat and lost.
+  - Tests `tests/website_leads.mjs` (CI).
 - Production readiness, section 5 of 5: reliability (Dhaval's checklist, Dec 2026; table in `docs/PRODUCTION_READINESS.md`). Migration 0072.
   - **One failing background job no longer stops the others.** Failures wait on a list, close by themselves when the job works again, and the Owner is told.
   - **System check** on the Owner's Storage screen: last job run, last backup, faults with Run again, unsent emails with Send again.

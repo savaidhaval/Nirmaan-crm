@@ -64,6 +64,20 @@ export function registerSalesOps(router, h) {
 
   shared.createLead = createLead;
 
+  // Tells the person a lead went to. With no salesperson to give it to, every Owner is told, so a new lead is never silent.
+  async function tellLead(env, assignee, title, body, link) {
+    const ids = assignee ? [assignee] : ((await env.DB.prepare("SELECT id FROM users WHERE role = 'owner' AND active = 1 AND deleted_at IS NULL").all()).results || []).map((u) => u.id);
+    if (ids.length) await env.DB.batch(ids.map((id) => env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(id, title, body, link, nowStr())));
+  }
+
+  // The same person enquires again: no second lead; the first one gets a note and its owner is told.
+  async function repeatLead(env, leadId, { where, project, message }) {
+    const lead = await env.DB.prepare('SELECT id, name, assigned_to FROM sal_leads WHERE id = ?').bind(leadId).first();
+    await env.DB.prepare("INSERT INTO sal_activities (lead_id, type, note, by_user, created_at) VALUES (?, 'note', ?, NULL, ?)").bind(lead.id, `Enquired again through ${where}${project ? ' about ' + project : ''}.${message ? ' Message: ' + String(message).slice(0, 500) : ''}`, nowStr()).run();
+    await tellLead(env, lead.assigned_to, `${lead.name} enquired again`, `They enquired again through ${where}. Call them today.`, 'sales');
+  }
+  shared.tellLead = tellLead; shared.repeatLead = repeatLead;
+
   router.post('/api/sales/leads', async (req, env) => withAuth(req, env, 'sales', 'C', async (req, env) => {
     try {
       const r = await createLead(env, req.user, await req.json());
@@ -616,7 +630,8 @@ export function registerSalesOps(router, h) {
   }));
 
   // ---------- Lead intake webhook (portals, Meta lead ads, website forms) ----------
-  // POST /api/webhooks/leads/:source with header X-Signature = hex HMAC-SHA256(body, WEBHOOK_SECRET) and X-Timestamp (unix seconds, within 5 minutes).
+  // POST /api/webhooks/leads/:source with header X-Signature = hex HMAC-SHA256(`${X-Timestamp}.${body}`, WEBHOOK_SECRET) and X-Timestamp (unix seconds, within 5 minutes).
+  // ssavai.com sends its enquiries here (source "website"), see docs/LEADS_FROM_WEBSITE.md.
   router.post('/api/webhooks/leads/:source', async (req, env) => {
     try {
       if (!env.WEBHOOK_SECRET) return json({ ok: false, error: 'Webhook intake is not configured.' }, 503);
@@ -636,12 +651,20 @@ export function registerSalesOps(router, h) {
       const evId = `${source}:${body.id || sig}`;
       if (await env.DB.prepare('SELECT id FROM webhook_seen WHERE id = ?').bind(evId).first()) return json({ ok: true, data: { duplicate: true } });
       await env.DB.prepare('INSERT INTO webhook_seen (id, source) VALUES (?, ?)').bind(evId, source).run();
-      const proj = body.project_code ? await env.DB.prepare('SELECT id FROM projects WHERE code = ? AND deleted_at IS NULL').bind(String(body.project_code)).first() : null;
-      const r = await createLead(env, null, { name: body.name, phone: body.phone, email: body.email, project_id: proj ? proj.id : null, source_detail: body.campaign || body.source_detail, config_pref: body.config || body.config_pref, consent: !!body.consent, notes: body.message }, { systemSource: source });
-      if (r.status === 409) return json({ ok: true, data: { duplicate: true } });
-      if (r.status !== 200) return json({ ok: false, error: r.error }, r.status);
-      if (r.assignee) await env.DB.prepare('INSERT INTO notifications (user_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?)').bind(r.assignee, `New ${source} lead: ${String(body.name).slice(0, 60)}`, 'Call within the hour.', `lead#${r.id}`, nowStr()).run();
-      return json({ ok: true, data: { id: r.id } });
+      // A failure below takes the mark away again, so the sender's next try is not mistaken for a repeat and the lead lost.
+      const forget = () => env.DB.prepare('DELETE FROM webhook_seen WHERE id = ?').bind(evId).run();
+      try {
+        const proj = body.project_code ? await env.DB.prepare('SELECT id, name FROM projects WHERE code = ? AND deleted_at IS NULL').bind(String(body.project_code)).first() : null;
+        const consentAt = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(String(body.consent_at || '')) ? body.consent_at : null;   // when the person ticked the box, if the sender knows
+        const r = await createLead(env, null, { name: body.name, phone: body.phone, email: body.email, project_id: proj ? proj.id : null, source_detail: body.campaign || body.source_detail, config_pref: body.config || body.config_pref, consent: !!body.consent, consent_at: body.consent ? consentAt : null, notes: body.message }, { systemSource: source });
+        if (r.status === 409) {
+          await repeatLead(env, r.duplicate, { where: source === 'website' ? 'the website' : source, project: proj ? proj.name : '', message: body.message });
+          return json({ ok: true, data: { duplicate: true, id: r.duplicate } });
+        }
+        if (r.status !== 200) { await forget(); return json({ ok: false, error: r.error }, r.status); }
+        await tellLead(env, r.assignee, `New ${source} lead: ${String(body.name).slice(0, 60)}`, 'Call within the hour.', `lead#${r.id}`);
+        return json({ ok: true, data: { id: r.id } });
+      } catch (e) { await forget().catch(() => {}); throw e; }
     } catch (e) { return serverError(e, 'webhook'); }
   });
 }
