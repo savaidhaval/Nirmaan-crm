@@ -675,6 +675,7 @@ const SETTING_LABELS = {
   'red.demolition_proofs': ['Redevelopment: site proofs needed before a demolition work order is approved (separate with ; from: electricity; water; gas; tree_noc; barricade). Leave empty for all five', 'text'],
   'red.oc_grace_days': ['Redevelopment: days after the OC date when transit rent stops (default 30). Confirm the PAAA wording with your advocate', 'number'],
   'apr.alert_days': ['Approvals: days before an expiry when everyone is reminded, separated by commas (default 30,15,7). Confirm renewal lead times with your architect', 'text'],
+  'privacy.erase_leads_months': ['Website enquiries are erased this many months after the last contact, unless the person booked (24 = as our privacy notice says; 12 is the least; 0 = never). This cannot be undone', 'number'],
   'bank.keep_days': ['Bank statement lines that nobody matched are deleted after this many days (default 90)', 'number'],
   'drawing.ack_hours': ['Remind site users who have not confirmed a new drawing after this many hours (default 24)', 'number'],
   'fea.review_days': ['Remind the Owner and PM to refresh a project\'s feasibility study after this many days (default 90)', 'number'],

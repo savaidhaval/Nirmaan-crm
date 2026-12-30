@@ -71,7 +71,7 @@ import { registerBudget, checkHeadOver, headBelongsToProject, headsOnPo, boqItem
 import { registerContractors, raDueSweep, activeContractorsForProject, contractorNames, woItemsForDrawing, woInProject, approvedWosForProject, boqProgressCon } from './routes/contractors.js';
 import { registerMfa, mfaChallenge } from './routes/mfa.js';
 import { registerImporter } from './routes/importer.js';
-import { registerPrivacy } from './routes/privacy.js';
+import { registerPrivacy, eraseOldLeads } from './routes/privacy.js';
 import { registerSignup } from './routes/signup.js';
 import { registerDelete } from './routes/delete.js';
 import { registerClearLogs } from './routes/clearlogs.js';
@@ -732,7 +732,7 @@ const EDITABLE_SETTINGS = ['sales.possession_notice_days', 'hv.link_days', 'hv.t
   'demand.due_days_after_milestone', 'share.default_expiry_days', 'share.default_max_views', 'files.brochure_max_mb', 'branding.apply_colours_to_app',
   'brochure.price_list_default_audience', 'storage.warn_percent', 'sales.max_holds_per_user', 'sales.max_discount_bp', 'sales.pm_max_discount_bp',
   'interest.rate_bp', 'interest.grace_days', 'interest.enabled', 'security.require_mfa_roles', 'tax.stamp_duty_bp', 'tax.metro_cess_bp', 'tax.women_concession_bp', 'tax.registration_bp', 'tax.registration_cap_paise', 'tax.gst_bp',
-  'con.enabled', 'con.pm_approval_limit_paise', 'con.gst_bp', 'con.tds_bp', 'con.compliance_gate', 'budget.gst_basis', 'petty.low_balance_paise', 'ai.enabled', 'ai.daily_limit', 'ai.model', 'rera.designated_pct_bp', 'fea.review_days', 'red.member_doc_checklist', 'red.rent_due_day', 'red.oc_grace_days', 'red.demolition_proofs', 'red.rtgs_min_paise', 'apr.alert_days', 'bank.keep_days', 'drawing.ack_hours', 'sales.bulk_daily_limit', 'sales.bulk_chunk', 'sales.demand_link_days', 'sales.visit_objections', 'sales.visit_radius_m',
+  'con.enabled', 'con.pm_approval_limit_paise', 'con.gst_bp', 'con.tds_bp', 'con.compliance_gate', 'budget.gst_basis', 'petty.low_balance_paise', 'ai.enabled', 'ai.daily_limit', 'ai.model', 'rera.designated_pct_bp', 'fea.review_days', 'red.member_doc_checklist', 'red.rent_due_day', 'red.oc_grace_days', 'red.demolition_proofs', 'red.rtgs_min_paise', 'apr.alert_days', 'bank.keep_days', 'privacy.erase_leads_months', 'drawing.ack_hours', 'sales.bulk_daily_limit', 'sales.bulk_chunk', 'sales.demand_link_days', 'sales.visit_objections', 'sales.visit_radius_m',
   'sales.letter_signatory', 'sales.collection_account_text', 'sales.cancel_cap_bp', 'sales.refund_days', 'sales.cancel_admin_paise', 'sales.afs_gate', 'tax.tds_194ia_on', 'tax.tds_194ia_threshold_paise', 'tax.tds_194ia_bp', 'sales.receipt_backdate_days', 'sales.remind_before_days', 'sales.remind_interest_days', 'sales.bank_followup_days', 'pro.grn_gate', 'stk.wastage_alert_bp', 'stk.wastage_defaults', 'site.dpr_radius_m', 'site.dual_signoff', 'con.gst_hold', 'sales.sla_minutes', 'sales.rehold_block_hours', 'sales.lock_above_cc', 'sales.hold_needs_token', 'sales.broker_needs_confirmation', 'sales.source_lock_days', 'sales.token_cleared_hold_days', 'sales.brochure_url', 'sales.map_url',
   'sales.receipt_approval_limit_paise', 'sales.discount_pm_limit_paise', 'sales.handover_template', 'apr.designations', 'con.variation_owner_limit_paise', 'con.advance_recovery_bp', 'con.dlp_months', 'pro.tolerance_bp', 'tax.tds_no_pan_bp', 'rera.cert_valid_days', 'qa.pour_checklist', 'qa.cube_7day_pct_bp', 'dpr.activities', 'dpr.safety_checks', 'projects.start_gate', 'bd.vacate_to_plinth_months', 'bd.completion_months', 'bd.steps_79a', 'wf.escalation_owners', 'wf.escalate_after_days', 'kpi.lead_hours', 'kpi.approval_days', 'kpi.ra_days', 'kpi.snag_days'];
 
@@ -3893,6 +3893,8 @@ const EVENING = { missing_reports: { label: 'Missing site reports', run: (env) =
 // 02:00 IST: used-up codes and sessions, old read messages, database size (core/growth.js), then the backup. A failed backup is kept in backup_log.
 const NIGHTLY = {
   clean_up: { label: 'Nightly clean-up', run: async (env) => { const { bytes } = await tidyUp(env); await warnWhenBig(env, bytes, nowStr()); } },
+  // before the backup, so that night's copy no longer holds them
+  old_enquiries: { label: 'Erasing old website enquiries', run: (env) => eraseOldLeads(env, getSetting, nowStr()) },
   backup: { label: 'Night backup', run: (env) => nightlyBackup(env) },
 };
 const RUN_AGAIN = { ...HOURLY, ...MORNING, ...EVENING, ...NIGHTLY };
