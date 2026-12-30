@@ -99,16 +99,6 @@ function ageChip33(days) {
   if (days == null) return '';
   return chip(days === 0 ? 'Today' : `${days} day${days === 1 ? '' : 's'}`, days > 30 ? 'bad' : days > 7 ? 'warn' : 'info');
 }
-function myWorkHtml33(data, names) {
-  const groups = (data && data.groups) || [];
-  if (!groups.length) return '<div class="empty-state"><p>Nothing open for you right now.</p></div>';
-  return `<div class="dashboard-grid">${groups.map((g) => `<div class="card"><div class="row"><b>${esc(g.label)}</b>${chip(String(g.count), g.count > 10 ? 'warn' : 'info')}</div>
-    <p class="muted">Oldest ${g.oldest_days === 0 ? 'today' : (g.oldest_days == null ? '—' : g.oldest_days + ' days')}</p>
-    <div>${g.tasks.map((t) => `<div class="task-row${t.late ? ' late' : ''}" style="padding:8px 0;border:0;box-shadow:none;background:transparent">
-      <div class="row"><div><b>${esc(t.title || '')}</b><p class="muted">${esc(names[t.project_id] || '')}${names[t.project_id] ? ' · ' : ''}${esc(t.label || t.kind)}${t.due ? ' · due ' + esc(t.due) : ''}</p></div>${ageChip33(t.age_days)}</div>
-      <button class="btn small" data-mw-open="${esc(t.route)}" data-mw-project="${t.project_id}">Open</button></div>`).join('')}</div>
-    ${g.count > g.tasks.length ? `<p class="muted">+${g.count - g.tasks.length} more in Tasks</p>` : ''}</div>`).join('')}</div>`;
-}
 function wireMyWork33(root) {
   root.querySelectorAll('[data-mw-open]').forEach((b) => { b.onclick = () => { if (b.dataset.mwProject) setScopeProject(b.dataset.mwProject); navigate(b.dataset.mwOpen); }; });
 }
@@ -123,14 +113,16 @@ async function renderWelcome(main) {
   if (!$('wl-load')) return;
   const org = orgGroupsFor(currentUser.role);
   const owner = currentUser.role === 'owner', mgr = ['owner', 'pm'].includes(currentUser.role);
-  const projCard = (p) => `<button class="card proj-card" data-pick="${p.id}"><b>${esc(p.name)}</b><p class="muted">${esc(p.code || '')} · ${esc(typeLabel33(p))}${p.status && p.status !== 'planning' ? ' · ' + esc(String(p.status).replace(/_/g, ' ')) : ''}</p><span class="btn small btn-primary">Open</span></button>`;
-  const orgHtml = org.map(([name, items]) => `<div class="card"><b>${esc(t(name))}</b><div class="row-btns">${items.map((i) => `<button class="btn small" data-org="${i.route}">${esc(t(i.label))}</button>`).join('')}</div></div>`).join('');
+  const projCard = (p) => `<button class="card proj-card" data-pick="${p.id}"><b>${esc(p.name)}</b><p class="muted">${esc(p.code || '')} · ${esc(typeLabel33(p))}${p.status && p.status !== 'planning' ? ' · ' + esc(String(p.status).replace(/_/g, ' ')) : ''}</p><span class="btn small">Open</span></button>`;
+  const L = FLOW.layout(), company = [...L.rows, ...L.areas.filter((a) => !FLOW.inProject(a)).map((a) => ({ route: FLOW.count(a.now) === 1 ? a.now[0][1][0].route : FLOW.areaRoute(a.key), label: a.name, about: a.about, icon: a.icon, tone: a.key }))];
+  const orgHtml = company.length ? `<div class="fl-list">${company.map((r) => FLOW.rowHtml(r, r.tone)).join('')}</div>` : '';
   main.innerHTML = `<h1>${greet}, ${esc(first)}</h1><p class="help">${esc(currentUser.role)} · ${esc(new Date(Date.now() + 19800000).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }))}</p>
-    <h2>Choose your project</h2><p class="muted">Open one project. Inside it you see only that project's work, money and files.</p>
+    <h2>Choose your project</h2>
     ${projects.length ? `<div class="grid">${projects.map(projCard).join('')}</div>` : `<div class="empty-state"><p>${mgr ? 'No project yet. A project starts from Business Development once the society appoints us, or when land is bought.' : 'You are not on any project yet. Ask the Owner to add you.'}</p>${org.some(([, i]) => i.some((x) => x.route === 'bd')) ? '<button class="btn btn-primary" data-org="bd">Open Business Development</button>' : ''}</div>`}
     ${orgHtml ? `<h2>Company</h2>${orgHtml}` : ''}`;
   main.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => { setScopeProject(b.dataset.pick); navigate('home'); }; });
   main.querySelectorAll('[data-org]').forEach((b) => { b.onclick = () => navigate(b.dataset.org); });
+  FLOW.go(main);
   if (owner) {   // everyone except the Owner sees only the projects they are on: say who is on none
     try {
       const un = (await api('/api/access/unassigned')).data;
@@ -150,18 +142,27 @@ async function renderProjectHome(main) {
   const pending = notStarted33(p), w = START_WHAT33(p), mgr = ['owner', 'pm'].includes(currentUser.role);
   // the modules this role would get once the project starts, shown greyed until then
   const later = pending ? (() => { const keep = p.start_basis; p.start_basis = null; try { return projectModulesFor(currentUser.role).filter(([g]) => !mods.some(([m]) => m === g)); } finally { p.start_basis = keep; } })() : [];
-  const blurb = { '1.': 'Approvals, redevelopment, site readiness', '2.': 'Leads, inventory, brochures', '3.': 'Site, drawings, procurement, contractors', '4.': 'Demands, RERA account, bank, reports', '5.': 'Possession, handover and snags' };
+  const L = FLOW.layout(), quick = FLOW.jobs().slice(0, 4), areas = L.areas.filter(FLOW.inProject);
+  const cover = { land: 'card-land', sales: 'card-sales', site: 'card-site', money: 'card-accounts', handover: 'card-possession' };
+  const areaGo = (a) => (FLOW.count(a.now) === 1 ? a.now[0][1][0].route : FLOW.areaRoute(a.key));
+  const wide = window.matchMedia('(min-width: 900px)').matches;
+  const next = work ? work.groups.flatMap((g) => g.tasks.map((x) => ({ ...x, group: g.label }))).sort((x, y) => (y.late ? 1 : 0) - (x.late ? 1 : 0) || (y.age_days || 0) - (x.age_days || 0)) : [];
+  const open = work ? work.groups.reduce((n, g) => n + g.count, 0) : 0;
+  const nextHtml = !work ? '<div class="empty-state"><p>Could not load the next actions right now.</p></div>'
+    : !next.length ? '<div class="fl-list fl-done"><span class="fl-ico">' + icon('approve') + '</span><span><b>Nothing is waiting for you</b><br><span class="muted">New work shows up here by itself.</span></span></div>'
+      : `<div class="fl-list">${next.slice(0, 5).map((x) => `<button type="button" class="fl-row plain" data-mw-open="${esc(x.route)}" data-mw-project="${x.project_id}"><span class="tx"><b>${esc(x.title || '')}</b><small>${esc(x.label || x.kind)}${x.due ? ' · due ' + esc(x.due) : ''}</small></span>${ageChip33(x.age_days)}${icon('chev')}</button>`).join('')}</div>`;
   const basis = { appointment_letter: 'appointment letter', land_purchase: 'sale deed', da_registered: 'development agreement' };
-  main.innerHTML = `<button class="btn small" id="ph-back">← All projects</button><h1>${esc(p.name)}</h1><p class="help">${esc(p.code || '')} · ${esc(typeLabel33(p))}${p.started_on && basis[p.start_basis] ? ` · started ${esc(p.started_on)} (${basis[p.start_basis]}${p.start_ref ? ' ' + esc(p.start_ref) : ''})` : ''}</p>
+  main.innerHTML = `<div class="fl-cover"><img src="/img/photos/home-800.webp" srcset="/img/photos/home-800.webp 800w, /img/photos/home.webp 1600w" sizes="(min-width: 900px) 70vw, 100vw" alt=""><div><h1>${esc(p.name)}</h1><p>${esc(p.code || '')} · ${esc(typeLabel33(p))}${p.started_on && basis[p.start_basis] ? ` · started ${esc(p.started_on)} (${basis[p.start_basis]}${p.start_ref ? ' ' + esc(p.start_ref) : ''})` : ''}</p></div></div>
     ${pending ? `<div class="card task-row late" id="ph-start"><b>Not started yet</b><p>${esc(w.why)} Until then only Land &amp; Approvals is open.</p>
       ${mgr ? `<button class="btn btn-primary" id="ph-start-btn">${esc(w.btn)}</button>` : `<p class="muted">The Owner or the PM records ${esc(w.paper)}.</p>`}</div>` : ''}
-    <h2>Next actions</h2>
-    ${work ? myWorkHtml33(work, { [p.id]: p.name }) : '<div class="empty-state"><p>Could not load the next actions right now.</p></div>'}
-    ${mods.length ? mods.map(([name, items]) => `<div class="card"><b>${esc(name)}</b><p class="muted">${esc(blurb[name.slice(0, 2)] || '')}</p><div class="row-btns">${items.map((i) => `<button class="btn small" data-go="${i.route}">${esc(t(i.label))}</button>`).join('')}</div></div>`).join('') : (later.length ? '' : '<div class="empty-state"><p>Nothing in this project is open to your role yet.</p></div>')}
+    ${quick.length ? `<div class="fl-quick">${quick.map((j, i) => `<button type="button" class="fl-q" data-quick="${i}">${icon(j.icon)}<span>${esc(j.t)}</span></button>`).join('')}</div>` : ''}
+    <div class="fl-head"><h2>Next for you</h2>${open > 5 && L.pairs.some((x) => x.items.some((i) => i.route === 'tasks')) ? `<button type="button" class="fl-link" data-fl-go="tasks">See all ${open}</button>` : ''}</div>
+    ${nextHtml}
+    ${areas.length ? `<div class="fl-head"><h2>Areas</h2></div>${wide ? `<div class="fl-tiles">${areas.map((a) => `<button type="button" class="fl-tile" data-fl-go="${areaGo(a)}"><img src="/img/photos/${cover[a.key]}-800.webp" alt="" loading="lazy"><span class="tx"><b>${esc(a.name)}</b><small>${esc(a.about)}</small></span></button>`).join('')}</div>`
+    : `<div class="fl-list">${areas.map((a) => FLOW.rowHtml({ route: areaGo(a), label: a.name, about: a.about, icon: a.icon }, a.key)).join('')}</div>`}` : (later.length ? '' : '<div class="empty-state"><p>Nothing in this project is open to your role yet.</p></div>')}
     ${later.map(([name]) => `<div class="card locked" aria-disabled="true" style="opacity:.6"><b>🔒 ${esc(name)}</b><p class="muted">Opens when the project starts.</p></div>`).join('')}`;
-  $('ph-back').onclick = () => navigate('welcome');
-  main.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => navigate(b.dataset.go); });
-  wireMyWork33(main);
+  FLOW.go(main); wireMyWork33(main);
+  main.querySelectorAll('[data-quick]').forEach((b) => { b.onclick = () => FLOW.start(quick[Number(b.dataset.quick)]); });
   if ($('ph-start-btn')) $('ph-start-btn').onclick = async () => {
     const v = await openForm({ title: w.btn, intro: w.why, fields: [{ name: 'started_on', label: w.date, type: 'date', required: true, value: todayStr() }, { name: 'start_ref', label: w.ref, required: true }, { name: 'file', label: w.file, type: 'file', required: true }] });
     if (!v) return;

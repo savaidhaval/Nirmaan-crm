@@ -32,6 +32,9 @@
   --badge: #C9190B;              /* count on the bell, white text */
   --focus: #0B57D0;              /* the ring around what the keyboard is on */
 
+  /* ---- the colour of each area's icon, white drawing on it (flow.css) ---- */
+  --area-land: var(--ap-navy); --area-sales: var(--ap-accent); --area-site: #8A5A00; --area-money: #166A39; --area-handover: #5B4BB7; --area-you: #5E5E63;
+
   /* ---- shape and size ---- */
   --radius: 18px; --btn-h: 48px; --sidebar-w: 276px;
   --shadow: 0 0 0 1px rgba(0, 0, 0, .05); --shadow-lg: 0 18px 60px rgba(0, 0, 0, .2);

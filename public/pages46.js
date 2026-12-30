@@ -81,51 +81,7 @@
     Admin: '/img/photos/card-admin.webp',
   };
 
-  function getSubNavRoutes(route) {
-    if (typeof NAV_MODULES === 'undefined' || !currentUser || typeof sidebarItems !== 'function') return [];
-    const allowed = new Map();
-    sidebarItems(currentUser.role).flatMap(([, items]) => items).forEach((i) => allowed.set(i.route, i));
-    const mod = NAV_MODULES.find(([, , rs]) => rs.includes(route));
-    if (mod) return mod[2].map((r) => allowed.get(r)).filter(Boolean);
-    return [];
-  }
-
-  function paintBanner() {
-    if (typeof currentUser === 'undefined' || !currentUser) return;
-    const content = document.querySelector('.content');
-    const main = $('app-main');
-    if (!content || !main) return;
-
-    let wrap = $('ls-module-hero');
-    if (!wrap) {
-      wrap = document.createElement('div');
-      wrap.id = 'ls-module-hero';
-      content.insertBefore(wrap, main);
-    }
-
-    const page = typeof currentPage !== 'undefined' ? currentPage : 'home';
-    const meta = ROUTE_META[page] || ROUTE_META.home;
-    const subs = getSubNavRoutes(page);
-
-    wrap.innerHTML = `<div class="ls-hero-card">
-      <div class="ls-hero-copy">
-        <div>
-          <span class="ls-eyebrow">${esc(meta.mod)}</span>
-          <h2 class="ls-hero-title" style="margin-top:8px">${esc(t(meta.title))}</h2>
-          <p class="ls-hero-desc" style="margin-top:4px">${esc(meta.desc)}</p>
-        </div>
-        ${subs.length > 1 ? `<div class="ls-sub-pills">${subs.map((s) => `<button type="button" class="ls-sub-pill${s.route === page ? ' on' : ''}" data-lsnav="${esc(s.route)}">${esc(t(s.label))}</button>`).join('')}</div>` : ''}
-      </div>
-      <div class="ls-hero-media">
-        <img src="${esc(meta.img.replace('.webp', '-800.webp'))}" srcset="${esc(meta.img.replace('.webp', '-800.webp'))} 800w, ${esc(meta.img)} 1600w" sizes="(min-width: 900px) 40vw, 100vw" alt="${esc(meta.title)}" loading="lazy">
-        <span class="ls-media-tag">${esc(meta.tag)}</span>
-      </div>
-    </div>`;
-
-    wrap.querySelectorAll('[data-lsnav]').forEach((b) => {
-      b.onclick = () => navigate(b.dataset.lsnav);
-    });
-  }
+  window.SCREEN_PHOTOS = Object.fromEntries(Object.entries(ROUTE_META).map(([r, m]) => [r, m.img]));   // shown on the area pages (flow.js)
 
   function enhanceCards() {
     const main = $('app-main');
@@ -159,7 +115,6 @@
     const _ra46 = renderApp;
     renderApp = function () {
       const res = _ra46.apply(this, arguments);
-      paintBanner();
       setTimeout(enhanceCards, 40);
       return res;
     };

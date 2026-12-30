@@ -283,7 +283,7 @@ async function projectQuick(id) {
 // ======================= Approvals: capital letters, AutoDCR, file movement, steps =======================
 renderApprovals = function (main) {
   const canC = isMgr23();
-  main.innerHTML = `<h1>Approvals &amp; Compliance</h1><p class="help">Dates are reminders only. Confirm deadlines with your architect and CA.</p>
+  main.innerHTML = `<h1>Permissions</h1><p class="help">Dates are reminders only. Confirm deadlines with your architect and CA.</p>
     <div class="field"><label>Project</label><select id="apr-p"></select></div><div id="apr-dcr"></div>
     ${canC ? '<button class="btn btn-primary" id="apr-new" style="margin-bottom:16px">+ Add approval</button>' : ''}<div id="approvals-list">Loading...</div>`;
   projectOptions().then((opts) => {

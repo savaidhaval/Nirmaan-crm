@@ -28,9 +28,9 @@ function approvalAmount(it) {
   return '';
 }
 
-async function renderApprovals(main) {
+async function renderApproveInbox(main) {
   main.innerHTML = `<div class="appr-wrap">
-    <div class="appr-head"><h1>Approvals</h1><span class="chip" id="appr-count">...</span></div>
+    <div class="appr-head"><h1>Waiting on you</h1><span class="chip" id="appr-count">...</span></div>
     <p class="help">Everything waiting on you, oldest first. Approve, check or reject here; each tap uses the same rule and the same record as the full screen.</p>
     <div id="appr-cover"></div>
     <div class="appr-filters" id="appr-filters"></div>
@@ -162,7 +162,7 @@ async function renderApprovals(main) {
     if (card) { card.scrollIntoView({ block: 'center' }); card.classList.add('focus'); }
   }
 }
-PAGES.approve = (main) => renderApprovals(main);
+PAGES.approve = (main) => renderApproveInbox(main);   // its own name: "renderApprovals" is the permissions screen (IOD, CC, NOC) in pages23.js
 Object.assign(ROUTE_TITLES, { approve: 'Approvals' });
 Object.assign(ICONS, { approve: 'M9 12l2 2 4-4M7 4h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6a2 2 0 012-2z' });
 

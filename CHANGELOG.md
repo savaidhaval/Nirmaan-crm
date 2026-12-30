@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- Apple-style redesign and a simpler way to move around (Dhaval, Dec 2026). Screens only: no database change, no new API route, no extra database query.
+  - **Screens are sorted by job.** Inside a project: Land & Approvals, Sales, Site, Money, Handover. For the company: People, Library, Settings, You. The side bar shows these areas (about 10 rows; the Owner had 41), an area page shows its screens with a plain line about each, and a switch above a screen opens the screens beside it.
+  - **New button** (side bar on a computer, middle of the tab bar on a phone). It starts a daily job in two taps: site report, lead, snag, purchase order, buyer payment and so on. Each person sees only the jobs of their role.
+  - **To do** holds what waits for you and all open work. **Overview** holds today's figures and the charts.
+  - **One main button per screen**, a second where it helps, the rest behind **More**. Long screens (Sales, Purchases, Site, Store, Contractors) show one part at a time. Long help shows one line; tap More to read it.
+  - **Project home**: cover photo, four quick jobs, what to do next, and the areas. The large banner that filled half of every phone screen is gone.
+  - **Search** also finds screens and jobs ("new lead", "petty cash"). Ctrl+K opens it on a computer.
+  - Fixed: the **Permissions** screen (IOD, CC, NOC, AutoDCR) could not be opened since PR 59, because a newer screen used the same internal name. It is back under Land & Approvals.
+  - Fixed: the **Expiry dates** screen was in no menu since the menu was regrouped. It is under Land & Approvals too.
+  - Files: new `public/flow.js`, `public/flow.css`, `tests/flow.mjs`; changed `pages.js`, `pages2.js`, `pages23.js`, `pages31.js`, `pages33.js`, `pages46.js`, `pages48.js`, `access.js`, `tokens.css`, `index.html`, `sw.js`.
 - Flats sold before the CRM was used (Dhaval, Dec 2026: Ssavai Sunshine 401, 402, 601). No database change.
   - A flat marked sold without a booking shows as Booked on the building chart; before, it showed as Available.
   - The Owner or PM can open such a flat and press "Add the buyer" to enter its booking. A flat still takes one active booking only. Tests in `tests/reports.mjs`.
@@ -20,7 +30,7 @@
   - **One failing background job no longer stops the others.** Failures wait on a list, close by themselves when the job works again, and the Owner is told.
   - **System check** on the Owner's Storage screen: last job run, last backup, faults with Run again, unsent emails with Send again.
   - **A broken screen says so** and offers Try again and Go to Home, instead of a blank page.
-  - **Alarm.** https://crm.ssavai.com/health tells whether the CRM is really working; GitHub asks every 15 minutes and emails when it is not.
+  - **Alarm.** https://crm.ssavai.com/health tells whether the CRM is really working; GitHub asks about every 3.5 hours (GitHub starts free schedules late) and emails when it is not.
   - The alarm and the check after a release no longer mistake Cloudflare's robot check for a broken CRM (`scripts/live-check.mjs`).
   - **Safer releases.** A restore point is noted before the database changes, and the live CRM is checked after. CI refuses a migration that removes anything.
   - **The Tally bridge stops cleanly**, and no longer sends a voucher twice when Tally is closed half-way through a batch.
