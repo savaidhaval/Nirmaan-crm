@@ -268,7 +268,9 @@ export function registerSalesOps(router, h) {
       if (!name) return json({ ok: false, error: 'Customer name is required.' }, 400);
       const manager = MANAGER.includes(user.role);
       if (unit.status === 'held' && !manager && unit.hold_by !== user.user_id) return json({ ok: false, error: 'This flat is on hold for someone else.' }, 409);
-      if (!['available', 'held'].includes(unit.status)) return json({ ok: false, error: unit.status === 'booked' ? 'This unit is already booked.' : 'This flat is not available.' }, 409);
+      // A flat marked sold without a booking (sold before the CRM was used): the Owner or PM can still enter its buyer. One active booking per flat is kept by the database.
+      const soldBefore = manager && unit.status === 'booked' && !(await env.DB.prepare("SELECT 1 AS x FROM sal_bookings WHERE unit_id = ? AND status <> 'cancelled' AND deleted_at IS NULL").bind(unit.id).first());
+      if (!soldBefore && !['available', 'held'].includes(unit.status)) return json({ ok: false, error: unit.status === 'booked' ? 'This unit is already booked.' : 'This flat is not available.' }, 409);
 
       const list = unit.price_paise + (unit.floor_rise_paise || 0);
       // A booking can take its price from an approved cost sheet: the discount was already approved there, so the per-role limit below is skipped.
@@ -321,8 +323,8 @@ export function registerSalesOps(router, h) {
       }
 
       // Atomic claim: only one caller can flip this unit; everyone else gets 0 changes.
-      const claim = await env.DB.prepare("UPDATE sal_inventory SET status = 'booked', blocked_till = NULL, hold_by = NULL, hold_lead_id = NULL, hold_at = NULL WHERE id = ? AND deleted_at IS NULL AND (status = 'available' OR (status = 'held' AND (hold_by = ? OR ? = 1)))")
-        .bind(unit.id, user.user_id, manager ? 1 : 0).run();
+      const claim = await env.DB.prepare("UPDATE sal_inventory SET status = 'booked', blocked_till = NULL, hold_by = NULL, hold_lead_id = NULL, hold_at = NULL WHERE id = ? AND deleted_at IS NULL AND (status = 'available' OR (status = 'held' AND (hold_by = ? OR ? = 1)) OR (status = 'booked' AND ? = 1))")
+        .bind(unit.id, user.user_id, manager ? 1 : 0, soldBefore ? 1 : 0).run();
       if (!claim.meta.changes) return json({ ok: false, error: 'Someone else just booked or held this flat.' }, 409);
       claimed = { id: unit.id, status: unit.status, hold_by: unit.hold_by, hold_lead_id: unit.hold_lead_id, hold_at: unit.hold_at, blocked_till: unit.blocked_till };
 
