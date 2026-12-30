@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Flats sold before the CRM was used (Dhaval, Dec 2026: Ssavai Sunshine 401, 402, 601). No database change.
+  - A flat marked sold without a booking shows as Booked on the building chart; before, it showed as Available.
+  - The Owner or PM can open such a flat and press "Add the buyer" to enter its booking. A flat still takes one active booking only. Tests in `tests/reports.mjs`.
 - Website enquiries are erased by themselves (Dhaval, Dec 2026: the website's privacy notice promises 24 months). No database change.
   - New setting `privacy.erase_leads_months` (Settings): months after the last contact; empty or 0 = never, under 12 counts as 12. Runs at 02:00 IST, before the backup.
   - Only leads from the website. Never one with a booking, a flat on hold, token money, or a call, visit, note or follow-up since.

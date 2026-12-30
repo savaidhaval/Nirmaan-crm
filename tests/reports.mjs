@@ -29,6 +29,16 @@ ok('stacking: available/booked/registered/token-locked/rehab all present', state
 ok('stacking: sales does not see the rehab flat', !st.units.some((u) => u.id === rehab));
 ok('stacking counts and rate per sq ft', st.counts.available === 1 && st.units.find((u) => u.id === a301).rate_sqft_paise === 20000);
 ok('token-locked unit shows holder and expiry', !!st.units.find((u) => u.id === a802).holder && !!st.units.find((u) => u.id === a802).blocked_till);
+// a flat sold before the CRM was used: marked sold, no booking yet
+{ const old = await mkUnit('A', 1, '102', '1BHK'); const { execSync } = await import('node:child_process');
+  execSync(`npx wrangler d1 execute nirmaan-db --local ${process.env.D1_PERSIST_TO ? '--persist-to ' + process.env.D1_PERSIST_TO : ''} --command "UPDATE sal_inventory SET status = 'booked' WHERE id = ${old}"`, { stdio: 'pipe' });
+  const see = async () => (await o.call('GET', `/api/reports/stacking?project_id=${pid}`)).data.units.find((u) => u.id === old);
+  ok('a flat marked sold without a booking shows as booked', (await see()).state === 'booked');
+  ok('a salesperson cannot book it', (await sales.call('POST', '/api/sales/bookings', { unit_id: old, customer_name: 'zz no', token_paise: 100000 })).status === 409);
+  const late = await o.call('POST', '/api/sales/bookings', { unit_id: old, customer_name: 'zz early buyer', token_paise: 100000 });
+  ok('the Owner can add its buyer', late.status === 200 && (await see()).booking_id === late.data.id, JSON.stringify(late));
+  ok('and only once', (await o.call('POST', '/api/sales/bookings', { unit_id: old, customer_name: 'zz second', token_paise: 100000 })).status === 409);
+  await o.call('POST', `/api/sales/bookings/${late.data.id}/cancel`, { reason: 'test finished' }); await o.call('DELETE', `/api/sales/inventory/${old}`); }
 const stSite = await site.call('GET', `/api/reports/stacking?project_id=${pid}`);
 ok('site cannot open the stacking plan', stSite.status === 403);
 

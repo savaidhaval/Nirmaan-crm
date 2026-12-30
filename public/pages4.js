@@ -117,6 +117,7 @@ async function unitDrill(u) {
     <div class="row-btns">
       ${u.state === 'available' && canSell ? '<button class="btn small btn-primary" id="ud-hold">Block with token</button><button class="btn small" id="ud-book">Book</button>' : ''}
       ${u.state === 'token_locked' && canSell ? '<button class="btn small btn-primary" id="ud-book">Convert to booking</button><button class="btn small" id="ud-rel">Release</button>' : ''}${u.state === 'token_locked' && mgr ? '<button class="btn small" id="ud-ext">Extend 24h</button>' : ''}
+      ${u.state === 'booked' && !u.booking_id && mgr ? '<button class="btn small btn-primary" id="ud-book">Add the buyer</button>' : ''}
       ${u.booking_id ? '<button class="btn small btn-primary" id="ud-bk">Open booking</button>' : ''}
       <button class="btn small" id="ud-cs">Cost sheet</button>${mgr && !u.booking_id && u.state !== 'rehab' && u.state !== 'landowner' ? '<button class="btn small" id="ud-price">Change price</button>' : ''}</div>
     <div class="modal-actions"><button class="btn btn-primary" id="ud-close">Close</button></div></div>`;

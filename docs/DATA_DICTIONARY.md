@@ -11,6 +11,7 @@ Uniques such as `users.email` and `projects.code` are therefore unique per compa
 - projects.brand_id, projects.percent_complete
 - tables not in guide: brands, mfa_challenges, user_totp, user_recovery_codes, sal_interest_waivers, sal_refunds, mkt_spend, webhook_seen
 - pro_bills already has gst/tds columns; sal_inventory.category and sal_receipts.receipt_no already exist
+- sal_inventory.status = booked with no active row in sal_bookings means the flat was sold before the CRM was used and its buyer is not entered yet; an Owner or PM adds it with a normal booking
 
 ## Field-name rules checked on every request (src/core/inputs.js, Nov 2026)
 Every JSON form sent to the server is checked by field name before the route runs (top-level fields; lists of import rows are checked row by row by their own route):

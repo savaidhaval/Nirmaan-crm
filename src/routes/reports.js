@@ -34,6 +34,7 @@ export function registerReports(router, h) {
         else if (u.category === 'landowner') state = 'landowner';
         else if (u.status === 'possessed') state = 'possessed';
         else if (u.booking_id) state = u.registration_date ? 'registered' : 'booked';
+        else if (u.status === 'booked') state = 'booked';   // sold before the CRM was used: marked sold, buyer not entered yet
         else if (u.status === 'held') state = 'token_locked';
         else if (st && u.floor != null && st.ccUpto(u.wing || null) != null && u.floor > st.ccUpto(u.wing || null)) state = 'not_open';   // above the approved CC floor
         const list = u.price_paise + (u.floor_rise_paise || 0);
