@@ -139,13 +139,14 @@ async function render(d) {
       <div class="two"><div><b>Prepared for:</b> ${e(c.lead_name || 'Prospective buyer')}<br><b>Flat:</b> ${e((c.wing ? c.wing + '-' : '') + c.unit_no)}${c.type ? ', ' + e(c.type) : ''}</div>
       <div style="text-align:right"><b>Project:</b> ${e(c.project_name)}${c.rera_no ? '<br>MahaRERA ' + e(c.rera_no) : ''}<br><b>Version:</b> ${e(c.version)}<br><b>Date:</b> ${e(String(c.created_at).substring(0, 10))}</div></div>
       <table><tr><th>Particulars</th><th class="r">Amount</th></tr>
-      <tr><td>Basic price: ${e(c.area_sqft)} sq ft (${c.area_basis === 'carpet' ? 'carpet' : 'RERA carpet'}) at ${inr(c.base_rate_paise_per_sqft)} per sq ft</td><td class="r">${inr(c.base_paise)}</td></tr>
+      <tr><td>${c.all_inclusive ? 'All-inclusive price' : 'Basic price'}: ${e(c.area_sqft)} sq ft (${c.area_basis === 'carpet' ? 'carpet' : 'RERA carpet'})${c.all_inclusive ? '' : ` at ${inr(c.base_rate_paise_per_sqft)} per sq ft`}</td><td class="r">${inr(c.base_paise)}</td></tr>
       ${d.lines.map((l) => `<tr><td>${e(l.label)}</td><td class="r">${l.kind === 'discount' ? '− ' : ''}${inr(l.amount_paise)}</td></tr>`).join('')}
+      ${c.all_inclusive ? '<tr><td colspan="2"><b>How this price is made up</b></td></tr>' : ''}
       <tr><th>Agreement value</th><th class="r">${inr(c.agreement_value_paise)}</th></tr>
       <tr><td>GST @ ${(c.gst_bp / 100).toFixed(2)}%</td><td class="r">${inr(c.gst_paise)}</td></tr>
       <tr><td>Stamp duty @ ${(c.stamp_duty_bp / 100).toFixed(2)}%</td><td class="r">${inr(c.stamp_duty_paise)}</td></tr>
       <tr><td>Registration fee</td><td class="r">${inr(c.registration_paise)}</td></tr>
-      <tr><th>Total payable by the buyer</th><th class="r">${inr(c.total_paise)}</th></tr></table>
+      <tr><th>Total payable by the buyer${c.all_inclusive ? ', all inclusive' : ''}</th><th class="r">${inr(c.total_paise)}</th></tr></table>
       <div class="words">${rupeeWords(c.total_paise)}</div>
       <p style="font-size:10pt;color:#555">Taxes, stamp duty and registration charges are as per the rates on the date of this sheet and may change. Confirm with your CA / advocate.</p>`;
   } else if (d.kind === 'creditnote') {

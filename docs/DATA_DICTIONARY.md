@@ -645,3 +645,9 @@ id TEXT PK, source TEXT, seen_at TEXT
 id INTEGER PK, kind TEXT NN (job | screen), name TEXT NN (unique with kind), error TEXT, times INTEGER NN (in a row since last solved), status TEXT NN (open | solved), first_at TEXT NN, last_at TEXT NN, solved_at TEXT, solved_by INTEGER (empty when it solved itself). Written by src/core/jobs.js and POST /api/system/screen-error. Not in the backup: technical, not business records.
 - counters: `job.hourly`, `job.morning`, `job.evening`, `job.nightly` hold the time of the last run (seconds since 1970), read by /health and System check.
 - email_log: a row still "queued" after an hour (up to a day old) is marked failed and tried again.
+
+## 0073 a project's picture, and all-inclusive prices
+- projects.photo_doc_id INTEGER (documents.id, category `project_photo`, same project; empty = stock photo). projects.price_all_inclusive INTEGER NN default 0 (1 = sal_inventory.price_paise, floor rise and msp_paise already hold GST, stamp duty and registration).
+- sal_cost_sheets.all_inclusive INTEGER NN default 0 (1 = made from an all-inclusive price: base_paise is that price, list_paise and below_list_paise are all inclusive, agreement_value_paise is worked out so that agreement + GST + stamp duty + registration = total_paise).
+- sal_bookings of such a project: agreed_price_paise and list_price_paise hold the agreement value; unit_snapshot.all_inclusive_paise holds the price quoted to the buyer.
+- Routes: PUT /api/projects/:id/photo {doc_id | null} (Owner, PM; audit `photo`), PUT /api/projects/:id/price-basis {all_inclusive} (Owner; audit `price_basis`). POST /api/sales/cost-sheets takes `price_paise` for an all-inclusive project; POST /api/sales/cost-sheet takes `all_inclusive`.

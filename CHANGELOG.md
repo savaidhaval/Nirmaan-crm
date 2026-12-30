@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Real building pictures and all-inclusive prices (Dhaval, 30 Dec 2026). Migration 0073 (three new columns).
+  - **Change picture** on every project (Owner, PM): upload the building elevation or a photo; it replaces the stock photo on the project's cards. It can be removed again. Shrunk on the phone before sending; kept by the phone for a week.
+  - The Projects screen now shows its pictures (they were missing when the list arrived late).
+  - **Prices: all inclusive or plus taxes** on a project (Owner). When a project is all inclusive, the flat price already holds GST, stamp duty and registration: cost sheets, the calculator and bookings keep that total and work out the agreement value from it with the rates in Settings (confirm with your CA). Discounts and the minimum price are judged on the all-inclusive figure.
+  - Cost sheets and bookings already made, and all other projects, stay as they were. New `src/core/inclusive.js`; tests `tests/inclusive_photo.mjs` (CI).
 - Flats sold before the CRM was used (Dhaval, Dec 2026: Ssavai Sunshine 401, 402, 601). No database change.
   - A flat marked sold without a booking shows as Booked on the building chart; before, it showed as Available.
   - The Owner or PM can open such a flat and press "Add the buyer" to enter its booking. A flat still takes one active booking only. Tests in `tests/reports.mjs`.

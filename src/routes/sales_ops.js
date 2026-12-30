@@ -4,6 +4,7 @@
 import { saleBlock, holdFor } from '../core/gates.js';
 import { ccSaleBlock } from './m2gaps.js';
 import { holdTokenCheck, holdTokenInsert } from './m2step2.js';
+import { splitInclusive, isAllInclusive, sheetTaxes } from '../core/inclusive.js';
 import { afsGateOn, tds194iaApplies } from './m4gaps.js';
 
 export const LEAD_TRANSITIONS = {
@@ -280,10 +281,22 @@ export function registerSalesOps(router, h) {
         if (chk.error) return json({ ok: false, error: chk.error }, 400);
         sheet = chk.sheet;
       }
-      const agreed = sheet ? sheet.agreement_value_paise : Math.round(Number(b.agreed_price_paise) || list);
+      // All-inclusive projects: the price typed already holds GST, stamp duty and registration. The booking keeps the agreement value worked out from it
+      // (demands add GST on top), while discounts and the minimum price are judged on the all-inclusive figure, the same way the rate card is written.
+      const inclusive = sheet ? sheet.all_inclusive === 1 : await isAllInclusive(env, unit.project_id);
+      const quoted = sheet ? (inclusive ? sheet.total_paise : sheet.agreement_value_paise) : Math.round(Number(b.agreed_price_paise) || list);
+      const rate = async (key) => Math.round(Number(await getSetting(env, key)) || 0);   // read exactly as the cost sheet reads it, so both give the same agreement value
+      const gstBp = b.gst_bp !== undefined ? Number(b.gst_bp) : !inclusive ? 500 : sheet ? sheet.gst_bp : await rate('tax.gst_bp');
+      let agreed = sheet ? sheet.agreement_value_paise : quoted, listAgreement = list;
+      if (inclusive) {
+        const taxesOf = sheetTaxes(sheet ? { gstBp, stampBp: sheet.stamp_duty_bp, regFixed: sheet.registration_paise }
+          : { gstBp, stampBp: await rate('tax.stamp_duty_bp'), regBp: await rate('tax.registration_bp'), regCap: await rate('tax.registration_cap_paise') });
+        if (!sheet) agreed = splitInclusive(quoted, taxesOf).agreement;
+        listAgreement = quoted === list ? agreed : splitInclusive(list, taxesOf).agreement;
+      }
       if (!(agreed > 0) || !(list > 0)) return json({ ok: false, error: 'Agreed price is required.' }, 400);
       // Minimum selling price: below it only an Owner-approved (with approval PIN) cost sheet can price the booking.
-      if (unit.msp_paise && agreed < unit.msp_paise && !(sheet && sheet.below_msp && sheet.msp_approved_by)) return json({ ok: false, error: `${rupees(agreed)} is below this flat's minimum selling price (${rupees(unit.msp_paise)}). Make a cost sheet and get the Owner's approval with the approval PIN first.`, code: 'msp' }, 403);
+      if (unit.msp_paise && quoted < unit.msp_paise && !(sheet && sheet.below_msp && sheet.msp_approved_by)) return json({ ok: false, error: `${rupees(quoted)} is below this flat's minimum selling price (${rupees(unit.msp_paise)}). Make a cost sheet and get the Owner's approval with the approval PIN first.`, code: 'msp' }, 403);
       const token = Math.round(Number(b.token_paise) || 0);
       if (token < 0) return json({ ok: false, error: 'Invalid token amount.' }, 400);
       if (unit.status === 'held' && !(token > 0)) return json({ ok: false, error: 'Record the token amount received to convert a hold into a booking.' }, 400);
@@ -291,8 +304,8 @@ export function registerSalesOps(router, h) {
 
       // Discounts: reason always; above the rep's limit a manager must make the booking
       let discountBp = 0; let approvedBy = null;
-      if (agreed < list) {
-        discountBp = Math.round((list - agreed) * 10000 / list);
+      if (quoted < list) {
+        discountBp = Math.round((list - quoted) * 10000 / list);
         if (sheet) approvedBy = sheet.approved_by;
         else {
           if (String(b.discount_reason || '').trim().length < 5) return json({ ok: false, error: 'Give a reason for the discount (price is below the rate card).' }, 400);
@@ -304,7 +317,6 @@ export function registerSalesOps(router, h) {
 
       const stages = (await env.DB.prepare('SELECT * FROM sal_plan_stages WHERE project_id = ? AND retired = 0 ORDER BY sort_order, id').bind(unit.project_id).all()).results;
       if (stages.length && stages.reduce((t, s) => t + s.pct_bp, 0) !== 10000) return json({ ok: false, error: 'The payment plan stages must total 100% before booking.' }, 400);
-      const gstBp = b.gst_bp !== undefined ? Number(b.gst_bp) : 500;
       // The broker is whoever registered the lead (locked at registration). A booking inherits it; tagging a different broker afterwards needs the Owner and a written reason.
       const asked = b.channel_partner_id && (await env.DB.prepare('SELECT id FROM sal_partners WHERE id = ? AND deleted_at IS NULL').bind(Number(b.channel_partner_id)).first()) ? Number(b.channel_partner_id) : null;
       const bookLeadId = b.lead_id ? Number(b.lead_id) : ((sheet && sheet.lead_id) || unit.hold_lead_id || null);
@@ -329,12 +341,12 @@ export function registerSalesOps(router, h) {
       claimed = { id: unit.id, status: unit.status, hold_by: unit.hold_by, hold_lead_id: unit.hold_lead_id, hold_at: unit.hold_at, blocked_till: unit.blocked_till };
 
       const now = nowStr();
-      const snapshot = JSON.stringify({ list_price_paise: list, rate_per_sqft_rera: unit.rera_carpet_sqft ? Math.round(agreed / unit.rera_carpet_sqft) : null, carpet_sqft: unit.carpet_sqft, rera_carpet_sqft: unit.rera_carpet_sqft, type: unit.type, floor: unit.floor });
+      const snapshot = JSON.stringify({ list_price_paise: listAgreement, ...(inclusive ? { all_inclusive_paise: quoted } : {}), rate_per_sqft_rera: unit.rera_carpet_sqft ? Math.round(agreed / unit.rera_carpet_sqft) : null, carpet_sqft: unit.carpet_sqft, rera_carpet_sqft: unit.rera_carpet_sqft, type: unit.type, floor: unit.floor });
       const ins = await env.DB.prepare(`INSERT INTO sal_bookings (project_id, unit_id, lead_id, customer_name, phone, email, address, pan, token_paise, agreed_price_paise, gst_bp, status, booking_date, created_by, created_at, channel_partner_id, brokerage_bp, list_price_paise, discount_reason, approved_by, unit_snapshot)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'token', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(unit.project_id, unit.id, b.lead_id ? Number(b.lead_id) : (unit.hold_lead_id || null), name, String(b.phone || '').slice(0, 20), String(b.email || '').slice(0, 120), String(b.address || '').slice(0, 300),
           b.pan ? 'enc:' + (await encryptSetting(env, String(b.pan).trim().toUpperCase())) : '', token, agreed, gstBp, now.substring(0, 10), user.user_id, now, partnerId, partnerId ? Math.round(Number(b.brokerage_bp) || 0) || null : null,
-          list, discountBp ? String(b.discount_reason || (sheet ? `Per approved cost sheet v${sheet.version}` : '')).slice(0, 300) : null, approvedBy, snapshot).run();
+          listAgreement, discountBp ? String(b.discount_reason || (sheet ? `Per approved cost sheet v${sheet.version}` : '')).slice(0, 300) : null, approvedBy, snapshot).run();
       const bookingId = ins.meta.last_row_id;
       const stmts = [];
       let allocated = 0, billable = 0;
@@ -353,9 +365,9 @@ export function registerSalesOps(router, h) {
       const leadId = b.lead_id ? Number(b.lead_id) : unit.hold_lead_id;
       if (leadId) stmts.push(env.DB.prepare("UPDATE sal_leads SET status = 'booked', next_followup_at = NULL WHERE id = ?").bind(leadId));
       stmts.push(env.DB.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(user.user_id, 'create', 'sal_bookings', bookingId, `Booked ${unit.wing ? unit.wing + '-' : ''}${unit.unit_no} for ${name}: agreed ${rupees(agreed)} vs rate card ${rupees(list)}${partnerNote}${discountBp ? ` (discount ${(discountBp / 100).toFixed(2)}%, reason: ${b.discount_reason}${approvedBy ? ', approved by user ' + approvedBy : ''})` : ''}, token ${rupees(token)}`, now));
+        .bind(user.user_id, 'create', 'sal_bookings', bookingId, `Booked ${unit.wing ? unit.wing + '-' : ''}${unit.unit_no} for ${name}: agreed ${rupees(agreed)}${inclusive ? ` (all inclusive ${rupees(quoted)})` : ''} vs rate card ${rupees(list)}${partnerNote}${discountBp ? ` (discount ${(discountBp / 100).toFixed(2)}%, reason: ${b.discount_reason}${approvedBy ? ', approved by user ' + approvedBy : ''})` : ''}, token ${rupees(token)}`, now));
       await env.DB.batch(stmts);
-      return json({ ok: true, data: { id: bookingId, demands: stages.length, discount_bp: discountBp, warning } });
+      return json({ ok: true, data: { id: bookingId, agreed_price_paise: agreed, demands: stages.length, discount_bp: discountBp, warning } });
     } catch (e) {
       // Undo the claim so the flat does not stay stuck as booked without a booking.
       if (claimed) { try { await env.DB.prepare("UPDATE sal_inventory SET status = ?, hold_by = ?, hold_lead_id = ?, hold_at = ?, blocked_till = ? WHERE id = ? AND status = 'booked' AND NOT EXISTS (SELECT 1 FROM sal_bookings WHERE unit_id = ? AND status <> 'cancelled' AND deleted_at IS NULL)").bind(claimed.status, claimed.hold_by, claimed.hold_lead_id, claimed.hold_at, claimed.blocked_till, claimed.id, claimed.id).run(); } catch (e2) { /* logged below */ } }
@@ -610,17 +622,20 @@ export function registerSalesOps(router, h) {
     const agreed = Math.round(Number(b.agreed_price_paise) || 0);
     if (!(agreed > 0)) return json({ ok: false, error: 'Price is required.' }, 400);
     const extras = Math.round(Number(b.other_charges_paise) || 0);           // parking, club, PLC etc., part of the agreement value
-    const value = agreed + extras;
+    const asked = agreed + extras;
     const stampBp = await num(env, 'tax.stamp_duty_bp', 500);                  // 5%
     const metroBp = await num(env, 'tax.metro_cess_bp', 100);                  // 1% metro cess (Mumbai)
     const womenOffBp = b.buyer === 'woman' ? Number(await getSetting(env, 'tax.women_concession_bp')) || 0 : 0;
     const regBp = await num(env, 'tax.registration_bp', 100);                  // 1%
     const regCap = await num(env, 'tax.registration_cap_paise', 3000000);     // Rs 30,000 cap
     const gstBp = b.gst_bp !== undefined ? Number(b.gst_bp) : await num(env, 'tax.gst_bp', 500);   // 5% (1% affordable)
-    const stamp = Math.round(value * Math.max(stampBp - womenOffBp, 0) / 10000);
-    const metro = Math.round(value * metroBp / 10000);
-    const registration = Math.min(Math.round(value * regBp / 10000), value > 3000000 * 100 ? regCap : Math.round(value * regBp / 10000));
-    const gst = Math.round(value * gstBp / 10000);
+    const taxesOf = (v) => ({
+      stamp: Math.round(v * Math.max(stampBp - womenOffBp, 0) / 10000), metro: Math.round(v * metroBp / 10000),
+      registration: Math.min(Math.round(v * regBp / 10000), v > 3000000 * 100 ? regCap : Math.round(v * regBp / 10000)), gst: Math.round(v * gstBp / 10000),
+    });
+    // A price that already holds the taxes: work back to the agreement value.
+    const { agreement: value, taxes } = b.all_inclusive ? splitInclusive(asked, taxesOf) : { agreement: asked, taxes: taxesOf(asked) };
+    const { stamp, metro, registration, gst } = taxes;
     const rera = Number(b.rera_carpet_sqft) || 0;
     return json({ ok: true, data: {
       agreement_value_paise: value, stamp_duty_paise: stamp, metro_cess_paise: metro, registration_paise: registration, gst_paise: gst,

@@ -112,8 +112,8 @@ async function unitDrill(u) {
   const mgr = ['owner', 'pm'].includes(currentUser.role); const canSell = ['owner', 'pm', 'sales'].includes(currentUser.role);
   const ov = document.createElement('div'); ov.className = 'modal-overlay';
   ov.innerHTML = `<div class="modal"><div class="row"><div><h2>${esc(u.wing ? u.wing + '-' : '')}${esc(u.unit_no)}</h2><p class="muted">Floor ${esc(u.floor ?? '—')} · ${esc(u.type || '')}</p></div><span class="chip" style="background:${bg};color:${fg};text-transform:none">${l}</span></div>
-    <div class="kv"><span>Rate-card price</span><b>${moneyP(u.list_paise)}</b>${u.rate_sqft_paise ? `<span>Rate on RERA carpet</span><b>${moneyP(u.rate_sqft_paise)} / sq ft</b>` : ''}${u.rera_carpet_sqft ? `<span>RERA carpet</span><b>${esc(u.rera_carpet_sqft)} sq ft</b>` : ''}${u.carpet_sqft ? `<span>Carpet</span><b>${esc(u.carpet_sqft)} sq ft</b>` : ''}
-    ${u.customer ? `<span>Buyer</span><b>${esc(u.customer)}</b>` : ''}${u.agreed_paise ? `<span>Agreed price</span><b>${moneyP(u.agreed_paise)}</b>` : ''}${u.holder ? `<span>Held by</span><b>${esc(u.holder)}${u.holder_lead ? ' for ' + esc(u.holder_lead) : ''} until ${esc(String(u.blocked_till).substring(0, 16))}</b>` : ''}</div>
+    <div class="kv"><span>${u.all_inclusive ? 'All-inclusive price' : 'Rate-card price'}</span><b>${moneyP(u.list_paise)}</b>${u.rate_sqft_paise ? `<span>Rate on RERA carpet</span><b>${moneyP(u.rate_sqft_paise)} / sq ft</b>` : ''}${u.rera_carpet_sqft ? `<span>RERA carpet</span><b>${esc(u.rera_carpet_sqft)} sq ft</b>` : ''}${u.carpet_sqft ? `<span>Carpet</span><b>${esc(u.carpet_sqft)} sq ft</b>` : ''}
+    ${u.customer ? `<span>Buyer</span><b>${esc(u.customer)}</b>` : ''}${u.agreed_paise ? `<span>${u.all_inclusive ? 'Agreement value' : 'Agreed price'}</span><b>${moneyP(u.agreed_paise)}</b>` : ''}${u.holder ? `<span>Held by</span><b>${esc(u.holder)}${u.holder_lead ? ' for ' + esc(u.holder_lead) : ''} until ${esc(String(u.blocked_till).substring(0, 16))}</b>` : ''}</div>
     <div class="row-btns">
       ${u.state === 'available' && canSell ? '<button class="btn small btn-primary" id="ud-hold">Block with token</button><button class="btn small" id="ud-book">Book</button>' : ''}
       ${u.state === 'token_locked' && canSell ? '<button class="btn small btn-primary" id="ud-book">Convert to booking</button><button class="btn small" id="ud-rel">Release</button>' : ''}${u.state === 'token_locked' && mgr ? '<button class="btn small" id="ud-ext">Extend 24h</button>' : ''}
@@ -135,23 +135,23 @@ async function unitDrill(u) {
   };
   if ($('ud-rel')) $('ud-rel').onclick = async () => { if (await act(api(`/api/sales/inventory/${u.id}/release`, { method: 'POST' }), 'Released')) done(); };
   if ($('ud-ext')) $('ud-ext').onclick = async () => { const v = await openForm({ title: 'Extend hold', fields: [{ name: 'reason', label: 'Reason', required: true }] }); if (v && await act(api(`/api/sales/inventory/${u.id}/extend`, { method: 'POST', body: v }), 'Extended 24h')) done(); };
-  if ($('ud-book')) $('ud-book').onclick = () => { ov.remove(); bookUnit({ id: u.id, wing: u.wing, unit_no: u.unit_no, price_paise: u.list_paise, floor_rise_paise: 0, status: u.state, rera_carpet_sqft: u.rera_carpet_sqft }).then(loadStacking); };
+  if ($('ud-book')) $('ud-book').onclick = () => { ov.remove(); bookUnit({ id: u.id, wing: u.wing, unit_no: u.unit_no, price_paise: u.list_paise, floor_rise_paise: 0, status: u.state, rera_carpet_sqft: u.rera_carpet_sqft, all_inclusive: u.all_inclusive }).then(loadStacking); };
   if ($('ud-bk')) $('ud-bk').onclick = () => { ov.remove(); bookingDetail(u.booking_id); };
-  $('ud-cs').onclick = () => costSheet(u.list_paise, u.rera_carpet_sqft);
+  $('ud-cs').onclick = () => costSheet(u.list_paise, u.rera_carpet_sqft, u.all_inclusive);
   if ($('ud-price')) $('ud-price').onclick = async () => {
     const v = await openForm({ title: 'Change rate-card price', intro: 'Price changes are recorded in the audit log.', fields: [{ name: 'price_paise', label: 'New price (₹)', type: 'money', required: true }, { name: 'reason', label: 'Reason', required: true }] });
     if (v && await act(api(`/api/sales/inventory/${u.id}`, { method: 'PUT', body: v }), 'Price updated')) done();
   };
 }
 
-async function costSheet(price, rera) {
-  const v = await openForm({ title: 'Cost sheet', fields: [{ name: 'agreed_price_paise', label: 'Agreement value (₹)', type: 'money', value: (price || 0) / 100, required: true }, { name: 'other_charges_paise', label: 'Parking / other charges (₹)', type: 'money' }, { name: 'buyer', label: 'Buyer', type: 'select', options: [['', 'Any'], ['woman', 'Woman (concession if configured)']] }], submit: 'Calculate' });
+async function costSheet(price, rera, inclusive) {
+  const v = await openForm({ title: 'Cost sheet', intro: inclusive ? 'The price already holds GST, stamp duty and registration. The sheet shows how it splits.' : '', fields: [{ name: 'agreed_price_paise', label: inclusive ? 'All-inclusive price (₹)' : 'Agreement value (₹)', type: 'money', value: (price || 0) / 100, required: true }, { name: 'other_charges_paise', label: 'Parking / other charges (₹)', type: 'money' }, { name: 'buyer', label: 'Buyer', type: 'select', options: [['', 'Any'], ['woman', 'Woman (concession if configured)']] }], submit: 'Calculate' });
   if (!v) return;
-  const r = await act(api('/api/sales/cost-sheet', { method: 'POST', body: { ...v, rera_carpet_sqft: rera } })); if (!r) return;
+  const r = await act(api('/api/sales/cost-sheet', { method: 'POST', body: { ...v, rera_carpet_sqft: rera, all_inclusive: inclusive ? 1 : 0 } })); if (!r) return;
   const c = r.data;
   const ov = document.createElement('div'); ov.className = 'modal-overlay';
   ov.innerHTML = `<div class="modal"><h2>Cost sheet</h2><div class="kv"><span>Agreement value</span><b>${moneyP(c.agreement_value_paise)}</b><span>Stamp duty (${c.rates.stamp_bp / 100}%)</span><b>${moneyP(c.stamp_duty_paise)}</b><span>Metro cess (${c.rates.metro_bp / 100}%)</span><b>${moneyP(c.metro_cess_paise)}</b>
-    <span>Registration</span><b>${moneyP(c.registration_paise)}</b><span>GST (${c.rates.gst_bp / 100}%)</span><b>${moneyP(c.gst_paise)}</b><span><b>Total outflow</b></span><b>${moneyP(c.total_buyer_outflow_paise)}</b>${c.rate_per_sqft_rera_paise ? `<span>Rate on RERA carpet</span><b>${moneyP(c.rate_per_sqft_rera_paise)} / sq ft</b>` : ''}</div>
+    <span>Registration</span><b>${moneyP(c.registration_paise)}</b><span>GST (${c.rates.gst_bp / 100}%)</span><b>${moneyP(c.gst_paise)}</b><span><b>${inclusive ? 'Total, all inclusive' : 'Total outflow'}</b></span><b>${moneyP(c.total_buyer_outflow_paise)}</b>${c.rate_per_sqft_rera_paise ? `<span>Rate on RERA carpet</span><b>${moneyP(c.rate_per_sqft_rera_paise)} / sq ft</b>` : ''}</div>
     <p class="help">${esc(c.note)}</p><div class="modal-actions"><button class="btn" id="cs-print">Print</button><button class="btn btn-primary" id="cs-close">Close</button></div></div>`;
   document.body.appendChild(ov); $('cs-close').onclick = () => ov.remove(); $('cs-print').onclick = () => window.print();
 }

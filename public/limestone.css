@@ -298,6 +298,8 @@ body.guest #ls-module-hero {
   display: block;
   border-bottom: 1px solid #E7E2D8;
 }
+/* the building's own picture: taller, and kept on the upper part so the building is not cut to a strip */
+.ls-card-thumb.own { height: 220px; object-position: 50% 35%; }
 
 /* High contrast mode override stays crisp white/black */
 body.hc {
