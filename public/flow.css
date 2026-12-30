@@ -1,0 +1,199 @@
+/* flow.css: the look of the simpler CRM (pairs with flow.js). Loaded last. Colours, sizes and timing come from tokens.css.
+   One way to move around (side bar on a computer, tab bar on a phone), one title per screen, one main button, and the rest behind "More". */
+
+/* ---------- 1. Type ---------- */
+h1 { font-size: 2.1rem; font-weight: 700; letter-spacing: -.028em; line-height: 1.08; margin-bottom: 16px; }
+.main h2 { font-size: 1.3rem; font-weight: 650; letter-spacing: -.018em; }
+.main h3, .modal h3 { font-size: 1.12rem; font-weight: 650; letter-spacing: -.014em; text-transform: none; color: var(--text); margin: 26px 0 10px; }
+.main .card h2, .main .card h3 { font-size: 1.06rem; margin: 0 0 2px; }
+.tile-label { text-transform: none; letter-spacing: 0; font-size: .9rem; font-weight: 500; }
+.muted, .help { font-size: .94rem; }
+
+/* ---------- 2. Long explanations: one line, tap for the rest ---------- */
+.fl-more-text { margin-bottom: 14px; cursor: pointer; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; max-width: 760px; position: relative; padding-right: 64px; }
+.fl-more-text::after { content: "More"; position: absolute; right: 0; bottom: 0; padding-left: 14px; color: var(--ap-accent); font-weight: 600; background: linear-gradient(90deg, transparent, var(--bg) 12px); }
+.fl-more-text.open { -webkit-line-clamp: none; padding-right: 0; }
+.fl-more-text.open::after { content: none; }
+
+/* ---------- 3. Side bar (computer) ---------- */
+.side-nav { padding: 4px 12px 16px; }
+.fl-switch { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 8px 12px; margin: 0 0 10px; border: 0; border-radius: 14px; background: var(--surface); box-shadow: var(--ap-shadow); font: inherit; text-align: left; color: var(--text); cursor: pointer; }
+.fl-switch b { display: block; font-size: .95rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-switch small { display: block; font-size: .78rem; color: var(--muted); }
+.fl-switch > span:nth-child(2) { flex: 1; min-width: 0; }
+.fl-switch > svg.i { width: 16px; height: 16px; color: var(--muted); }
+.fl-new { width: 100%; margin: 0 0 14px; }
+.side-nav .side-link { min-height: 44px; border-radius: 10px; font-size: .95rem; font-weight: 500; gap: 12px; margin: 1px 0; }
+.side-nav .side-link.active { font-weight: 600; }
+.fl-side-head { padding: 18px 12px 6px; font-size: .8rem; font-weight: 600; color: var(--muted); }
+
+/* ---------- 4. The strip over a screen: the way back, and its neighbours ---------- */
+.fl-strip { width: 100%; max-width: 1180px; margin: 0 auto; padding: 18px 36px 0; display: flex; align-items: center; gap: 8px 18px; flex-wrap: wrap; }
+.fl-strip + .main { padding-top: 14px; }
+.fl-back { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin-left: -8px; padding: 0 10px 0 2px; border: 0; border-radius: 10px; background: none; color: var(--ap-accent); font: inherit; font-weight: 500; cursor: pointer; }
+.fl-back svg.i { width: 20px; height: 20px; transform: rotate(180deg); }
+.fl-seg, .tabs { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 3px; max-width: 100%; overflow-x: auto; scrollbar-width: none; background: var(--fill); border-radius: 12px; }
+.fl-seg::-webkit-scrollbar { display: none; }
+.main .fl-seg > .btn, .fl-seg > button, .tabs > .tab { flex: 0 0 auto; min-height: 42px; padding: 0 16px; border: 0; border-radius: 9px; background: transparent; color: var(--text); font: inherit; font-size: .94rem; font-weight: 500; box-shadow: none; white-space: nowrap; cursor: pointer; transform: none; transition: background .2s var(--ap-ease), box-shadow .2s var(--ap-ease); }
+.main .fl-seg > .btn.btn-primary, .fl-seg > button.on, .tabs > .tab.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .14), 0 0 0 .5px rgba(0, 0, 0, .05); }
+.fl-sections { margin: 0 0 16px; justify-self: start; }
+[data-fl-empty] { display: none !important; }
+[data-fl-off] { display: none !important; }
+
+/* ---------- 5. Buttons of a screen: one main, one more, the rest in a menu ---------- */
+.fl-acts.fl-acts { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 20px; }
+.fl-acts > .btn { width: auto; flex: 0 0 auto; }
+.fl-tuck { display: none !important; }
+.fl-morebtn { font-weight: 500; }
+.fl-morebtn svg.i, .fl-cardmore svg.i { stroke-width: 4; }
+.btn svg.i { width: 19px; height: 19px; }
+.fl-menu { position: fixed; z-index: 480; min-width: 250px; max-width: min(340px, calc(100vw - 24px)); max-height: 60vh; overflow-y: auto; padding: 6px; border-radius: 16px; background: rgba(255, 255, 255, .94); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); box-shadow: 0 12px 44px rgba(0, 0, 0, .2), 0 0 0 .5px rgba(0, 0, 0, .12); transform-origin: var(--ox, 0) 0; animation: fl-pop .18s var(--ap-spring); }
+.fl-menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 12px; border: 0; border-radius: 11px; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.fl-menu button:hover, .fl-menu button:focus-visible { background: rgba(0, 0, 0, .05); }
+.fl-menu button.danger { color: var(--danger); }
+.fl-menu svg.i { width: 20px; height: 20px; color: var(--ap-navy-2); }
+@keyframes fl-pop { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+
+/* ---------- 6. Lists: white, rounded, one row per thing ---------- */
+.fl-list { background: var(--surface); border-radius: var(--radius); box-shadow: var(--ap-shadow); overflow: hidden; margin: 0 0 24px; }
+.fl-row { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 11px 16px; border: 0; background: none; font: inherit; color: var(--text); text-align: left; text-decoration: none; cursor: pointer; transition: background .15s; }
+.fl-row:hover { background: rgba(0, 0, 0, .025); }
+.fl-row:active { background: rgba(0, 0, 0, .06); }
+.fl-row + .fl-row::before { content: ""; position: absolute; left: 66px; right: 0; top: 0; height: 1px; background: var(--fill); }
+.fl-row.plain + .fl-row.plain::before { left: 16px; }
+.fl-row > .tx { flex: 1; min-width: 0; }
+.fl-row b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.fl-row small { display: block; font-size: .9rem; color: var(--muted); line-height: 1.35; }
+.fl-row > svg.i:last-child { width: 16px; height: 16px; color: var(--ap-grey); }
+.fl-ico { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 10px; background: var(--area-land); color: #fff; }
+.fl-ico svg.i { width: 20px; height: 20px; }
+.fl-ico.sales { background: var(--area-sales); } .fl-ico.site { background: var(--area-site); } .fl-ico.money { background: var(--area-money); } .fl-ico.handover { background: var(--area-handover); } .fl-ico.you { background: var(--area-you); }
+.fl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 26px 0 10px; }
+.main .fl-head h2 { margin: 0; }
+.fl-link { border: 0; background: none; min-height: 44px; padding: 0 4px; font: inherit; font-weight: 500; color: var(--ap-accent); cursor: pointer; }
+
+/* ---------- 7. Tiles with a photo (area pages and project home, computer) ---------- */
+.fl-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px; margin: 0 0 28px; }
+.fl-tile { display: flex; flex-direction: column; padding: 0; border: 0; border-radius: var(--radius); overflow: hidden; background: var(--surface); box-shadow: var(--ap-shadow); font: inherit; color: var(--text); text-align: left; cursor: pointer; transition: box-shadow .3s var(--ap-ease), transform .3s var(--ap-spring); }
+.fl-tile:hover { box-shadow: var(--ap-shadow-up); transform: translateY(-2px); }
+.fl-tile:active { transform: scale(.985); }
+.fl-tile img { width: 100%; height: 128px; object-fit: cover; display: block; background: var(--fill); }
+.fl-tile .tx { padding: 13px 16px 16px; }
+.fl-tile b { display: block; font-size: 1.05rem; font-weight: 600; letter-spacing: -.01em; }
+.fl-tile small { display: block; margin-top: 2px; font-size: .9rem; line-height: 1.38; color: var(--muted); }
+
+/* a screen without a photo shows its icon on a soft panel of the same height */
+.fl-pic { display: grid; place-items: center; width: 100%; height: 128px; background: var(--fill); color: var(--ap-navy-2); }
+.fl-pic svg.i { width: 44px; height: 44px; stroke-width: 1.5; }
+
+/* ---------- 8. Project home ---------- */
+.fl-cover { position: relative; display: flex; align-items: flex-end; min-height: 230px; padding: 22px 26px; margin: 0 0 22px; border-radius: 24px; overflow: hidden; background: var(--ap-navy); color: #fff; }
+.fl-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fl-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 20%, rgba(8, 20, 31, .82)); }
+.fl-cover > div { position: relative; z-index: 1; min-width: 0; }
+.fl-cover h1 { color: #fff; margin: 0 0 4px; font-size: 2.3rem; overflow-wrap: anywhere; }
+.fl-cover p { margin: 0; color: #fff; font-size: 1rem; }
+.fl-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0 0 8px; }
+.fl-q { display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 12px 16px; border: 0; border-radius: var(--radius); background: var(--surface); box-shadow: var(--ap-shadow); font: inherit; font-weight: 600; line-height: 1.2; color: var(--text); text-align: left; cursor: pointer; transition: transform .15s var(--ap-ease); }
+.fl-q:active { transform: scale(.97); }
+.fl-done { display: flex; align-items: center; gap: 14px; padding: 18px; }
+.fl-done .fl-ico { background: var(--success); }
+
+/* project cards on the project list */
+.main .card > .ls-card-thumb { width: calc(100% + 36px); max-width: none; margin: -18px -18px 14px; }
+.main .proj-card { display: flex; flex-direction: column; align-items: flex-start; padding: 0 18px 18px; text-align: left; font: inherit; overflow: hidden; }
+.main .proj-card > .ls-card-thumb { margin-top: 0; height: 150px; border: 0; }
+.main .proj-card > .ls-card-thumb.own { height: 190px; }
+.fl-cover img.own { object-position: 50% 35%; }
+.proj-card .btn { margin-top: auto; }
+
+/* ---------- 9. The "New" sheet ---------- */
+.fl-sheet .fl-list { box-shadow: none; margin: 8px 0 0; }
+.fl-sheet .fl-row { padding-left: 4px; padding-right: 4px; }
+.fl-sheet .fl-row + .fl-row::before { left: 54px; }
+
+/* ---------- 10. Phone tab bar with the New button in the middle ---------- */
+.bottom-nav .nav-item.fl-plus { color: var(--ap-accent); }
+.bottom-nav .nav-item.fl-plus svg { width: 40px; height: 32px; padding: 5px; margin-top: -4px; border-radius: 16px; background: var(--ap-accent); color: #fff; stroke-width: 2.6; }
+.bottom-nav .nav-item { font-size: .74rem; }
+
+/* ---------- 11. Figures ---------- */
+.dashboard-tile { padding: 18px 20px; }
+.dashboard-tile::before { display: none; }
+.dashboard-tile .ico { color: var(--tone, var(--ap-navy)); opacity: 1; }
+.tile-value { font-size: 1.9rem; font-weight: 650; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.tbl td, .kv b, .stat b { font-variant-numeric: tabular-nums; }
+.quote-banner { background: none; box-shadow: none; color: var(--text); padding: 0; margin: 0 0 14px; }
+.quote-banner .qhi { color: var(--muted); opacity: 1; text-transform: none; letter-spacing: 0; font-size: .95rem; }
+.quote-banner .qtext { font-family: inherit; font-size: 1.05rem; font-weight: 500; color: var(--text-2); }
+.chip { border-radius: 999px; padding: 3px 10px; font-weight: 600; }
+
+.appr-filters { display: inline-flex; flex-wrap: nowrap; gap: 2px; padding: 3px; max-width: 100%; overflow-x: auto; background: var(--fill); border-radius: 12px; }
+.appr-filters .appr-filter { flex: 0 0 auto; min-height: 42px; padding: 0 14px; border: 0; border-radius: 9px; background: none; color: var(--text); font-weight: 500; }
+.appr-filters .appr-filter.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+.appr-filters .appr-filter span { background: none; color: var(--muted); }
+
+#dash-extras { margin-top: 20px; }
+.fl-setup { margin: 0 0 18px; }
+.fl-setup p { margin: 0; }
+.fl-setup .row-btns { margin: 12px 0 0; }
+.main .fl-seg.row-btns { margin: 0 0 16px; }
+#settings-list { padding: 0; background: none; box-shadow: none; border: 0; }
+.fl-seg.row-btns + .btn-full, .main > div > .btn-primary.btn-full:first-child, .fl-seg ~ .btn-primary.btn-full { margin: 0 0 16px; }
+
+.main .card > .muted + .btn, .main .card > p + .btn { margin-top: 10px; }
+
+/* ---------- 12. Forms: a sheet with its buttons always in reach ---------- */
+.modal { padding-top: 24px; }
+.modal h2 { font-size: 1.45rem; font-weight: 700; letter-spacing: -.02em; }
+.modal > .modal-actions { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom)); z-index: 3; margin: 18px -18px calc(-18px - env(safe-area-inset-bottom)); padding: 12px 18px calc(14px + env(safe-area-inset-bottom)); background: rgba(255, 255, 255, .92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--fill); }
+@media (max-width: 699px) {
+  .modal { border-radius: 22px 22px 0 0; animation: fl-up .34s var(--ap-spring); }
+  .modal::before { content: ""; display: block; width: 38px; height: 5px; margin: -14px auto 14px; border-radius: 3px; background: var(--border); }
+}
+@keyframes fl-up { from { transform: translateY(60%); } to { transform: none; } }
+
+/* ---------- 13. Top bar and the assistant ---------- */
+@media (min-width: 900px) {
+  body:not(.guest) .main .btn-primary.btn-full:not(.modal *):not(.card *) { width: auto; }
+  #proj-chip, #btn-install { display: none !important; }
+  body .ai-fab { min-height: 48px; font-size: 16px; font-weight: 600; padding: 0 18px 0 14px; }
+  body .ai-fab svg { width: 20px; height: 20px; }
+}
+@media (max-width: 899px) {
+  body .ai-fab { width: 56px; padding: 0; justify-content: center; border-radius: 50%; bottom: calc(80px + env(safe-area-inset-bottom)); }
+  body .ai-fab span { display: none; }
+  body.has-ai-fab .main { padding-bottom: 156px; }
+  h1 { font-size: 2rem; }
+  .fl-strip { padding: 8px 16px 0; flex-wrap: nowrap; gap: 6px; }
+  .fl-strip .fl-back { flex: none; }
+  .fl-strip.has-seg .fl-back span { position: absolute; left: -9999px; }
+  .fl-strip.has-seg .fl-back { padding: 0 6px 0 2px; }
+  .fl-strip + .main { padding-top: 8px; }
+  .fl-acts > .btn-primary { flex: 1 1 0; min-width: 0; padding: 0 14px; }
+  .fl-quick, #dashboard-grid { grid-template-columns: 1fr 1fr; gap: 12px; }
+  #dashboard-grid .dashboard-tile { padding: 14px; min-height: 0; }
+  #dashboard-grid .tile-value { font-size: 1.4rem; overflow-wrap: anywhere; }
+  #dashboard-grid .ico { display: none; }
+  .fl-q { padding: 12px; font-size: .97rem; }
+  .fl-cover { min-height: 190px; padding: 18px; border-radius: 20px; }
+  .fl-cover h1 { font-size: 1.8rem; }
+}
+
+/* ---------- 14. Sign in ---------- */
+body.guest .login-card { max-width: 430px; padding: 34px 30px 26px; border-radius: 28px; }
+body.guest .login-card h1 { font-size: 2rem; margin-bottom: 6px; }
+body.guest .login-card .sub { margin: 0 0 22px; font-size: 1.05rem; }
+
+/* ---------- 15. Comfort settings ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .fl-menu, .modal { animation: none !important; }
+  .fl-tile, .fl-q, .fl-row { transition: none !important; }
+  .fl-tile:hover, .fl-tile:active, .fl-q:active { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce) { .fl-menu, .modal > .modal-actions { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+body.hc .fl-list, body.hc .fl-tile, body.hc .fl-q, body.hc .fl-switch, body.hc .fl-menu, body.hc .fl-seg { border: 2px solid #000; box-shadow: none; }
+body.hc .fl-back, body.hc .fl-link, body.hc .fl-row small, body.hc .fl-tile small, body.hc .fl-more-text::after { color: #000 !important; }
+body.hc .fl-seg > button.on, body.hc .main .fl-seg > .btn.btn-primary { background: #000 !important; color: #fff !important; }
+body.hc .fl-ico { background: #000; }
+@media print { .fl-strip, .fl-morebtn, .fl-menu, .fl-sections { display: none !important; } }

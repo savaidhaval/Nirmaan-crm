@@ -466,7 +466,7 @@ renderDashboard = PAGES.dashboard = function (main) {
       ['Add your team', us.data.users.length > 1, 'users'],
     ];
     const todo = steps.filter((s) => !s[1]); if (!todo.length || !$('dashboard-grid')) return;
-    $('dashboard-grid').insertAdjacentHTML('beforebegin', `<div class="card" style="border-color:var(--brand);background:var(--brand-soft);margin-bottom:16px"><b>Finish setting up (${steps.length - todo.length} of ${steps.length} done)</b><div class="row-btns">${steps.map(([l, ok, r]) => ok ? `<span class="chip" style="background:var(--success-bg);color:var(--success);text-transform:none">✓ ${esc(l)}</span>` : `<button class="btn small" data-go="${r}">${esc(l)}</button>`).join('')}</div></div>`);
+    $('dashboard-grid').insertAdjacentHTML('beforebegin', `<div class="card fl-setup"><b>Finish setting up</b><p class="muted">${steps.length - todo.length} of ${steps.length} done</p><div class="row-btns">${todo.map(([l, , r]) => `<button class="btn small" data-go="${r}">${esc(l)}</button>`).join('')}</div></div>`);
     main.querySelectorAll('.card [data-go]').forEach((el) => { el.onclick = () => navigate(el.dataset.go); });
   }).catch(() => {});
 };

@@ -197,3 +197,6 @@ Branch claude/project-thread-levg5t. Builds decisions (1), (2) and (4) from step
 
 ## Browser check of per sq ft (PR #39) and Owner-only Delete (PR #43), front-end fixes only
 Branch claude/project-thread-h94loi. Checked on a local Worker (wrangler dev, fresh local DB) as the Owner in a 390px browser, not on crm.ssavai.com (no test-account password available to Claude). 28 + 10 checks pass. Fixed: switch and Project area save redraw the current screen instead of reloading to home; corpus list follows the switch; loadSales/loadContractors stop quietly when their screen is closed. Seen, not fixed (older, outside these PRs): the Budget screen opens on the first project in its own list, not the project picked in the top bar.
+
+## Apple-style redesign and simpler navigation (Dec 2026, front-end only)
+Branch claude/project-thread-py397o. `public/flow.js` sorts the menu that `sidebarItems()` returns into areas (AREAS) and draws the side bar, phone tabs, area pages, the "New" sheet and the switch above a screen; `public/flow.css` is the look. Who may open what did not change. A new screen needs one line in AREAS (checked by `tests/flow.mjs`) and a photo in pages46.js; `oneproject.js` stays the last script. No migration, no new route, no new query, so there is no Worker CPU or D1 count to report.

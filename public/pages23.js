@@ -260,7 +260,7 @@ async function projectQuick(id) {
         <div class="card"><span class="muted">Work done</span><p style="font-size:1.6em;margin:4px 0"><b>${p.percent_complete || 0}%</b></p>${CH.meter(p.percent_complete || 0, 100, {})}</div>
         <div class="card"><span class="muted">Approvals</span><p style="font-size:1.6em;margin:4px 0"><b>${a.approved} of ${a.total}</b></p><p class="muted">${a.in_progress} in progress${a.query ? ` · ${a.query} with a query` : ''}</p></div>
         ${d.society ? `<div class="card"><span class="muted">Society: ${esc(d.society.name)}</span><p style="font-size:1.6em;margin:4px 0"><b>${d.society.consented} of ${d.society.members}</b></p><p class="muted">members have consented</p></div>` : ''}
-        ${d.sales && d.sales.units ? `<div class="card"><span class="muted">Flats</span><p style="font-size:1.6em;margin:4px 0"><b>${d.sales.sold} of ${d.sales.units}</b></p><p class="muted">booked</p></div>` : ''}
+        ${d.sales && d.sales.units ? `<div class="card"><span class="muted">Sold</span>${soldParts(d.sales).map((x) => `<p style="font-size:1.35em;margin:4px 0"><b>${esc(x)}</b></p>`).join('')}</div>` : ''}
       </div>
       ${a.current.length ? `<h3>Approvals moving now</h3>${a.current.map((x) => `<div class="card"><b class="caps">${esc(x.name)}</b> ${statusChip(x.status)}<p class="muted">File with: <b>${esc(x.holder_designation || 'not recorded')}</b>${x.next_designation ? ' → next: ' + esc(x.next_designation) : ''}</p><p class="muted">In charge: ${esc(x.in_charge || 'not set')} · Expected: ${esc(x.target_date || 'not set')}</p></div>`).join('')}` : ''}
       <h3>Ongoing tasks</h3><div id="pq-tasks">${taskRows(d.tasks, isMgr23())}</div>
@@ -288,7 +288,7 @@ async function projectQuick(id) {
 // ======================= Approvals: capital letters, AutoDCR, file movement, steps =======================
 renderApprovals = function (main) {
   const canC = isMgr23();
-  main.innerHTML = `<h1>Approvals &amp; Compliance</h1><p class="help">Dates are reminders only. Confirm deadlines with your architect and CA.</p>
+  main.innerHTML = `<h1>Permissions</h1><p class="help">Dates are reminders only. Confirm deadlines with your architect and CA.</p>
     <div class="field"><label>Project</label><select id="apr-p"></select></div><div id="apr-dcr"></div>
     ${canC ? '<button class="btn btn-primary" id="apr-new" style="margin-bottom:16px">+ Add approval</button>' : ''}<div id="approvals-list">Loading...</div>`;
   projectOptions().then((opts) => {
@@ -540,3 +540,14 @@ sidebarItems = function (role) {
   }
   return groups;
 };
+
+// ---------- flats and shops are counted apart: "6 of 9 flats sold · 3 shops unsold" ----------
+// c.units and c.sold hold flats and shops together; c.shops and c.shops_sold hold the shops alone.
+function soldParts(c) {
+  const shops = c.shops || 0, shopsSold = c.shops_sold || 0, flats = (c.units || 0) - shops, flatsSold = (c.sold || 0) - shopsSold, out = [];
+  const s = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  if (flats > 0) out.push(`${flatsSold} of ${s(flats, 'flat')} sold`);
+  if (shops > 0) out.push(!shopsSold ? `${s(shops, 'shop')} unsold` : shopsSold === shops ? `${s(shops, 'shop')} sold` : `${shopsSold} of ${s(shops, 'shop')} sold`);
+  return out;
+}
+const soldWords = (c) => soldParts(c).join(' · ');

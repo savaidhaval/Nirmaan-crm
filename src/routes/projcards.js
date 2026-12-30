@@ -12,7 +12,8 @@ export function registerProjectCards(router, { withAuth, json, serverError }) {
       const sales = userCan(req.user, 'sales', 'V'), site = userCan(req.user, 'site', 'V');
       const st = [], kinds = [];
       if (sales) {
-        st.push(env.DB.prepare(`SELECT project_id AS p, COUNT(*) AS units, SUM(CASE WHEN status IN ('booked','possessed') THEN 1 ELSE 0 END) AS sold
+        st.push(env.DB.prepare(`SELECT project_id AS p, COUNT(*) AS units, SUM(CASE WHEN status IN ('booked','possessed') THEN 1 ELSE 0 END) AS sold,
+          SUM(CASE WHEN lower(type) LIKE 'shop%' THEN 1 ELSE 0 END) AS shops, SUM(CASE WHEN lower(type) LIKE 'shop%' AND status IN ('booked','possessed') THEN 1 ELSE 0 END) AS shops_sold
           FROM sal_inventory WHERE deleted_at IS NULL AND project_id IN (SELECT value FROM json_each(?)) GROUP BY project_id`).bind(list)); kinds.push('units');
         st.push(env.DB.prepare(`SELECT b.project_id AS p, COUNT(*) AS n, COALESCE(SUM(d.amount_paise + COALESCE(d.gst_paise, 0) - d.settled_paise), 0) AS paise
           FROM sal_demands d JOIN sal_bookings b ON b.id = d.booking_id
@@ -29,7 +30,7 @@ export function registerProjectCards(router, { withAuth, json, serverError }) {
       res.forEach((r, i) => {
         for (const row of r.results || []) {
           const c = card(row.p);
-          if (kinds[i] === 'units') { c.units = Number(row.units || 0); c.sold = Number(row.sold || 0); }
+          if (kinds[i] === 'units') { c.units = Number(row.units || 0); c.sold = Number(row.sold || 0); c.shops = Number(row.shops || 0); c.shops_sold = Number(row.shops_sold || 0); }   // units and sold count flats and shops together
           else if (kinds[i] === 'overdue') { c.overdue_count = Number(row.n || 0); c.overdue_paise = Number(row.paise || 0); }
           else if (kinds[i] === 'dpr') c.last_dpr = row.last_dpr || null;
         }

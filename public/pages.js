@@ -402,7 +402,7 @@ function renderChangePassword(main, forced) {
 function renderDashboard(main) {
   const d = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
   const tile = (id, label, ico, tone, route, sub) => `<div class="dashboard-tile tone-${tone}" data-go="${route}" tabindex="0" role="link"><span class="ico">${icon(ico, 26)}</span><div class="tile-label">${label}</div><div class="tile-value" id="val-${id}">…</div>${sub ? `<div class="tile-sub" id="sub-${id}"></div>` : ''}</div>`;
-  main.innerHTML = `<div class="hero"><div><h1>${esc(t('Hello'))}, ${esc(currentUser.name.split(' ')[0])}</h1><div class="date">${esc(d)}</div></div>
+  main.innerHTML = `<div class="hero"><div><h1>Overview</h1><div class="date">${esc(d)}</div></div>
       <div class="row-btns" style="margin:0"><button class="btn btn-primary" data-go="site">${icon('site', 18)} Site report</button><button class="btn" data-go="sales">${icon('sales', 18)} New lead</button></div></div>
     <div class="dashboard-grid" id="dashboard-grid">
       ${tile('money-in', 'Money in — this month', 'money', 'good', 'sales')}
@@ -427,7 +427,7 @@ function renderHome(main) {
     purchase: [['🛒', 'Procurement', 'procurement'], ['📐', 'Drawings', 'drawings']],
     hr: [['👥', 'People', 'people']], viewer: [['🏗', 'Projects', 'projects']],
   }[currentUser.role] || [];
-  main.innerHTML = `<h1>${esc(t('Hello'))}, ${esc(currentUser.name)}</h1><p class="help">${esc(currentUser.role)}</p>
+  main.innerHTML = `<h1>Overview</h1>
     <div class="grid">${tiles.map(([i, l, r]) => `<button class="btn btn-full tile-btn" data-go="${r}"><span style="font-size:28px">${i}</span><br>${esc(l)}</button>`).join('') || '<div class="empty-state"><p>Nothing here yet.</p></div>'}</div>`;
   main.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => navigate(b.dataset.go); });
 }
@@ -1187,7 +1187,7 @@ async function loadSales() {
     const inv = (await Promise.all(projects.filter((p) => !scopeProject || p.id === scopeProject).map((p) => api('/api/sales/inventory?project_id=' + p.id).then((r) => r.data.inventory.map((u) => ({ ...u, project: p.name }))).catch(() => [])))).flat();
     let html = '<h3>Flats</h3>' + (inv.map((u) => `<div class="card"><div class="row"><div><b>${esc(u.wing ? u.wing + '-' : '')}${esc(u.unit_no)}</b> · ${esc(u.type || '')}<p class="muted">${esc(u.project)} · ${moneyP(u.price_paise)}</p></div>${statusChip(u.status)}</div>${u.status === 'available' && userCanClient('sales', 'C') ? `<button class="btn small" data-book="${u.id}">Book this flat</button>` : ''}</div>`).join('') || '<p class="muted">No flats added yet.</p>');
     html += '<h3>Bookings</h3>' + (bookings.data.bookings.map((b) => `<div class="card clickable" data-bk="${b.id}"><div class="row"><div><b>${esc(b.customer_name)}</b> · ${esc(b.wing || '')}-${esc(b.unit_no)}<p class="muted">${moneyP(b.collected_paise)} of ${moneyP(b.agreed_price_paise)} collected</p></div>${statusChip(b.status)}</div></div>`).join('') || '<p class="muted">No bookings yet.</p>');
-    html += '<h3>Leads</h3>' + (leads.data.leads.map((l) => `<div class="card clickable" data-lead="${l.id}"><div class="row"><div><b>${esc(l.name)}</b><p class="muted">${esc(l.phone)} · ${esc(l.source || '')}${l.next_followup_at ? ' · next ' + esc(String(l.next_followup_at).substring(0, 10)) : ''}</p></div>${statusChip(l.status)}</div></div>`).join('') || '<p class="muted">No leads yet.</p>');
+    html += '<h3>Leads</h3>' + (leads.data.leads.map((l) => `<div class="card clickable" data-lead="${l.id}"><div class="row"><div><b>${esc(l.name)}</b><p class="muted">${esc(l.phone)} · ${esc(({ walk_in: 'Walk-in', referral: 'Referral', online: 'Online', broker: 'Broker', other: 'Other' })[l.source] || l.source || '')}${l.next_followup_at ? ' · next ' + esc(String(l.next_followup_at).substring(0, 10)) : ''}</p></div>${statusChip(l.status)}</div></div>`).join('') || '<p class="muted">No leads yet.</p>');
     const el = $('sales-list'); if (!el) return;   // the person left the Sales screen (e.g. booked from the Stacking plan)
     el.innerHTML = html;
     el.querySelectorAll('[data-book]').forEach((b) => { b.onclick = () => bookUnit(inv.find((u) => String(u.id) === b.dataset.book)); });

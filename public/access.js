@@ -52,7 +52,7 @@
     if (firstDraw) {
       firstDraw = false;   // the page was refreshed: open the screen that was open, if this person has it
       if (s && s.user === currentUser.id && s.project === place().project && currentPage === 'home' && !location.hash) {
-        let mine = false; try { mine = !!PAGES[s.route] && sidebarItems(currentUser.role).some((g) => g[1].some((i) => i.route === s.route)); } catch (e) { /* stay on home */ }
+        let mine = false; try { mine = !!PAGES[s.route] && sidebarItems(currentUser.role).some((g) => g[1].some((i) => i.route === s.route || areaRouteOf(g[0]) === s.route)); } catch (e) { /* stay on home */ }
         if (mine) { currentPage = s.route; back = scrolls[s.id] || 0; }
       }
     }

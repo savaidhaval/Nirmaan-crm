@@ -5,7 +5,7 @@ Object.assign(ICONS, {
   'g-handover': 'M8 15a4 4 0 110-8 4 4 0 010 8zM11 11h10M18 11v3M21 11v3M4 21h16',
 });
 const NAV_MODULES = [
-  ['1. Land & Approvals', 'g-projects', ['bd', 'projects', 'tasks', 'approvals', 'redevelopment', 'siteboard', 'feasibility']],
+  ['1. Land & Approvals', 'g-projects', ['bd', 'projects', 'tasks', 'approvals', 'expiry', 'redevelopment', 'siteboard', 'feasibility']],
   ['2. Pre-Sales & Inventory', 'g-sales', ['sales', 'reception', 'tokens', 'updates', 'stacking', 'pricing', 'brochures', 'enquiryform']],
   ['3. Site & Contractors', 'g-site', ['drawings', 'site', 'quality', 'stores', 'procurement', 'gatephotos', 'contractors', 'budget', 'costmeter', 'boq', 'petty']],
   ['4. Collections & RERA', 'g-money', ['demandletters', 'collections', 'letters', 'rera', 'bank', 'tally', 'finance', 'reports']],
