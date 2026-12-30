@@ -10,6 +10,9 @@ record, emails the enquiry as before, and also sends it here. It becomes a lead 
   the lead still arrives, without a project.
 - **Same number again:** no second lead. The first lead gets a note and its owner is told.
 - **Who is told:** the salesperson the lead goes to; while there is no salesperson, every Owner.
+- **Settings in Cloudflare (set 2026-12-30):** secret `WEBHOOK_SECRET` on the Worker `nirmaan-crm`; secret `CRM_WEBHOOK_SECRET` and
+  service binding `CRM` on the Pages project `ssavai-website`, production only. To change the key, set the same new value in both
+  places, then publish the website again. Leads sent in between are refused and the website tries them again.
 - **If the CRM is down:** the website keeps the enquiry and tries again (docs/operations.md in the website's repository).
 - **To switch off:** remove `CRM_WEBHOOK_SECRET` from the website's settings in Cloudflare. Emails and the website's own list go on.
 - **Erasing a person:** erase in both places: here under Privacy, and on https://ssavai.com/leads.
