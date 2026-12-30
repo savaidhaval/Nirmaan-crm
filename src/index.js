@@ -1504,7 +1504,7 @@ router.get('/api/sales/inventory', async (req, env) => {
       if (!ids.includes(Number(projectId))) {
         return json({ ok: false, error: 'Not allowed.' }, 403);
       }
-      const rows = await env.DB.prepare('SELECT * FROM sal_inventory WHERE project_id = ? AND deleted_at IS NULL ORDER BY wing, floor, unit_no').bind(projectId).all();
+      const rows = await env.DB.prepare('SELECT *, (SELECT price_all_inclusive FROM projects WHERE id = sal_inventory.project_id) AS all_inclusive FROM sal_inventory WHERE project_id = ? AND deleted_at IS NULL ORDER BY wing, floor, unit_no').bind(projectId).all();
       return json({ ok: true, data: { inventory: rows.results } });
     } catch (e) {
       return serverError(e, 'inventory');
@@ -2614,6 +2614,8 @@ async function driveUpload(env, file, projectId, doc = {}) {
 }
 
 const INLINE_MIME = /^(image\/(png|jpe?g|webp|gif)|application\/pdf|text\/plain|audio\/(webm|ogg|mp4|mpeg|aac|x-m4a))$/;
+// A project's picture shows on every visit, so the phone keeps it for a week (a new picture is a new document number). All other files are never kept.
+const docCache = (doc) => (doc.category === 'project_photo' ? 'private, max-age=604800' : 'private, no-store');
 async function driveResponse(env, doc, req, disposition) {
   let upstream;
   try {
@@ -2624,7 +2626,7 @@ async function driveResponse(env, doc, req, disposition) {
   const h = new Headers({
     'Content-Type': doc.mime || 'application/octet-stream',
     'Content-Disposition': `${disposition}; filename*=UTF-8''${encodeURIComponent(doc.title)}`,
-    'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': docCache(doc), 'X-Content-Type-Options': 'nosniff',
   });
   if (disposition === 'inline' && !/pdf/i.test(doc.mime || '')) h.set('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
   for (const k of ['content-length', 'content-range', 'accept-ranges']) if (upstream.headers.get(k)) h.set(k, upstream.headers.get(k));
@@ -3155,7 +3157,7 @@ router.get('/api/files/download/:docId', async (req, env) => {
             'Content-Type': doc.mime || 'application/octet-stream',
             'Content-Disposition': `${disposition}; filename*=UTF-8''${encodeURIComponent(doc.title)}`,
             'X-Content-Type-Options': 'nosniff',
-            'Cache-Control': 'private, no-store',
+            'Cache-Control': docCache(doc),
             ...(disposition === 'inline' && !/pdf/i.test(doc.mime || '') ? { 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" } : {}),
           },
         });

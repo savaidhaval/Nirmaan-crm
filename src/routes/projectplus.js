@@ -409,7 +409,7 @@ export function registerProjectPlus(router, h) {
         env.DB.prepare("SELECT status, COUNT(*) AS n FROM apr_items WHERE project_id = ? AND deleted_at IS NULL GROUP BY status").bind(pid),
         env.DB.prepare(`SELECT s.id, s.name, COUNT(m.id) AS members, COALESCE(SUM(m.consent_status = 'consented'), 0) AS consented
           FROM red_societies s LEFT JOIN red_members m ON m.society_id = s.id AND m.deleted_at IS NULL WHERE s.project_id = ? AND s.deleted_at IS NULL GROUP BY s.id LIMIT 1`).bind(pid),
-        env.DB.prepare("SELECT COUNT(*) AS units, COALESCE(SUM(status IN ('booked', 'possessed', 'sold')), 0) AS sold FROM sal_inventory WHERE project_id = ? AND deleted_at IS NULL").bind(pid),
+        env.DB.prepare("SELECT COUNT(*) AS units, COALESCE(SUM(status IN ('booked', 'possessed', 'sold')), 0) AS sold, COALESCE(SUM(lower(type) LIKE 'shop%'), 0) AS shops, COALESCE(SUM(lower(type) LIKE 'shop%' AND status IN ('booked', 'possessed', 'sold')), 0) AS shops_sold FROM sal_inventory WHERE project_id = ? AND deleted_at IS NULL").bind(pid),
         env.DB.prepare(`SELECT i.id, i.name, i.status, i.holder_designation, i.next_designation, i.target_date, u.name AS in_charge FROM apr_items i LEFT JOIN users u ON u.id = i.owner_user_id
           WHERE i.project_id = ? AND i.deleted_at IS NULL AND i.status IN ('applied', 'query', 'in_progress') ORDER BY i.stage_order LIMIT 3`).bind(pid),
         env.DB.prepare('SELECT id, wing, reason, held_at FROM prj_holds WHERE project_id = ? AND released_at IS NULL').bind(pid),

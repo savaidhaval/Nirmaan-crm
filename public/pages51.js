@@ -1,6 +1,6 @@
 // pages51.js: multi-company phase 3, the project picker as the home screen.
 // - Welcome page: company name, last-opened projects first, a search box once there are more than 6 projects,
-//   a few figures on every project card (units sold, overdue dues, last site report) from GET /api/projects/cards.
+//   a few figures on every project card (flats and shops sold, overdue dues, last site report) from GET /api/projects/cards.
 // - Someone on exactly one project (not the Owner) goes straight into it after signing in.
 // - The project chip in the top bar opens a quick switcher instead of going back to the Welcome page.
 (function () {
@@ -25,7 +25,7 @@
   function figuresHtml51(c) {
     if (!c) return '';
     const bits = [];
-    if (c.units) bits.push(`${c.sold || 0} of ${c.units} units sold`);
+    if (c.units) bits.push(soldWords(c));
     if (c.overdue_count) bits.push(`<span class="proj-fig-bad">${c.overdue_count} overdue (${esc(shortMoney51(c.overdue_paise))})</span>`);
     if (c.last_dpr) bits.push(`last site report ${esc(dayLabel51(c.last_dpr))}`);
     return bits.length ? `<p class="proj-figs">${bits.join(' · ')}</p>` : '';

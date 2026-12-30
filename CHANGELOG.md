@@ -1,16 +1,22 @@
 # Changelog
 
 ## Unreleased
-- Apple-style redesign and a simpler way to move around (Dhaval, Dec 2026). Screens only: no database change, no new API route, no extra database query.
+- Apple-style redesign and a simpler way to move around (Dhaval, Dec 2026). No database change, no new API route, no extra database query.
   - **Screens are sorted by job.** Inside a project: Land & Approvals, Sales, Site, Money, Handover. For the company: People, Library, Settings, You. The side bar shows these areas (about 10 rows; the Owner had 41), an area page shows its screens with a plain line about each, and a switch above a screen opens the screens beside it.
   - **New button** (side bar on a computer, middle of the tab bar on a phone). It starts a daily job in two taps: site report, lead, snag, purchase order, buyer payment and so on. Each person sees only the jobs of their role.
   - **To do** holds what waits for you and all open work. **Overview** holds today's figures and the charts.
   - **One main button per screen**, a second where it helps, the rest behind **More**. Long screens (Sales, Purchases, Site, Store, Contractors) show one part at a time. Long help shows one line; tap More to read it.
   - **Project home**: cover photo, four quick jobs, what to do next, and the areas. The large banner that filled half of every phone screen is gone.
   - **Search** also finds screens and jobs ("new lead", "petty cash"). Ctrl+K opens it on a computer.
+  - Flats and shops are counted apart on the project card and the project page: "6 of 9 flats sold · 3 shops unsold". A project without shops shows flats only. Two more columns in two existing queries, no extra query.
   - Fixed: the **Permissions** screen (IOD, CC, NOC, AutoDCR) could not be opened since PR 59, because a newer screen used the same internal name. It is back under Land & Approvals.
   - Fixed: the **Expiry dates** screen was in no menu since the menu was regrouped. It is under Land & Approvals too.
   - Files: new `public/flow.js`, `public/flow.css`, `tests/flow.mjs`; changed `pages.js`, `pages2.js`, `pages23.js`, `pages31.js`, `pages33.js`, `pages46.js`, `pages48.js`, `access.js`, `tokens.css`, `index.html`, `sw.js`.
+- Real building pictures and all-inclusive prices (Dhaval, 30 Dec 2026). Migration 0073 (three new columns).
+  - **Change picture** on every project (Owner, PM): upload the building elevation or a photo; it replaces the stock photo on the project's cards. It can be removed again. Shrunk on the phone before sending; kept by the phone for a week.
+  - The Projects screen now shows its pictures (they were missing when the list arrived late).
+  - **Prices: all inclusive or plus taxes** on a project (Owner). When a project is all inclusive, the flat price already holds GST, stamp duty and registration: cost sheets, the calculator and bookings keep that total and work out the agreement value from it with the rates in Settings (confirm with your CA). Discounts and the minimum price are judged on the all-inclusive figure.
+  - Cost sheets and bookings already made, and all other projects, stay as they were. New `src/core/inclusive.js`; tests `tests/inclusive_photo.mjs` (CI).
 - Flats sold before the CRM was used (Dhaval, Dec 2026: Ssavai Sunshine 401, 402, 601). No database change.
   - A flat marked sold without a booking shows as Booked on the building chart; before, it showed as Available.
   - The Owner or PM can open such a flat and press "Add the buyer" to enter its booking. A flat still takes one active booking only. Tests in `tests/reports.mjs`.

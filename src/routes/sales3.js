@@ -9,6 +9,7 @@ import { noDuesPoints } from './m5.js';
 import { saleBlock, approvalState, holdFor } from '../core/gates.js';
 import { checkPin } from '../core/pin.js';
 import { ccSaleBlock } from './m2gaps.js';
+import { splitInclusive, isAllInclusive, sheetTaxes } from '../core/inclusive.js';
 
 const rupees = (p) => '₹' + (Number(p) / 100).toLocaleString('en-IN');
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -353,36 +354,44 @@ export function registerSales3(router, h) {
       const basis = b.area_basis === 'carpet' ? 'carpet' : 'rera_carpet';
       const area = Number(basis === 'carpet' ? unit.carpet_sqft : unit.rera_carpet_sqft) || 0;
       if (!(area > 0)) return json({ ok: false, error: `This flat has no ${basis === 'carpet' ? 'carpet' : 'RERA carpet'} area recorded. Add it to the flat first.` }, 400);
-      const rate = Math.round(num(b.base_rate_paise_per_sqft));
+      // All-inclusive projects: the price typed (or the rate card) already holds the taxes, so it is taken whole instead of rate x area.
+      const inclusive = await isAllInclusive(env, unit.project_id);
+      const price = inclusive ? Math.round(num(b.price_paise)) || unit.price_paise + (unit.floor_rise_paise || 0) : 0;
+      if (inclusive && !(price > 0)) return json({ ok: false, error: 'This flat has no price yet. Add it with Change price first.' }, 400);
+      const rate = inclusive ? Math.round(price / area) : Math.round(num(b.base_rate_paise_per_sqft));
       if (!(rate > 0)) return json({ ok: false, error: 'Enter the rate per sq ft.' }, 400);
       const lines = (Array.isArray(b.lines) ? b.lines : []).filter((l) => l && String(l.label || '').trim() && num(l.amount_paise) > 0).slice(0, 30)
         .map((l) => ({ label: String(l.label).trim().slice(0, 80), kind: l.kind === 'discount' ? 'discount' : 'addition', amount: Math.round(num(l.amount_paise)) }));
-      const base = Math.round(rate * area);
+      const base = inclusive ? price : Math.round(rate * area);
       const additions = lines.filter((l) => l.kind === 'addition').reduce((t, l) => t + l.amount, 0), discount = lines.filter((l) => l.kind === 'discount').reduce((t, l) => t + l.amount, 0);
-      const agreement = base + additions - discount;
-      if (!(agreement > 0)) return json({ ok: false, error: 'The discounts are more than the price.' }, 400);
+      const asked = base + additions - discount;   // before taxes, or all inclusive
+      if (!(asked > 0)) return json({ ok: false, error: 'The discounts are more than the price.' }, 400);
       const list = unit.price_paise + (unit.floor_rise_paise || 0);
       // Rates are inputs, defaulting from Settings. Nothing here is a built-in tax rule: confirm with your CA / advocate.
       const rateOf = async (given, key) => (given !== undefined && given !== '' && given !== null ? Math.round(num(given)) : Math.round(num(await getSetting(env, key))));
       const gstBp = await rateOf(b.gst_bp, 'tax.gst_bp'), stampBp = await rateOf(b.stamp_duty_bp, 'tax.stamp_duty_bp');
       if (gstBp < 0 || gstBp > 2800 || stampBp < 0 || stampBp > 1500) return json({ ok: false, error: 'A tax or stamp-duty rate looks wrong.' }, 400);
       let reg = b.registration_paise !== undefined && b.registration_paise !== '' && b.registration_paise !== null ? Math.round(num(b.registration_paise)) : null;
-      if (reg === null) { const regBp = Math.round(num(await getSetting(env, 'tax.registration_bp'))), cap = Math.round(num(await getSetting(env, 'tax.registration_cap_paise'))); reg = Math.round((agreement * regBp) / 10000); if (cap > 0 && reg > cap) reg = cap; }
-      if (reg < 0) return json({ ok: false, error: 'Registration fee cannot be negative.' }, 400);
-      const gst = Math.round((agreement * gstBp) / 10000), stamp = Math.round((agreement * stampBp) / 10000);
-      const total = agreement + gst + stamp + reg, below = Math.max(0, list - agreement);
+      const regBp = reg === null ? Math.round(num(await getSetting(env, 'tax.registration_bp'))) : 0, regCap = reg === null ? Math.round(num(await getSetting(env, 'tax.registration_cap_paise'))) : 0;
+      if (reg !== null && reg < 0) return json({ ok: false, error: 'Registration fee cannot be negative.' }, 400);
+      const taxesOf = sheetTaxes({ gstBp, stampBp, regBp, regCap, regFixed: reg });
+      const { agreement, taxes } = inclusive ? splitInclusive(asked, taxesOf) : { agreement: asked, taxes: taxesOf(asked) };
+      if (!(agreement > 0)) return json({ ok: false, error: 'The price is too small for these taxes.' }, 400);
+      const gst = taxes.gst, stamp = taxes.stamp; reg = taxes.reg;
+      // The rate card and the minimum price are compared like with like: all inclusive against all inclusive.
+      const total = agreement + gst + stamp + reg, below = Math.max(0, list - asked), belowMsp = !!(unit.msp_paise && asked < unit.msp_paise);
       const prev = await env.DB.prepare('SELECT COALESCE(MAX(version), 0) AS v FROM sal_cost_sheets WHERE unit_id = ? AND COALESCE(lead_id, 0) = COALESCE(?, 0)').bind(unit.id, leadId).first();
       const ins = await env.DB.prepare(`INSERT INTO sal_cost_sheets (unit_id, lead_id, version, area_basis, area_sqft, base_rate_paise_per_sqft, base_paise, additions_paise, discount_paise, list_paise, agreement_value_paise, below_list_paise,
-          gst_bp, gst_paise, stamp_duty_bp, stamp_duty_paise, registration_paise, total_paise, status, note, created_by, created_at, below_msp, msp_paise) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?)`)
-        .bind(unit.id, leadId, prev.v + 1, basis, area, rate, base, additions, discount, list, agreement, below, gstBp, gst, stampBp, stamp, reg, total, String(b.note || '').slice(0, 300), req.user.user_id, nowStr(), unit.msp_paise && agreement < unit.msp_paise ? 1 : 0, unit.msp_paise || null).run();
+          gst_bp, gst_paise, stamp_duty_bp, stamp_duty_paise, registration_paise, total_paise, status, note, created_by, created_at, below_msp, msp_paise, all_inclusive) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`)
+        .bind(unit.id, leadId, prev.v + 1, basis, area, rate, base, additions, discount, list, agreement, below, gstBp, gst, stampBp, stamp, reg, total, String(b.note || '').slice(0, 300), req.user.user_id, nowStr(), belowMsp ? 1 : 0, unit.msp_paise || null, inclusive ? 1 : 0).run();
       const id = ins.meta.last_row_id;
       await env.DB.batch([
         ...lines.map((l) => env.DB.prepare('INSERT INTO sal_cost_sheet_lines (sheet_id, label, kind, amount_paise) VALUES (?, ?, ?, ?)').bind(id, l.label, l.kind, l.amount)),
         // One live version per flat and lead: older ones that were not used for a booking are superseded.
         env.DB.prepare("UPDATE sal_cost_sheets SET status = 'superseded' WHERE unit_id = ? AND COALESCE(lead_id, 0) = COALESCE(?, 0) AND id != ? AND booking_id IS NULL AND status IN ('draft', 'pending_approval', 'approved')").bind(unit.id, leadId, id),
-        audit(env, req.user, 'create', 'sal_cost_sheets', id, `Cost sheet v${prev.v + 1} for ${unit.wing ? unit.wing + '-' : ''}${unit.unit_no}: agreement ${rupees(agreement)}, ${rupees(below)} below the rate card`),
+        audit(env, req.user, 'create', 'sal_cost_sheets', id, `Cost sheet v${prev.v + 1} for ${unit.wing ? unit.wing + '-' : ''}${unit.unit_no}: agreement ${rupees(agreement)}, ${inclusive ? `all inclusive ${rupees(asked)}, ` : ''}${rupees(below)} below the rate card`),
       ]);
-      return json({ ok: true, data: { id, version: prev.v + 1, below_msp: !!(unit.msp_paise && agreement < unit.msp_paise), agreement_value_paise: agreement, gst_paise: gst, stamp_duty_paise: stamp, registration_paise: reg, total_paise: total, below_list_paise: below } });
+      return json({ ok: true, data: { id, version: prev.v + 1, below_msp: belowMsp, all_inclusive: inclusive ? 1 : 0, agreement_value_paise: agreement, gst_paise: gst, stamp_duty_paise: stamp, registration_paise: reg, total_paise: total, below_list_paise: below } });
     } catch (e) { return serverError(e, 'cs-create'); }
   }));
 

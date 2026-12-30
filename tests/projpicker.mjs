@@ -17,6 +17,13 @@ ok('"cards" is not read as a project number', c.status !== 404 && !(c.data && c.
 const mine = c.data && c.data.cards && c.data.cards[pid];
 ok('the new project shows 3 units, 0 sold', mine && mine.units === 3 && mine.sold === 0, JSON.stringify(mine));
 ok('figures use at most 6 database statements', c.n > 0 && c.n <= 6, String(c.n));
+// flats and shops are counted apart (Dhaval, 30 Dec 2026: "6 of 9 flats sold, 3 shops unsold")
+ok('a project without shops counts none', mine && mine.shops === 0 && mine.shops_sold === 0, JSON.stringify(mine));
+for (let i = 1; i <= 2; i++) await o.call('POST', '/api/sales/inventory', { project_id: pid, wing: 'A', floor: 0, unit_no: `S${i}${run.slice(-3)}`, type: 'Shop', price_paise: 10000000, rera_carpet_sqft: 200 });
+const c2 = await o.call('GET', '/api/projects/cards'), two = c2.data.cards[pid];
+ok('two shops are counted as shops', two.units === 5 && two.shops === 2 && two.shops_sold === 0, JSON.stringify(two));
+const ov = await o.call('GET', `/api/projects/${pid}/overview`), sales = ov.data && ov.data.sales;
+ok('the project page has the same counts', sales && sales.units === 5 && sales.shops === 2 && sales.shops_sold === 0, JSON.stringify(sales));
 // a role without Sales sees no sales figures
 const em = `pk-hr-${run}@test.local`;
 const nu = await o.call('POST', '/api/users', { name: 'pk hr', email: em, role: 'hr', projects: [pid] });

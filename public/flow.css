@@ -100,8 +100,11 @@ h1 { font-size: 2.1rem; font-weight: 700; letter-spacing: -.028em; line-height: 
 .fl-done .fl-ico { background: var(--success); }
 
 /* project cards on the project list */
+.main .card > .ls-card-thumb { width: calc(100% + 36px); max-width: none; margin: -18px -18px 14px; }
 .main .proj-card { display: flex; flex-direction: column; align-items: flex-start; padding: 0 18px 18px; text-align: left; font: inherit; overflow: hidden; }
-.proj-card .ls-card-thumb { width: calc(100% + 36px); max-width: none; margin: 0 -18px 14px; height: 150px; border: 0; }
+.main .proj-card > .ls-card-thumb { margin-top: 0; height: 150px; border: 0; }
+.main .proj-card > .ls-card-thumb.own { height: 190px; }
+.fl-cover img.own { object-position: 50% 35%; }
 .proj-card .btn { margin-top: auto; }
 
 /* ---------- 9. The "New" sheet ---------- */

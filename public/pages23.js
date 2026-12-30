@@ -254,18 +254,18 @@ async function projectQuick(id) {
     const a = d.approvals;
     main.innerHTML = `<button class="btn small" id="pq-back">← All projects</button>
       <div class="row"><div><h1 style="margin-bottom:2px">${esc(p.name)}</h1><p class="muted">${esc(p.code)} · ${p.type === 'redevelopment' ? 'Redevelopment' : 'New build'}${p.address ? ' · ' + esc(p.address) : ''}</p></div>${statusChip(p.status)}</div>
-      <div class="row-btns">${p.maps_url ? `<a class="btn btn-primary" href="${esc(p.maps_url)}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>` : ''}${p.autodcr_url ? `<a class="btn" href="${esc(p.autodcr_url)}" target="_blank" rel="noopener noreferrer">AutoDCR</a>` : ''}${isMgr23() ? '<button class="btn" id="pq-edit">Edit details</button>' : ''}</div>
+      <div class="row-btns">${p.maps_url ? `<a class="btn btn-primary" href="${esc(p.maps_url)}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>` : ''}${p.autodcr_url ? `<a class="btn" href="${esc(p.autodcr_url)}" target="_blank" rel="noopener noreferrer">AutoDCR</a>` : ''}${isMgr23() ? '<button class="btn" id="pq-edit">Edit details</button><button class="btn" id="pq-photo">Change picture</button>' : ''}${currentUser.role === 'owner' ? '<button class="btn" id="pq-price">Prices: all inclusive or plus taxes</button>' : ''}</div>
       <h3>Where it stands</h3>
       <div class="dashboard-grid">
         <div class="card"><span class="muted">Work done</span><p style="font-size:1.6em;margin:4px 0"><b>${p.percent_complete || 0}%</b></p>${CH.meter(p.percent_complete || 0, 100, {})}</div>
         <div class="card"><span class="muted">Approvals</span><p style="font-size:1.6em;margin:4px 0"><b>${a.approved} of ${a.total}</b></p><p class="muted">${a.in_progress} in progress${a.query ? ` · ${a.query} with a query` : ''}</p></div>
         ${d.society ? `<div class="card"><span class="muted">Society: ${esc(d.society.name)}</span><p style="font-size:1.6em;margin:4px 0"><b>${d.society.consented} of ${d.society.members}</b></p><p class="muted">members have consented</p></div>` : ''}
-        ${d.sales && d.sales.units ? `<div class="card"><span class="muted">Flats</span><p style="font-size:1.6em;margin:4px 0"><b>${d.sales.sold} of ${d.sales.units}</b></p><p class="muted">booked</p></div>` : ''}
+        ${d.sales && d.sales.units ? `<div class="card"><span class="muted">Sold</span>${soldParts(d.sales).map((x) => `<p style="font-size:1.35em;margin:4px 0"><b>${esc(x)}</b></p>`).join('')}</div>` : ''}
       </div>
       ${a.current.length ? `<h3>Approvals moving now</h3>${a.current.map((x) => `<div class="card"><b class="caps">${esc(x.name)}</b> ${statusChip(x.status)}<p class="muted">File with: <b>${esc(x.holder_designation || 'not recorded')}</b>${x.next_designation ? ' → next: ' + esc(x.next_designation) : ''}</p><p class="muted">In charge: ${esc(x.in_charge || 'not set')} · Expected: ${esc(x.target_date || 'not set')}</p></div>`).join('')}` : ''}
       <h3>Ongoing tasks</h3><div id="pq-tasks">${taskRows(d.tasks, isMgr23())}</div>
       <h3>Project details</h3><div class="card facts">
-        ${fact('Number of members', p.members_count)}${fact('Plot area', p.plot_area_sqm ? `${p.plot_area_sqm} sq m (${sqmToSqft(p.plot_area_sqm).toLocaleString('en-IN')} sq ft)` : '')}
+        ${fact('Flat prices', p.price_all_inclusive ? 'All inclusive' : '')}${fact('Number of members', p.members_count)}${fact('Plot area', p.plot_area_sqm ? `${p.plot_area_sqm} sq m (${sqmToSqft(p.plot_area_sqm).toLocaleString('en-IN')} sq ft)` : '')}
         ${fact('Ward', esc(p.ward || ''))}${fact('Planning authority', esc(p.planning_authority || ''))}${fact('Other authorities', esc(others.join(', ')))}
         ${fact('DCPR 2034 regulation', esc(p.dcpr_regulation || ''))}${fact('Sanctioned / fungible FSI, TDR', p.sanctioned_fsi != null || p.fungible_fsi != null || p.tdr_purchased != null ? `${p.sanctioned_fsi ?? '—'} / ${p.fungible_fsi ?? '—'}, TDR ${p.tdr_purchased ?? '—'}` : '')}${fact('CTS / survey no.', esc(p.cts_no || ''))}${fact('Village', esc(p.village || ''))}${fact('MahaRERA no.', esc(p.rera_no || ''))}
         ${fact('Property card', p.property_card_details || p.property_card_doc_id ? `${esc(p.property_card_details || '')}${p.property_card_doc_id ? ` <a class="btn small" href="/api/files/download/${p.property_card_doc_id}">View copy</a>` : ''}` : '')}
@@ -274,6 +274,11 @@ async function projectQuick(id) {
         ${!p.members_count && !p.plot_area_sqm && !p.planning_authority ? `<div class="empty-state"><p>No details yet.</p>${isMgr23() ? '<button class="btn btn-primary" id="pq-edit2">Add the details</button>' : ''}</div>` : ''}</div>`;
     $('pq-back').onclick = () => renderProjects(main);
     const edit = async () => { if (await editProfile(p)) projectQuick(id); };
+    if ($('pq-photo')) $('pq-photo').onclick = async () => { if (await changeProjectPhoto(p)) projectQuick(id); };
+    if ($('pq-price')) $('pq-price').onclick = async () => {
+      const v = await openForm({ title: 'How to read flat prices', intro: 'This applies to new cost sheets and bookings of this project. Ones already made stay as they are.', fields: [{ name: 'basis', label: 'Flat prices are', type: 'select', value: p.price_all_inclusive ? '1' : '0', options: [['1', 'All inclusive: GST, stamp duty and registration are inside'], ['0', 'Agreement value: taxes are added on top']] }] });
+      if (v && await act(api(`/api/projects/${id}/price-basis`, { method: 'PUT', body: { all_inclusive: Number(v.basis) } }), 'Saved')) { projectCache = null; projectQuick(id); }
+    };
     if ($('pq-edit')) $('pq-edit').onclick = edit; if ($('pq-edit2')) $('pq-edit2').onclick = edit;
     main.querySelectorAll('[data-assign]').forEach((b) => { b.addEventListener('click', (e) => { e.stopImmediatePropagation(); e.preventDefault(); const [k, i] = b.dataset.assign.split(':'); assignTask(k, i, b.dataset.uid, b.dataset.due).then((ok) => { if (ok) projectQuick(id); }); }, true); });
     window.scrollTo(0, 0);
@@ -535,3 +540,14 @@ sidebarItems = function (role) {
   }
   return groups;
 };
+
+// ---------- flats and shops are counted apart: "6 of 9 flats sold · 3 shops unsold" ----------
+// c.units and c.sold hold flats and shops together; c.shops and c.shops_sold hold the shops alone.
+function soldParts(c) {
+  const shops = c.shops || 0, shopsSold = c.shops_sold || 0, flats = (c.units || 0) - shops, flatsSold = (c.sold || 0) - shopsSold, out = [];
+  const s = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  if (flats > 0) out.push(`${flatsSold} of ${s(flats, 'flat')} sold`);
+  if (shops > 0) out.push(!shopsSold ? `${s(shops, 'shop')} unsold` : shopsSold === shops ? `${s(shops, 'shop')} sold` : `${shopsSold} of ${s(shops, 'shop')} sold`);
+  return out;
+}
+const soldWords = (c) => soldParts(c).join(' · ');

@@ -93,8 +93,10 @@
       const titleEl = c.querySelector('h2, b');
       if (!titleEl) return;
       const txt = titleEl.textContent || '';
-      let src = '';
+      let src = '', own = '';
       if (currentPage === 'projects' || c.classList.contains('proj-card')) {
+        const proj = (typeof projectCache !== 'undefined' && projectCache || []).find((p) => String(p.id) === String(c.dataset.pick || c.dataset.proj));
+        own = typeof projectPhotoUrl === 'function' ? projectPhotoUrl(proj) : '';   // the building's own picture, when one was uploaded
         // each project card gets the next photo of the set, so cards side by side never match
         src = /redevelopment/i.test(c.textContent) ? '/img/photos/project-redev.webp' : `/img/photos/project-${(projIdx++ % 8) + 1}.webp`;
       } else {
@@ -103,12 +105,20 @@
       }
       if (!src) return;
       const img = document.createElement('img');
-      img.src = src.replace('.webp', '-800.webp');
-      img.alt = txt.slice(0, 60);
-      img.className = 'ls-card-thumb';
+      const stock = src.replace('.webp', '-800.webp');
+      img.src = own || stock;
+      if (own) img.onerror = () => { img.onerror = null; img.classList.remove('own'); img.src = stock; };
+      img.alt = own ? `${txt.slice(0, 60)}, the building` : txt.slice(0, 60);
+      img.className = own ? 'ls-card-thumb own' : 'ls-card-thumb';
       img.loading = 'lazy';
       c.insertBefore(img, c.firstChild);
     });
+  }
+
+  // the project list arrives after the screen is drawn: put the pictures in once it is there
+  if (typeof loadProjects === 'function') {
+    const _lp46 = loadProjects;
+    loadProjects = async function () { const r = await _lp46.apply(this, arguments); enhanceCards(); return r; };
   }
 
   if (typeof renderApp === 'function') {
