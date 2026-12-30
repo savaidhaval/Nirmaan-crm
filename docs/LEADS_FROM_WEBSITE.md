@@ -15,5 +15,7 @@ record, emails the enquiry as before, and also sends it here. It becomes a lead 
   places, then publish the website again. Leads sent in between are refused and the website tries them again.
 - **If the CRM is down:** the website keeps the enquiry and tries again (docs/operations.md in the website's repository).
 - **To switch off:** remove `CRM_WEBHOOK_SECRET` from the website's settings in Cloudflare. Emails and the website's own list go on.
+- **After 24 months:** erased by itself at night, counted from the last contact, when the setting `privacy.erase_leads_months` is 24
+  (src/routes/privacy.js). Leads with a booking, a flat on hold or token money stay. Old backup files in Google Drive are not changed.
 - **Erasing a person:** erase in both places: here under Privacy, and on https://ssavai.com/leads.
 - Calls and WhatsApp taps carry no name or number, so they cannot become leads.

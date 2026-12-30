@@ -19,6 +19,7 @@ Every JSON form sent to the server is checked by field name before the route run
 - `*_id`: a whole number (text ids such as client_uuid excepted). `*_on`, `*_date`, `date`, `*_expiry`, `period_from/to`: a real YYYY-MM-DD date (1900-2100). `next_followup_at`, `visit_at`: date and time. `month`: YYYY-MM.
 - `phone`, `*_phone`, `mobile`: 10 digits after an optional +91 / 0. `email`, `*_email`: an email address. `pan`, `gstin`, `ifsc`: their official patterns.
 - Dropped if sent (server-owned): created_by, created_at, updated_by, updated_at, deleted_at, deleted_by, erased_at, password_hash, password_salt, is_primary_owner, reversed_at, reversed_by, approved_by, approved_at, by_user, uploaded_by.
+- Setting `privacy.erase_leads_months`: website leads are erased this many months after the last contact (empty or 0 = never, least 12). Erased = name `Erased #id`, no number, email, notes; `erased_at` set; the row stays.
 - Settings values follow the same rules by the last part of their key, plus `*_days`, `*_months`, `*_limit`, `*_percent` as counts.
 New columns should follow these names so they are checked automatically.
 

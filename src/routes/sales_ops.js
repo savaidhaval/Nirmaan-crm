@@ -58,7 +58,7 @@ export function registerSalesOps(router, h) {
     const now = nowStr();
     const r = await env.DB.prepare(`INSERT INTO sal_leads (project_id, name, phone, phone_norm, email, source, source_detail, budget_paise, config_pref, status, assigned_to, consent, consent_at, notes, channel_partner_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?, ?)`)
       .bind(projectId, name, String(b.phone).trim().slice(0, 20), norm, String(b.email || '').slice(0, 120), String(systemSource || b.source || 'other').slice(0, 40), String(b.source_detail || '').slice(0, 120), Math.round(Number(b.budget_paise) || 0), String(b.config_pref || '').slice(0, 40), assignee, b.consent ? 1 : 0, b.consent_at || (b.consent ? now : null), String(b.notes || '').slice(0, 500), partnerId, now).run();
-    await audit(env, user, 'create', 'sal_leads', r.meta.last_row_id, `Lead "${name}" registered${partnerId ? ' via channel partner #' + partnerId : ''}${systemSource ? ' from ' + systemSource : ''}`);
+    await audit(env, user, 'create', 'sal_leads', r.meta.last_row_id, `${systemSource ? 'Lead' : `Lead "${name}"`} registered${partnerId ? ' via channel partner #' + partnerId : ''}${systemSource ? ' from ' + systemSource : ''}`);
     return { status: 200, id: r.meta.last_row_id, assignee };
   }
 
@@ -74,7 +74,7 @@ export function registerSalesOps(router, h) {
   async function repeatLead(env, leadId, { where, project, message }) {
     const lead = await env.DB.prepare('SELECT id, name, assigned_to FROM sal_leads WHERE id = ?').bind(leadId).first();
     await env.DB.prepare("INSERT INTO sal_activities (lead_id, type, note, by_user, created_at) VALUES (?, 'note', ?, NULL, ?)").bind(lead.id, `Enquired again through ${where}${project ? ' about ' + project : ''}.${message ? ' Message: ' + String(message).slice(0, 500) : ''}`, nowStr()).run();
-    await tellLead(env, lead.assigned_to, `${lead.name} enquired again`, `They enquired again through ${where}. Call them today.`, 'sales');
+    await tellLead(env, lead.assigned_to, `${lead.name} enquired again`, `They enquired again through ${where}. Call them today.`, `lead#${lead.id}`);
   }
   shared.tellLead = tellLead; shared.repeatLead = repeatLead;
 

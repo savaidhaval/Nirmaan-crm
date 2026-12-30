@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Website enquiries are erased by themselves (Dhaval, Dec 2026: the website's privacy notice promises 24 months). No database change.
+  - New setting `privacy.erase_leads_months` (Settings): months after the last contact; empty or 0 = never, under 12 counts as 12. Runs at 02:00 IST, before the backup.
+  - Only leads from the website. Never one with a booking, a flat on hold, token money, or a call, visit, note or follow-up since.
+  - The Owner's Erase button now also clears the reception check-in and the messages that name the person.
+  - The activity log no longer writes the name of a lead that arrives by itself (that log can never be changed, so a name there could not be erased).
+  - "Enquired again" messages open that lead. Tests `tests/lead_erase_unit.mjs` (CI).
 - Leads from ssavai.com (docs/LEADS_FROM_WEBSITE.md). No database change.
   - Website enquiries for Ssavai Apartments, Ssavai Sunshine and Odina can arrive as leads through the signed lead address.
   - **A new lead is never silent.** While there is no salesperson to give it to, every Owner is told.

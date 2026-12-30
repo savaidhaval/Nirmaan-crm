@@ -1,6 +1,42 @@
 // routes/privacy.js — DPDP Act helpers: export a person's data, erase personal fields where the law allows.
 // Financial records (amounts, receipts, demands) are kept for statutory retention; only identifying fields are erased.
 
+// Every place that holds what identifies the person behind a lead. The rows stay, so counts and reports do not change.
+function eraseLeads(env, ids, userId, reason, now) {
+  const run = (sql, ...args) => env.DB.prepare(sql).bind(JSON.stringify(ids), ...args);
+  const these = 'IN (SELECT value FROM json_each(?1))';
+  return [
+    run(`UPDATE sal_leads SET name = 'Erased #' || id, phone = '', phone_norm = NULL, email = '', notes = '', source_detail = '', erased_at = ?2, next_followup_at = NULL, status = 'lost' WHERE id ${these}`, now),
+    run(`UPDATE sal_activities SET note = '' WHERE lead_id ${these}`),
+    run(`UPDATE sal_visits SET feedback = '' WHERE lead_id ${these}`),
+    run(`UPDATE sal_checkins SET name = 'Erased', phone_norm = '', conflict_note = NULL WHERE lead_id ${these}`),
+    run(`UPDATE notifications SET title = 'Lead (details erased)', body = '' WHERE link LIKE 'lead#%' AND CAST(substr(link, 6) AS INTEGER) ${these}`),
+    run(`INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at)
+      SELECT ?2, 'privacy_erase', 'sal_leads', value, 'Personal data of lead #' || value || ' erased. Reason: ' || ?3, ?4 FROM json_each(?1)`, userId, reason, now),
+  ];
+}
+
+// Nightly: website enquiries are erased a set number of months after the last contact, as the website's privacy notice promises.
+// Setting privacy.erase_leads_months; empty or 0 = never. Under 12 is taken as 12, so a typing mistake cannot erase fresh leads.
+// Left alone: leads added by hand, and anyone with a booking, a flat on hold or token money. At most 200 a night; 1 statement when nothing is due.
+const ERASE_PER_NIGHT = 200;
+export async function eraseOldLeads(env, getSetting, now) {
+  const set = Math.floor(Number(await getSetting(env, 'privacy.erase_leads_months')) || 0);
+  if (set <= 0) return 0;
+  const months = Math.max(12, set);
+  const { results } = await env.DB.prepare(`WITH c AS (SELECT datetime(?1, '-' || ?2 || ' months') AS cut)
+    SELECT l.id FROM sal_leads l, c WHERE l.source = 'website' AND l.erased_at IS NULL AND l.status != 'booked'
+      AND l.created_at < c.cut AND COALESCE(l.last_contact_at, '') < c.cut AND COALESCE(l.next_followup_at, '') < c.cut
+      AND NOT EXISTS (SELECT 1 FROM sal_activities a WHERE a.lead_id = l.id AND a.created_at >= c.cut)
+      AND NOT EXISTS (SELECT 1 FROM sal_visits v WHERE v.lead_id = l.id AND (v.visit_at >= c.cut OR v.created_at >= c.cut))
+      AND NOT EXISTS (SELECT 1 FROM sal_bookings b WHERE b.lead_id = l.id)
+      AND NOT EXISTS (SELECT 1 FROM sal_inventory i WHERE i.hold_lead_id = l.id)
+      AND NOT EXISTS (SELECT 1 FROM sal_hold_tokens t WHERE t.lead_id = l.id)
+    ORDER BY l.id LIMIT ${ERASE_PER_NIGHT}`).bind(now, months).all();
+  if (results.length) await env.DB.batch(eraseLeads(env, results.map((r) => r.id), null, `no contact for ${months} months (automatic, as the privacy notice says)`, now));
+  return results.length;
+}
+
 export function registerPrivacy(router, h) {
   const { withAuth, json, serverError, nowStr, decryptSetting } = h;
   const audit = (env, user, action, entity, id, summary) =>
@@ -50,12 +86,7 @@ export function registerPrivacy(router, h) {
         const l = await env.DB.prepare('SELECT * FROM sal_leads WHERE id = ? AND deleted_at IS NULL').bind(Number(b.lead_id)).first();
         if (!l) return json({ ok: false, error: 'Lead not found.' }, 404);
         if (l.status === 'booked') return json({ ok: false, error: 'This lead has a booking. Erase it from the booking after it is cancelled.' }, 400);
-        await env.DB.batch([
-          env.DB.prepare("UPDATE sal_leads SET name = 'Erased #' || id, phone = '', phone_norm = NULL, email = '', notes = '', source_detail = '', erased_at = ?, next_followup_at = NULL, status = CASE WHEN status IN ('booked') THEN status ELSE 'lost' END WHERE id = ?").bind(now, l.id),
-          env.DB.prepare("UPDATE sal_activities SET note = '' WHERE lead_id = ?").bind(l.id),
-          env.DB.prepare("UPDATE sal_visits SET feedback = '' WHERE lead_id = ?").bind(l.id),
-          env.DB.prepare('INSERT INTO audit_log (user_id, action, entity, entity_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(req.user.user_id, 'privacy_erase', 'sal_leads', l.id, `Personal data of lead #${l.id} erased. Reason: ${b.reason}`, now),
-        ]);
+        await env.DB.batch(eraseLeads(env, [l.id], req.user.user_id, b.reason, now));
         return json({ ok: true });
       }
       if (b.booking_id) {
