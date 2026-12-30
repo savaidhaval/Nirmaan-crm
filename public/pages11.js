@@ -9,8 +9,8 @@ bookUnit = async function (unit) {
   let sheets = [];
   try { sheets = (await api('/api/sales/cost-sheets?unit_id=' + unit.id)).data.sheets.filter((s) => s.status === 'approved' && !s.booking_id); } catch (e) { /* no access to sheets: type the price */ }
   const fields = [{ name: 'customer_name', label: 'Customer name', required: true }, { name: 'phone', label: 'Mobile' }, { name: 'email', label: 'Email', type: 'email' },
-    ...(sheets.length ? [{ name: 'cost_sheet_id', label: 'Price from an approved cost sheet', type: 'select', options: [['', 'No, I will type the price'], ...sheets.map((s) => [s.id, `Version ${s.version} · ${moneyP(s.agreement_value_paise)}${s.lead_name ? ' · ' + s.lead_name : ''}`])], help: 'If you pick one, the price below is ignored.' }] : []),
-    { name: 'agreed_price_paise', label: 'Agreed price (₹)', type: 'money', value: ((unit.price_paise + (unit.floor_rise_paise || 0)) / 100) }, ...(unit.rera_carpet_sqft > 0 ? [{ name: 'rate_psf', label: `Or the agreed rate in ₹ per sq ft (RERA carpet ${unit.rera_carpet_sqft} sq ft); replaces the price above`, type: 'money' }] : []), { name: 'token_paise', label: 'Token received (₹)', type: 'money' }];
+    ...(sheets.length ? [{ name: 'cost_sheet_id', label: 'Price from an approved cost sheet', type: 'select', options: [['', 'No, I will type the price'], ...sheets.map((s) => [s.id, `Version ${s.version} · ${s.all_inclusive ? moneyP(s.total_paise) + ' all inclusive' : moneyP(s.agreement_value_paise)}${s.lead_name ? ' · ' + s.lead_name : ''}`])], help: 'If you pick one, the price below is ignored.' }] : []),
+    { name: 'agreed_price_paise', label: unit.all_inclusive ? 'Agreed price, all inclusive (₹)' : 'Agreed price (₹)', ...(unit.all_inclusive ? { help: 'This price already holds GST, stamp duty and registration. The agreement value is worked out from it.' } : {}), type: 'money', value: ((unit.price_paise + (unit.floor_rise_paise || 0)) / 100) }, ...(unit.rera_carpet_sqft > 0 ? [{ name: 'rate_psf', label: `Or the agreed rate in ₹ per sq ft (RERA carpet ${unit.rera_carpet_sqft} sq ft); replaces the price above`, type: 'money' }] : []), { name: 'token_paise', label: 'Token received (₹)', type: 'money' }];
   const v = await openForm({ title: `Book ${unit.wing ? unit.wing + '-' : ''}${unit.unit_no}`, intro: 'Payment demands are created from the project payment plan, to the paisa.', fields });
   if (!v) return;
   const body = { unit_id: unit.id, ...v };
@@ -36,9 +36,9 @@ unitDrill = async function (u) {
 async function costSheetsModal(u) {
   let sheets; try { sheets = (await api('/api/sales/cost-sheets?unit_id=' + u.id)).data.sheets; } catch (e) { toast(e.message); return; }
   const ov = document.createElement('div'); ov.className = 'modal-overlay';
-  ov.innerHTML = `<div class="modal"><h2>Cost sheets · ${esc(u.wing ? u.wing + '-' : '')}${esc(u.unit_no)}</h2><p class="muted">Rate card ${moneyP(u.list_paise)}. A booking can take its price from an approved sheet.</p>
-    ${isRole(...SALES_WORKERS) ? '<button class="btn btn-primary btn-full" id="cs-quick">Quick cost sheet from the price list</button><button class="btn btn-full" id="cs-new" style="margin-top:8px">+ New cost sheet (type everything)</button>' : ''}
-    ${sheets.map((s) => `<div class="card"><div class="row"><div><b>Version ${s.version}${s.lead_name ? ' · ' + esc(s.lead_name) : ''}</b><p class="muted">Agreement ${moneyP(s.agreement_value_paise)} · total with taxes ${moneyP(s.total_paise)}${s.below_list_paise ? `<br><b>${moneyP(s.below_list_paise)} below the rate card</b>` : ''}${s.below_msp ? `<br><b style="color:var(--danger)">Below the minimum selling price (${moneyP(s.msp_paise)}): Owner approval PIN needed</b>` : ''}</p></div>${chip(String(s.status).replace(/_/g, ' '), CS_TONE[s.status])}</div>
+  ov.innerHTML = `<div class="modal"><h2>Cost sheets · ${esc(u.wing ? u.wing + '-' : '')}${esc(u.unit_no)}</h2><p class="muted">${u.all_inclusive ? 'All-inclusive price' : 'Rate card'} ${moneyP(u.list_paise)}. A booking can take its price from an approved sheet.</p>
+    ${isRole(...SALES_WORKERS) ? `<button class="btn btn-primary btn-full" id="cs-quick">${u.all_inclusive ? 'Quick cost sheet at the all-inclusive price' : 'Quick cost sheet from the price list'}</button><button class="btn btn-full" id="cs-new" style="margin-top:8px">+ New cost sheet (type everything)</button>` : ''}
+    ${sheets.map((s) => `<div class="card"><div class="row"><div><b>Version ${s.version}${s.lead_name ? ' · ' + esc(s.lead_name) : ''}</b><p class="muted">Agreement ${moneyP(s.agreement_value_paise)} · ${s.all_inclusive ? 'total, all inclusive' : 'total with taxes'} ${moneyP(s.total_paise)}${s.below_list_paise ? `<br><b>${moneyP(s.below_list_paise)} below the rate card</b>` : ''}${s.below_msp ? `<br><b style="color:var(--danger)">Below the minimum selling price (${moneyP(s.msp_paise)}): Owner approval PIN needed</b>` : ''}</p></div>${chip(String(s.status).replace(/_/g, ' '), CS_TONE[s.status])}</div>
       <div class="row-btns"><button class="btn small" data-csp="${s.id}">Print / save as PDF</button><button class="btn small" data-csw="${s.id}">Send on WhatsApp</button>${['draft', 'rejected'].includes(s.status) && (s.created_by === currentUser.id || isRole('owner')) ? `<button class="btn small btn-primary" data-css="${s.id}">Send for approval</button>` : ''}
       ${s.status === 'pending_approval' && isRole(...SALES_APPROVERS) && (s.created_by !== currentUser.id || currentUser.role === 'owner') ? `<button class="btn small btn-primary" data-csa="approve" data-id="${s.id}" data-msp="${s.below_msp ? 1 : 0}">Approve</button><button class="btn small" data-csa="reject" data-id="${s.id}">Reject</button>` : ''}</div></div>`).join('') || '<p class="muted">No cost sheet yet.</p>'}
     <div class="modal-actions"><button class="btn btn-primary" id="cs-x">Close</button></div></div>`;
@@ -48,7 +48,7 @@ async function costSheetsModal(u) {
     const s = sheets.find((y) => String(y.id) === x.dataset.csw); let phone = '';
     if (s.lead_id) { try { phone = (await api('/api/sales/leads/' + s.lead_id)).data.lead.phone; } catch (e) { /* not your lead */ } }
     const stamp = new Date(Date.now() + 19800000).toISOString().replace('T', ' ').substring(0, 16) + ' IST';
-    const text = `Cost sheet ${u.wing ? u.wing + '-' : ''}${u.unit_no} (version ${s.version}, ${stamp})\nAgreement value: ${moneyP(s.agreement_value_paise)}\nGST: ${moneyP(s.gst_paise)}\nStamp duty: ${moneyP(s.stamp_duty_paise)}\nRegistration: ${moneyP(s.registration_paise)}\nTotal: ${moneyP(s.total_paise)}\nThis is an estimate and may change. Taxes and duties are as per the rates in force.`;
+    const text = `Cost sheet ${u.wing ? u.wing + '-' : ''}${u.unit_no} (version ${s.version}, ${stamp})\nAgreement value: ${moneyP(s.agreement_value_paise)}\nGST: ${moneyP(s.gst_paise)}\nStamp duty: ${moneyP(s.stamp_duty_paise)}\nRegistration: ${moneyP(s.registration_paise)}\n${s.all_inclusive ? 'Total, all inclusive' : 'Total'}: ${moneyP(s.total_paise)}\nThis is an estimate and may change. Taxes and duties are as per the rates in force.`;
     window.open(phone ? waLink(phone, text) : 'https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
   }; });
   ov.querySelectorAll('[data-csp]').forEach((x) => { x.onclick = () => openPrint('costsheet', x.dataset.csp); });
@@ -60,6 +60,11 @@ async function costSheetsModal(u) {
   }; });
   if ($('cs-quick')) $('cs-quick').onclick = async () => {
     let leads = []; try { leads = (await api('/api/sales/leads')).data.leads.filter((l) => !['booked', 'lost'].includes(l.status)); } catch (e) { /* ignore */ }
+    if (u.all_inclusive) {
+      const v = await openForm({ title: 'Quick cost sheet', intro: `Total ${moneyP(u.list_paise)}, all inclusive. The sheet shows how it splits into agreement value, GST, stamp duty and registration.`, fields: [{ name: 'lead_id', label: 'For which lead', type: 'select', options: [['', 'Not tied to a lead'], ...leads.map((l) => [l.id, l.name])] }] });
+      if (v && await act(api('/api/sales/cost-sheets', { method: 'POST', body: { unit_id: u.id, lead_id: v.lead_id ? Number(v.lead_id) : null, area_basis: 'rera_carpet', price_paise: u.list_paise, lines: [], note: 'All-inclusive price' } }), 'Cost sheet made as a draft')) again();
+      return;
+    }
     const v = await openForm({ title: 'Quick cost sheet', intro: 'The rate, floor rise, location charges, club and development charges come from the price list. Taxes come from Settings. You can send it for approval after.', fields: [
       { name: 'lead_id', label: 'For which lead', type: 'select', options: [['', 'Not tied to a lead'], ...leads.map((l) => [l.id, l.name])] }, { name: 'parking', label: 'Car parking slots', type: 'number', value: 1 }] });
     if (!v) return;
@@ -71,12 +76,12 @@ async function costSheetsModal(u) {
     const v = await openForm({ title: 'New cost sheet', intro: 'Rates for GST, stamp duty and registration come from Settings. Change them here if this offer differs. Confirm rates with your CA or advocate.', fields: [
       { name: 'lead_id', label: 'For which lead', type: 'select', options: [['', 'Not tied to a lead'], ...leads.map((l) => [l.id, l.name])] },
       { name: 'area_basis', label: 'Price on', type: 'select', options: [['rera_carpet', 'RERA carpet area'], ['carpet', 'Carpet area']] },
-      { name: 'rate', label: 'Rate per sq ft (₹)', type: 'money', required: true },
+      u.all_inclusive ? { name: 'price', label: 'Price, all inclusive (₹)', type: 'money', required: true, value: u.list_paise / 100 } : { name: 'rate', label: 'Rate per sq ft (₹)', type: 'money', required: true },
       { name: 'lines', label: 'Extra charges and discounts (one per line: name | amount; a minus sign before the amount makes it a discount)', type: 'textarea', placeholder: 'Parking | 500000\nFestival offer | -300000' },
       { name: 'gst_pct', label: 'GST % (blank = Settings)', type: 'number' }, { name: 'stamp_pct', label: 'Stamp duty % (blank = Settings)', type: 'number' }, { name: 'registration', label: 'Registration fee ₹ (blank = from Settings)', type: 'money' }, { name: 'note', label: 'Note' }] });
     if (!v) return;
     const lines = String(v.lines || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [label, amt] = l.split('|').map((x) => x.trim()); const neg = /^-/.test(amt || ''); return { label, kind: neg ? 'discount' : 'addition', amount_paise: rupeesToPaise(String(amt || '').replace(/^[+-]/, '')) }; });
-    const body = { unit_id: u.id, lead_id: v.lead_id ? Number(v.lead_id) : null, area_basis: v.area_basis, base_rate_paise_per_sqft: v.rate, lines, note: v.note };
+    const body = { unit_id: u.id, lead_id: v.lead_id ? Number(v.lead_id) : null, area_basis: v.area_basis, ...(u.all_inclusive ? { price_paise: v.price } : { base_rate_paise_per_sqft: v.rate }), lines, note: v.note };
     if (v.gst_pct !== '') body.gst_bp = Math.round(Number(v.gst_pct) * 100); if (v.stamp_pct !== '') body.stamp_duty_bp = Math.round(Number(v.stamp_pct) * 100); if (v.registration) body.registration_paise = v.registration;
     if (await act(api('/api/sales/cost-sheets', { method: 'POST', body }), 'Cost sheet made as a draft')) again();
   };

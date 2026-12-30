@@ -308,6 +308,26 @@ async function loadInterviews() {
   el.innerHTML = rows.map((c) => `<div class="card"><b>${esc(c.name)}</b> — ${esc(c.position)}<p class="muted">${esc(String(c.interview_on).substring(0, 16).replace('T', ' '))}${c.phone ? ' · ' : ''}${c.phone ? `<a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : ''}</p></div>`).join('') || '<div class="empty-state"><p>No interviews scheduled.</p></div>';
 }
 
+// ---------- Projects: the building picture ----------
+const projectPhotoUrl = (p) => (p && p.photo_doc_id ? `/api/files/download/${p.photo_doc_id}?inline=1` : '');
+async function changeProjectPhoto(p) {
+  if (!p) return false;
+  const v = await openForm({ title: `Picture for ${p.name}`, intro: 'Choose the building elevation or a photo of the building. JPG, PNG or WebP. It shows on the project card for everyone on this project.', submit: 'Save picture', fields: [
+    { name: 'file', label: 'Elevation or photo', type: 'file' },
+    ...(p.photo_doc_id ? [{ name: 'remove', label: 'Or', type: 'select', options: [['', 'Keep a picture'], ['1', 'Remove the picture and show the stock photo']] }] : [])] });
+  if (!v) return false;
+  let docId = null;
+  if (v.file) {
+    if (!/^image\/(jpeg|png|webp)$/.test(v.file.type)) { toast('Choose a picture (JPG, PNG or WebP). For a PDF, take a screenshot of the elevation first.', 6000); return false; }
+    const fd = new FormData(); fd.append('file', await compressFile(v.file, 1400, 0.82), v.file.name);
+    fd.append('title', `${p.name} picture`); fd.append('category', 'project_photo'); fd.append('project_id', String(p.id)); fd.append('audience', 'internal');
+    const up = await act(api('/api/files/upload', { method: 'POST', body: fd })); if (!up) return false;
+    docId = up.data.id;
+  } else if (v.remove !== '1') { toast('Choose a picture first.'); return false; }
+  if (!(await act(api(`/api/projects/${p.id}/photo`, { method: 'PUT', body: { doc_id: docId } }), docId ? 'Picture changed' : 'Picture removed'))) return false;
+  projectCache = null; return true;
+}
+
 // ---------- Projects: archive / restore ----------
 loadProjects = async function () {
   try {
@@ -316,9 +336,10 @@ loadProjects = async function () {
     const mgr = ['owner', 'pm'].includes(currentUser.role); const owner = currentUser.role === 'owner';
     let brands = []; try { brands = (await api('/api/brands')).data.brands; } catch (e) { /* roles without branding access */ }
     const bname = (id) => (brands.find((b) => b.id === id) || {}).name;
-    list.innerHTML = (projects.map((p) => `<div class="card"><div class="row"><div><h2>${esc(p.name)}</h2><p class="muted">${esc(p.code)} · ${esc(p.city || '')}${p.type === 'redevelopment' ? ' · Redevelopment' : ''}${brands.length > 1 && bname(p.brand_id) ? ' · ' + esc(bname(p.brand_id)) : ''}</p></div>${statusChip(p.status)}</div>
+    list.innerHTML = (projects.map((p) => `<div class="card" data-proj="${p.id}"><div class="row"><div><h2>${esc(p.name)}</h2><p class="muted">${esc(p.code)} · ${esc(p.city || '')}${p.type === 'redevelopment' ? ' · Redevelopment' : ''}${brands.length > 1 && bname(p.brand_id) ? ' · ' + esc(bname(p.brand_id)) : ''}</p></div>${statusChip(p.status)}</div>
       ${p.address ? `<p class="muted">${esc(p.address)}</p>` : ''}
-      ${mgr ? `<div class="row-btns"><button class="btn small" data-tpl="${p.id}" data-redev="${p.type === 'redevelopment' ? 1 : 0}">Load Mumbai approvals checklist</button><button class="btn small" data-noc="${p.id}">Add missing NOCs</button><button class="btn small" data-loc="${p.id}">${p.lat != null ? 'Update site location' : 'Set site location'}</button>${owner && brands.length > 1 ? `<button class="btn small" data-brand="${p.id}">Change brand</button>` : ''}${owner ? `<button class="btn small" data-arch="${p.id}" data-name="${esc(p.name)}">Archive</button>` : ''}</div>` : ''}</div>`).join('') || '<div class="empty-state"><p>No projects yet.</p></div>');
+      ${mgr ? `<div class="row-btns"><button class="btn small" data-tpl="${p.id}" data-redev="${p.type === 'redevelopment' ? 1 : 0}">Load Mumbai approvals checklist</button><button class="btn small" data-noc="${p.id}">Add missing NOCs</button><button class="btn small" data-photo="${p.id}">Change picture</button><button class="btn small" data-loc="${p.id}">${p.lat != null ? 'Update site location' : 'Set site location'}</button>${owner && brands.length > 1 ? `<button class="btn small" data-brand="${p.id}">Change brand</button>` : ''}${owner ? `<button class="btn small" data-arch="${p.id}" data-name="${esc(p.name)}">Archive</button>` : ''}</div>` : ''}</div>`).join('') || '<div class="empty-state"><p>No projects yet.</p></div>');
+    list.querySelectorAll('[data-photo]').forEach((b) => { b.onclick = async () => { if (await changeProjectPhoto(projects.find((x) => String(x.id) === b.dataset.photo))) renderProjects($('app-main')); }; });
     list.querySelectorAll('[data-loc]').forEach((b) => { b.onclick = () => setProjectLocation(b.dataset.loc); });
     list.querySelectorAll('[data-noc]').forEach((b) => { b.onclick = async () => { const r = await act(api('/api/approvals/add-standard-nocs', { method: 'POST', body: { project_id: Number(b.dataset.noc) } })); if (r) toast(r.data.added ? `Added: ${r.data.names.join(', ')}` : r.data.message, 6000); }; });
     list.querySelectorAll('[data-tpl]').forEach((b) => { b.onclick = async () => { const r = await act(api('/api/approvals/load-template', { method: 'POST', body: { project_id: Number(b.dataset.tpl), redevelopment: b.dataset.redev === '1' } })); if (r) { toast(`Added ${r.data.count} checklist items`); navigate('approvals'); } }; });
